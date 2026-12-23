@@ -11,6 +11,9 @@ The source of an Adobe InDesign C++ SDK Plug-In that extends what a script can d
 Every name, with samples to copy: https://kohakunekotarou.github.io/KohakuMCPforInDesign/
 Python in InDesign, with samples to copy: https://kohakunekotarou.github.io/KohakuMCPforInDesign/python.html
 
+## Sponsors
+https://github.com/sponsors/KohakuNekotarou
+
 ## Download
 The plug-in built from this source comes in the download of **Kohaku MCP for Adobe InDesign**, which is built on it, for Windows and Adobe InDesign 2026 (21.x):
 https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases
@@ -63,9 +66,6 @@ So that no two plug-ins take the same, Adobe registers the numeric prefix of a p
 
 ## Questions, bugs and ideas
 On Kohaku MCP for Adobe InDesign's [Discussions](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/discussions). A security problem: please report it privately, as that repository's [SECURITY.md](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/blob/main/SECURITY.md) says.
-
-## Sponsors
-https://github.com/sponsors/KohakuNekotarou
 
 ## About Creation
 This plug-in was designed and implemented by **KohakuNekotarou** in collaboration with Anthropic's AI, **Claude (Claude Code)**.
