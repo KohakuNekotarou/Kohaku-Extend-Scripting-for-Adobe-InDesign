@@ -1,0 +1,50 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  KESGitStamp.targets - which commit a build of Kohaku Extend Scripting (KES) stands on, for ping's first line (2026-11-09).
+
+  Imported by the .vcxproj of both halves. Before the compiler runs, git is asked for this repo's short HEAD and
+  whether its tracked files differ from it ("+dirty" - another plug-in's regression marks its own repo the same way), and the answer is
+  written to $(IntDir)KESGitStamp.h as KES_GIT_COMMIT - only when it changed, so a tree that did not move recompiles
+  nothing. The one source that includes it (source\KESDoor.cpp, compiled into both) is
+  given $(IntDir) to find it in. Without git, or outside a checkout, the commit is "unknown" and the build goes on.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="KESGitStamp" BeforeTargets="ClCompile">
+    <PropertyGroup>
+      <KESGitRepo>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</KESGitRepo>
+      <KESGitHead></KESGitHead>
+      <KESGitHeadExit>1</KESGitHeadExit>
+      <KESGitChanges></KESGitChanges>
+      <KESGitStatusExit>1</KESGitStatusExit>
+    </PropertyGroup>
+    <Exec Command="git -C &quot;$(KESGitRepo)&quot; rev-parse --short HEAD 2&gt;nul" ConsoleToMSBuild="true" EchoOff="true"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="KESGitHead" />
+      <Output TaskParameter="ExitCode" PropertyName="KESGitHeadExit" />
+    </Exec>
+    <!-- No optional locks: a build must not take the index's lock while git runs in another window. -->
+    <Exec Condition="'$(KESGitHeadExit)' == '0'"
+          Command="git -C &quot;$(KESGitRepo)&quot; --no-optional-locks status --porcelain --untracked-files=no 2&gt;nul"
+          ConsoleToMSBuild="true" EchoOff="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="KESGitChanges" />
+      <Output TaskParameter="ExitCode" PropertyName="KESGitStatusExit" />
+    </Exec>
+    <PropertyGroup>
+      <KESGitHead>$(KESGitHead.Trim())</KESGitHead>
+      <KESGitHeadOk>$([System.Text.RegularExpressions.Regex]::IsMatch('$(KESGitHead)', '^[0-9a-f]{4,40}$'))</KESGitHeadOk>
+      <KESGitCommit>unknown</KESGitCommit>
+      <KESGitCommit Condition="'$(KESGitHeadExit)' == '0' and '$(KESGitHeadOk)' == 'True'">$(KESGitHead)</KESGitCommit>
+      <!-- A status that could not be read says "+dirty" too: claiming the tree matched a commit it may not is the worse error. -->
+      <KESGitCommit Condition="'$(KESGitCommit)' != 'unknown' and ('$(KESGitStatusExit)' != '0' or '$(KESGitChanges)' != '')">$(KESGitCommit)+dirty</KESGitCommit>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntDir)KESGitStamp.h" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="// Written before each build by KESGitStamp.targets - not in git, not to be edited.;#define KES_GIT_COMMIT &quot;$(KESGitCommit)&quot;" />
+    <ItemGroup>
+      <ClCompile Condition="'%(Filename)' == 'KESDoor'">
+        <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+    </ItemGroup>
+    <Message Importance="high" Text="KES commit: $(KESGitCommit)" />
+  </Target>
+</Project>

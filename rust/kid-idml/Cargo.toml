@@ -1,0 +1,13 @@
+[package]
+name = "kid-idml"
+description = "Kohaku Extend Scripting for Adobe InDesign: app.kesValidateFile - an IDML, a snippet or an InCopy file checked against InDesign's own schema, without opening it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kid-rng = { path = "../kid-rng" }
+# A ZIP entry's data is what a PDF's FlateDecode is, without its frame.
+kid-pdf = { path = "../kid-pdf" }
+# The XML reader (kx::xml), borrowed as kid-doctree borrows it.
+kx = { path = "../../../KohakuXSLT/source/kx" }

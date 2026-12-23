@@ -1,0 +1,377 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build" ToolsVersion="15.0">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectName>KohakuExtendScripting</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <ProjectGuid>{7A3C2E51-5B8D-4E0F-9C21-6D4B8A1F0E37}</ProjectGuid>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="KESReleaseX64.sdk.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.40219.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\releasex64\sdk\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\objRx64\KohakuExtendScripting\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">KohakuExtendScripting</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.pln</TargetExt>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Midl>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_DEPRECATE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <MkTypLibCompatible>true</MkTypLibCompatible>
+      <TargetEnvironment>X64</TargetEnvironment>
+      <TypeLibraryName>$(IntDir)KohakuExtendScripting.tlb</TypeLibraryName>
+      <HeaderFileName />
+    </Midl>
+    <ClCompile>
+      <AdditionalOptions>/vmg @"KohakuExtendScriptingcpp.rsp"</AdditionalOptions>
+      <PreprocessorDefinitions>KES_DOOR_EXPORTS;_CRT_SECURE_NO_DEPRECATE;BOOST_SYSTEM_NO_DEPRECATED;STRICT;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <StringPooling>true</StringPooling>
+      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeaderFile>VCPlugInHeaders.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)KohakuExtendScripting.pch</PrecompiledHeaderOutputFile>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_DEPRECATE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Culture>0x0409</Culture>
+    </ResourceCompile>
+    <PreLinkEvent>
+      <Command>merge_res.cmd "$(IntDir)"  KES &amp; echo Deleting old resources... &amp; del /f /s "$(TargetDir)($(TargetName) Resources)\"*.idrc &gt; $(IntDir)prevDeletedResources.txt &amp;  xcopy /Q /E "$(IntDir)"*.idrc "$(TargetDir)($(TargetName) Resources)\" /Y</Command>
+    </PreLinkEvent>
+    <Link>
+      <AdditionalOptions>/IGNORE:4089 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalDependencies>..\objRx64\KESLibWebP\KESLibWebP.lib;$(MODEL_PLUGIN_LINKLIST);$(AFLLib);$(BoostThreadLib);user32.lib;gdi32.lib;gdiplus.lib;ole32.lib;runtimeobject.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
+      <ProgramDatabaseFile>..\releasex64\sdk\KohakuExtendScripting.pdb</ProgramDatabaseFile>
+      <ImportLibrary>$(IntDir)$(TargetName).lib</ImportLibrary>
+    </Link>
+    <PostBuildEvent>
+      <Command>restore_res.cmd "$(IntDir)"  KES</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESID.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESNoStrip.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESScriptProvider.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTrial.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCaptionPrefs.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESFontMetrics.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESValuesToolShared.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESXPath.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESXPathText.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndexDom.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSqlite.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndexSchema.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndexNotes.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndex.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESKeep.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTextFoci.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTextFocus.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESClipboard.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDefaultsSize.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESModalsShared.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDom.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESVerifyShared.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCmdWatch.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCaller.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWriteGate.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESHost.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESOwnWork.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDocumentChoice.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCmdNames.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESClassNames.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLogReader.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLog.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTouchedPages.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMiniSave.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPathPoints.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESHistorySeal.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPurgeWatch.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTextRead.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStoryNamed.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDoor.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRubyText.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTableWhere.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDomGaps.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESShortcutsDom.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLayoutWindowsDom.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCaret.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESGeometry.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSpatial.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMasterOverride.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMoveInto.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRecentFiles.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRecentActions.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESImportProblems.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESScriptFile.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESValidateFile.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTypeUnits.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESAppWindow.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStoryLock.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStoryVertical.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPictureRaster.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESXRefState.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTableMove.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLanguageWords.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESUnicode.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPlugIns.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPlugInManager.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESEnumWords.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSvgExport.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSmoothPath.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESEpubPrefs.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESFormula.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCurveMath.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESGrow.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTurn.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSolid.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSvg.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSvgPlace.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESColours.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPicture.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESParticles.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPlace.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPutItems.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESFormulaPath.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESFormulaText.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESInksAt.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPixelHash.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESImageExport.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWebP.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMissingGlyphs.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPageReferences.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSpelling.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESItemSize.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLineViolations.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESAki.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESGlyphRuns.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLabels.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESItemFacts.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStyleUse.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWordCount.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLayerComps.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESOffsetPath.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRunInStyles.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCharacterGlyph.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTransparency.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIdmlValue.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLayoutGrid.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCommandEvents.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESClickEvents.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESOverrides.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTextEvents.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRepeatControl.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStartupShutdown.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDomRequest.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPython.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPythonHost.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPythonLang.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTriggerResourceDeps.cpp" />
+    <ClCompile Include="$(id_sdk_dir)\source\public\libs\publiclib\statics\PlugInStatics.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESEntry.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMixedUp.cpp" />
+    <ClCompile Include="$(id_sdk_dir)\source\precomp\msvc\VCPlugInHeaders.cpp">
+       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESBoundaryID.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDoorID.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMixedUp.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMixedUpWords.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESID.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFactoryList.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptingDefs.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTrial.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESXPath.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESXPathText.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndexDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSqlite.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndexSchema.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndexNotes.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndex.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESKeep.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTextFoci.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTextFocus.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESClipboard.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDefaultsSize.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocSignal.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCaller.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteGate.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESValuesToolShared.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESVerifyShared.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLoc.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTouchedPages.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMiniSave.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPathPoints.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESHistorySeal.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPurgeWatch.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESBoundaryID.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESID.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFactoryList.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptingDefs.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESModalsShared.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCmdWatch.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLoc.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTouchedPages.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESHistorySeal.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPurgeWatch.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTextRead.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStoryNamed.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDoor.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRubyText.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTableWhere.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomGaps.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESShortcutsDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLayoutWindowsDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCaret.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESGeometry.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSpatial.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMasterOverride.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMoveInto.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRecentFiles.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRecentActions.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESImportProblems.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptFile.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESValidateFile.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTypeUnits.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESAppLabel.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESAppWindow.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESAppWindowLabel.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStoryLock.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStoryVertical.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPictureRaster.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESXRefState.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTableMove.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLanguageWords.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESUnicode.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPlugIns.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPlugInManager.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESEnumWords.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSvgExport.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSmoothPath.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESEpubPrefs.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFormula.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCurveMath.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESGrow.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTurn.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSolid.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSvg.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSvgPlace.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESColours.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPicture.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESParticles.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPlace.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPutItems.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFormulaPath.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFormulaText.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESInksAt.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPixelHash.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESImageExport.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWebP.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMissingGlyphs.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPageReferences.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSpelling.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESItemSize.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLineViolations.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESAki.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESGlyphRuns.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLabels.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESItemFacts.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStyleUse.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWordCount.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLayerComps.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOffsetPath.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRunInStyles.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCharacterGlyph.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptText.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTransparency.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIdmlValue.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLayoutGrid.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCommandEvents.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESClickEvents.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\IKESClickControl.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOverrides.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESHost.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptThrow.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOwnWork.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocumentChoice.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDiag.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCmdNames.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESClassNames.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\IKESLogReader.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLog.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESShortcutText.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTextEvents.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\IKESUiReader.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRepeatControl.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\IKESRepeatControl.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomRequest.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPython.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonHost.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonBootstrap.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonLang.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonModule.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWire.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The factory list is #included INSIDE #ifdef __ODFRC__, which the C++ compiler that builds
+         TriggerResourceDeps.obj never enters, so a change to it alone would not re-run ODFRC
+         (boss built, new IID nil). Named here as an input of its own. 2026-09-28. -->
+    <CustomBuild Include="..\..\..\source\sdksamples\KES\source\KES.fr">
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        odfrc $(ODFRC_ADDITIONAL_FLAGS) "%(FullPath)" -o "$(IntDir)%(Filename).fres" -i "..\..\..\source\sdksamples\KES\source" @"KohakuExtendScriptingodfrc.rsp"
+      </Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)KESTriggerResourceDeps.obj;..\..\..\source\sdksamples\KES\source\KESFactoryList.h;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).fres;%(Outputs)</Outputs>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\..\..\source\sdksamples\KES\source\KES.rc">
+      <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|x64'">_CRT_SECURE_NO_DEPRECATE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Culture Condition="'$(Configuration)|$(Platform)'=='Release|x64'">0x0809</Culture>
+      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\..\..\source\sdksamples\KES\source;$(ID_SDK_DIR)\source\precomp\msvc;$(ID_SDK_DIR)\source\public\includes;$(ID_SDK_DIR)\source\sdksamples\common;%(AdditionalIncludeDirectories)
+      </AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="..\..\..\source\sdksamples\KES\buildproj\KESGitStamp.targets" />
+    <Import Project="..\..\..\source\sdksamples\KES\buildproj\KESRust.targets" />
+  </ImportGroup>
+</Project>

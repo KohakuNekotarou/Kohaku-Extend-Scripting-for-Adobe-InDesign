@@ -1,0 +1,8 @@
+[package]
+name = "kid-rng"
+description = "Kohaku Extend Scripting for Adobe InDesign: a RELAX NG schema in the compact syntax read, and a document's elements checked against it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

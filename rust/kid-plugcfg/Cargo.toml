@@ -1,0 +1,8 @@
+[package]
+name = "kid-plugcfg"
+description = "Kohaku Extend Scripting for Adobe InDesign: InDesign's PluginConfig.txt read - what it leaves out at the next start"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

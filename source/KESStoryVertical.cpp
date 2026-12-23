@@ -1,0 +1,55 @@
+﻿//========================================================================================
+//
+//  KESStoryVertical.cpp - story.kesVertical: see KESStoryVertical.h for why.
+//
+//========================================================================================
+
+#include "VCPlugInHeaders.h"
+
+#include "IScript.h"
+#include "IScriptRequestData.h"
+#include "IStoryOptions.h"				// IsVertical - the story's own orientation
+#include "PersistUtils.h"				// ::GetUIDRef
+#include "ScriptData.h"
+
+#include "KESIdmlValue.h"			// Write - InDesign's IDML import DOM
+#include "KESScriptingDefs.h"
+#include "KESStoryVertical.h"
+
+
+ErrorCode KESStoryVertical::Access(IScriptRequestData* data, IScript* script, std::string& why)
+{
+	const UIDRef story = ::GetUIDRef(script);
+	InterfacePtr<IStoryOptions> options(story, UseDefaultIID());
+	if (options == nil)
+	{
+		why = "kesVertical is a story's (textFrame.parentStory)";
+		return kInvalidParameterError;
+	}
+	if (!data->IsPropertyPut())
+	{
+		ScriptData out;
+		out.SetBoolean(options->IsVertical() ? kTrue : kFalse);
+		data->AppendReturnData(script, ScriptID(p_KESVertical), out);
+		return kSuccess;
+	}
+
+	ScriptData in;
+	bool16 vertical = kFalse;
+	if (data->ExtractRequestData(ScriptID(p_KESVertical), in) != kSuccess || in.GetBoolean(&vertical) != kSuccess)
+	{
+		why = "kesVertical takes true (the story set vertically) or false (horizontally)";
+		return kInvalidParameterError;
+	}
+	if ((options->IsVertical() != kFalse) == (vertical != kFalse))
+		return kSuccess;		// as it is: nothing to do, and no undo step
+
+	// As an IDML spells it: <Story><StoryPreference StoryOrientation="Vertical"/>.
+	PMString word(vertical ? "Vertical" : "Horizontal");
+	word.SetTranslatable(kFalse);
+	ScriptData value;
+	value.SetPMString(word);
+	return KESIdmlValue::Write(data, script, "StoryPreference/StoryOrientation", value, why);
+}
+
+// End, KESStoryVertical.cpp.

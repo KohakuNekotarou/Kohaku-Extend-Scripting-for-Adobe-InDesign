@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build" ToolsVersion="15.0">
+   <ItemGroup Label="ProjectConfigurations">
+      <ProjectConfiguration Include="Release|x64">
+         <Configuration>Release</Configuration>
+         <Platform>x64</Platform>
+      </ProjectConfiguration>
+   </ItemGroup>
+   <PropertyGroup Label="Globals">
+      <ProjectName>KohakuExtendScriptingUI</ProjectName>
+      <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+      <ProjectGuid>{2F9E6B14-8C3A-4D57-B1E2-0A7C5D3F9B68}</ProjectGuid>
+   </PropertyGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props"/>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+      <ConfigurationType>DynamicLibrary</ConfigurationType>
+      <PlatformToolset>v143</PlatformToolset>
+   </PropertyGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props"/>
+   <ImportGroup Label="ExtensionSettings"/>
+   <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="PropertySheets">
+      <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
+      <Import Project="KESReleaseX64.sdk.props"/>
+   </ImportGroup>
+   <PropertyGroup Label="UserMacros"/>
+   <PropertyGroup>
+      <_ProjectFileVersion>10.0.40219.1</_ProjectFileVersion>
+      <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\releasex64\sdk\</OutDir>
+      <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\objRx64\KohakuExtendScriptingUI\</IntDir>
+      <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">KohakuExtendScriptingUI</TargetName>
+      <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.pln</TargetExt>
+   </PropertyGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+      <Midl>
+         <PreprocessorDefinitions>_CRT_SECURE_NO_DEPRECATE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+         <MkTypLibCompatible>true</MkTypLibCompatible>
+         <TargetEnvironment>X64</TargetEnvironment>
+         <TypeLibraryName>$(IntDir)KohakuExtendScriptingUI.tlb</TypeLibraryName>
+         <HeaderFileName/>
+      </Midl>
+      <ClCompile>
+         <AdditionalOptions>/vmg @"KohakuExtendScriptingUIcpp.rsp"</AdditionalOptions>
+         <!-- The model half is on the search path because this half reads KIDMCPBoundaryID.h
+           from it (the product name, the version, the company key). UI -> model, which
+           is the only direction allowed. It is written here rather than in the .rsp so
+           that the copy kept in the repository (buildproj/) carries it. -->
+         <AdditionalIncludeDirectories>..\..\..\source\sdksamples\KES\source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+         <PreprocessorDefinitions>KES_DOOR_EXPORTS;_CRT_SECURE_NO_DEPRECATE;BOOST_SYSTEM_NO_DEPRECATED;STRICT;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+         <StringPooling>true</StringPooling>
+         <PrecompiledHeader>Use</PrecompiledHeader>
+         <PrecompiledHeaderFile>VCPlugInHeaders.h</PrecompiledHeaderFile>
+         <PrecompiledHeaderOutputFile>$(IntDir)KohakuExtendScriptingUI.pch</PrecompiledHeaderOutputFile>
+         <ObjectFileName>$(IntDir)</ObjectFileName>
+      </ClCompile>
+      <ResourceCompile>
+         <PreprocessorDefinitions>_CRT_SECURE_NO_DEPRECATE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+         <Culture>0x0409</Culture>
+      </ResourceCompile>
+      <PreLinkEvent>
+         <Command>merge_res.cmd "$(IntDir)"  KESUI &amp; echo Deleting old resources... &amp; del /f /s "$(TargetDir)($(TargetName) Resources)\"*.idrc &gt; $(IntDir)prevDeletedResources.txt &amp;  xcopy /Q /E "$(IntDir)"*.idrc "$(TargetDir)($(TargetName) Resources)\" /Y</Command>
+      </PreLinkEvent>
+      <Link>
+         <AdditionalOptions>/IGNORE:4089 %(AdditionalOptions)</AdditionalOptions>
+         <AdditionalDependencies>$(UI_PLUGIN_LINKLIST);user32.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+         <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
+         <ProgramDatabaseFile>..\releasex64\sdk\KohakuExtendScriptingUI.pdb</ProgramDatabaseFile>
+         <ImportLibrary>$(IntDir)$(TargetName).lib</ImportLibrary>
+      </Link>
+      <PostBuildEvent>
+         <Command>restore_res.cmd "$(IntDir)"  KESUI</Command>
+      </PostBuildEvent>
+   </ItemDefinitionGroup>
+   <ItemGroup>
+      <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIID.cpp" />
+      <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUINoStrip.cpp" />
+      <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIStartupShutdown.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIFrozenViews.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIBookPanel.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIShortcuts.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeatRules.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeat.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeatWatch.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIUiReader.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIPanels.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIViews.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDoor.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIAbout.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIActionNames.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIClicks.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIMainWindow.cpp" />
+      <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUITriggerResourceDeps.cpp" />
+      <ClCompile Include="$(id_sdk_dir)\source\public\libs\publiclib\statics\PlugInStatics.cpp" />
+      <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIEntry.cpp" />
+      <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMixedUp.cpp" />
+      <ClCompile Include="$(id_sdk_dir)\source\precomp\msvc\VCPlugInHeaders.cpp">
+         <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
+      </ClCompile>
+   </ItemGroup>
+   <ItemGroup>
+      <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIID.h" />
+      <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIFactoryList.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIBookPanel.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIShortcuts.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIPanels.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIViews.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDoor.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMixedUp.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMixedUpWords.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIActionNames.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIMainWindow.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeatRules.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeat.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOpenWith.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESShortcutText.h" />
+   </ItemGroup>
+   <ItemGroup>
+      <!-- The factory list is #included INSIDE #ifdef __ODFRC__, which the C++ compiler that builds
+           TriggerResourceDeps.obj never enters, so a change to it alone would not re-run ODFRC
+           (boss built, new IID nil). Named here as an input of its own. 2026-09-28. -->
+      <CustomBuild Include="..\..\..\source\sdksamples\KES\ui\KESUI.fr">
+         <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        odfrc $(ODFRC_ADDITIONAL_FLAGS) "%(FullPath)" -o "$(IntDir)%(Filename).fres" -i "..\..\..\source\sdksamples\KES\ui" -i "..\..\..\source\sdksamples\KES\source" @"KohakuExtendScriptingUIodfrc.rsp"
+      </Command>
+         <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)KESUITriggerResourceDeps.obj;..\..\..\source\sdksamples\KES\ui\KESUIFactoryList.h;%(AdditionalInputs)</AdditionalInputs>
+         <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).fres;%(Outputs)</Outputs>
+      </CustomBuild>
+   </ItemGroup>
+   <ItemGroup>
+      <ResourceCompile Include="..\..\..\source\sdksamples\KES\ui\KESUI.rc">
+         <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|x64'">_CRT_SECURE_NO_DEPRECATE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+         <Culture Condition="'$(Configuration)|$(Platform)'=='Release|x64'">0x0809</Culture>
+         <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\..\..\source\sdksamples\KES\ui;..\..\..\source\sdksamples\KES\source;$(ID_SDK_DIR)\source\precomp\msvc;$(ID_SDK_DIR)\source\public\includes;$(ID_SDK_DIR)\source\sdksamples\common;%(AdditionalIncludeDirectories)
+      </AdditionalIncludeDirectories>
+      </ResourceCompile>
+   </ItemGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
+   <ImportGroup Label="ExtensionTargets">
+      <Import Project="..\..\..\source\sdksamples\KES\buildproj\KESGitStamp.targets" />
+      <Import Project="..\..\..\source\sdksamples\KES\buildproj\KESRust.targets" />
+   </ImportGroup>
+</Project>

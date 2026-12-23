@@ -1,0 +1,287 @@
+﻿//========================================================================================
+//
+//  Kohaku Extend Scripting for Adobe InDesign (KES), the UI half: the plug-in's resources.
+//
+//  What a person sees of it is one item under Help > About Plug-ins; it has no window. The rest is what reads InDesign's own user
+//  interface for the script names, and that needs WidgetBin.lib, which a model plug-in must not link.
+//
+//========================================================================================
+
+#include "VCPlugInHeaders.h"
+
+// General includes:
+#include "MenuDef.fh"
+#include "ActionDef.fh"
+#include "ActionDefs.h"			// kOtherActionArea / kNormalAction / kDisableIfLowMem
+#include "LocaleIndex.h"
+#include "PMLocaleIds.h"		// kWildFS
+#include "StringTable.fh"
+#include "ObjectModelTypes.fh"
+#include "ShuksanID.h"			// IID_ISTARTUPSHUTDOWN / IID_IK2SERVICEPROVIDER / kLazyStartupShutdownProviderImpl
+#include "ActionID.h"			// IID_IACTIONCOMPONENT / kBaseActionComponentBoss - every action's watch
+#include "WidgetID.h"			// IID_IEVENTWATCHER
+#include "WorkspaceID.h"		// IID_IPALETTEMGRSERVICE - the palette manager's services
+#include "BuildNumber.h"
+#include "PlugInModel_UIAttributes.h"	// kUIPlugIn
+
+// Project includes:
+#include "KESUIID.h"
+#include "KESID.h"		// the model half's, for the interfaces this half implements - the allowed direction
+
+#ifdef __ODFRC__
+
+/*
+ * Plugin version definition.
+ */
+resource PluginVersion (kSDKDefPluginVersionResourceID)
+{
+	kTargetVersion,
+	kKESUIPluginID,
+	kSDKDefPlugInMajorVersionNumber, kSDKDefPlugInMinorVersionNumber,
+	kSDKDefHostMajorVersionNumber, kSDKDefHostMinorVersionNumber,
+	kKESUICurrentMajorFormatNumber, kKESUICurrentMinorFormatNumber,
+	{ kInDesignProduct },
+	{ kWildFS },
+	kUIPlugIn,
+	kKESVersion
+};
+
+/*
+ * The ExtraPluginInfo resource adds extra information to the Missing Plug-in dialog.
+ */
+resource ExtraPluginInfo(1)
+{
+	kKESCompanyValue,			// Company name
+	kKESMissingPluginURLValue,	// URL
+	kKESMissingPluginAlertValue,	// Missing plug-in alert text
+};
+
+/*
+ * What this half cannot work without.
+ *
+ * ***** A UI PLUG-IN MAKES NO SENSE WITHOUT ITS MODEL HALF, SO SAY SO. ***** Declaring it lets
+ * InDesign enforce the load order and name the missing half in its own report, instead of this
+ * plug-in failing later with nil interfaces and no explanation.
+ * Shape copied from the SDK's own model/UI pair: transparencyeffectui/TranFxUI.fr:77-86, which
+ * is also what another plug-in's UI half follows.
+ * ONE-WAY. The model half must NOT declare a dependency on this one - it has to keep working
+ *  when only it is installed, which is the whole point of the split.
+ */
+resource PluginDependency(kSDKDefPluginDependencyResourceID)
+{
+	kWildFS
+	{
+		kKESPluginID,		// the model half's PluginID (KESBoundaryID.h)
+		kKESPluginName,		// "KohakuExtendScripting"
+		kSDKDefPlugInMajorVersionNumber,
+		kSDKDefPlugInMinorVersionNumber,
+	}
+}
+
+/*
+ * Boss class definitions.
+ */
+resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
+{{{
+
+	/** Repeat Last Action's watch (2026-11-17, KESUIRepeatWatch.cpp): while Show Last Action on Menu Bar is on, every action
+		InDesign knows gets this component as its kPostNotify at run time (IActionManager::AddAction - ActionDefs.h: called
+		after the action's own component), so its DoAction hears each action a person does. The parent as above: without
+		kBaseActionComponentBoss DoAction is never entered (measured on the component above, 2026-08-24). */
+	Class
+	{
+		kKESUIRepeatWatchBoss,
+		kBaseActionComponentBoss,
+		{
+			IID_IACTIONCOMPONENT, kKESUIRepeatWatchImpl,
+		}
+	},
+
+	/** (2026-11-17) The same component on a boss of its own, given to every watched action as its kPreNotify - called before
+		the action's own component (ActionDefs.h); its DoAction tells the two apart by its boss's class. It reads the front
+		document's undo history before the action, so only what changed the document is recorded (a save, a copy, a window
+		opened is not). kBaseActionComponentBoss for the same reason as above. */
+	Class
+	{
+		kKESUIRepeatPreWatchBoss,
+		kBaseActionComponentBoss,
+		{
+			IID_IACTIONCOMPONENT, kKESUIRepeatWatchImpl,
+		}
+	},
+
+	/** Help > About Plug-ins > Kohaku Plug-Ins (2026-12-23, KESUIAbout.cpp). kBaseActionComponentBoss as above. */
+	Class
+	{
+		kKESUIAboutActionBoss,
+		kBaseActionComponentBoss,
+		{
+			IID_IACTIONCOMPONENT, kKESUIAboutActionImpl,
+		}
+	},
+
+	/** The UI half's startup/shutdown service (KESUIStartupShutdown.cpp - what it starts and stops is said there).
+		kLazyStartupShutdownProviderImpl and NOT kCMainThreadStartupShutdownProviderImpl: the
+		 main-thread provider is what the MODEL half needs, because a startup/shutdown boss in a
+		 model plug-in is called on the startup and shutdown of every background thread as well.
+		 A UI plug-in is never loaded on one. Same pair of choices as another plug-in.
+	*/
+	Class
+	{
+		kKESUIStartupShutdownBoss,
+		kInvalidClass,
+		{
+			IID_ISTARTUPSHUTDOWN,   kKESUIStartupShutdownImpl,
+			IID_IK2SERVICEPROVIDER, kLazyStartupShutdownProviderImpl,
+		}
+	},
+
+	/** The click events' watcher (2026-12-11, KESUIClicks.cpp): an IEventWatcher of the application's event dispatcher, and its own
+		startup service - the spell panel's shape (open/components/spellpanel, SpellPanelClass.fr) - as this half has no
+		other startup service to start it from. kLazyStartupShutdownProviderImpl, as
+		kKESUIStartupShutdownBoss: a UI plug-in is never loaded on a background thread.
+	*/
+	Class
+	{
+		kKESUIClickWatchBoss,
+		kInvalidClass,
+		{
+			IID_IEVENTWATCHER,		kKESUIClickWatchImpl,
+			IID_ISTARTUPSHUTDOWN,	kKESUIClickStartupImpl,
+			IID_IK2SERVICEPROVIDER,	kLazyStartupShutdownProviderImpl,
+		}
+	},
+
+	/** The person's recent actions' palette manager service (2026-12-13, KESUIRepeatWatch.cpp): every action's watch taken back
+		just before the palettes close at quit - the application still stands there; the UI half's Shutdown is too late - and put
+		back when they are laid out again; kInvalidClass because a service is found
+		by its ID.
+	*/
+	Class
+	{
+		kKESUIRepeatPaletteServiceBoss,
+		kInvalidClass,
+		{
+			IID_IK2SERVICEPROVIDER,	kKESUIRepeatPaletteServiceProviderImpl,
+			IID_IPALETTEMGRSERVICE,	kKESUIRepeatPaletteServiceImpl,
+		}
+	},
+
+	/** InDesign's own window (2026-12-11, KESUIMainWindow.cpp): its place written to the application label at the palette
+		manager's shutdown and put back at its start (another plug-in's code); and, for a window not shown yet then, a
+		lazy startup service that puts it back at the first idle.
+	*/
+	Class
+	{
+		kKESUIMainWindowServiceBoss,
+		kInvalidClass,
+		{
+			IID_IK2SERVICEPROVIDER,	kKESUIMainWindowServiceProviderImpl,
+			IID_IPALETTEMGRSERVICE,	kKESUIMainWindowServiceImpl,
+		}
+	},
+
+	Class
+	{
+		kKESUIMainWindowStartupBoss,
+		kInvalidClass,
+		{
+			IID_ISTARTUPSHUTDOWN,	kKESUIMainWindowStartupImpl,
+			IID_IK2SERVICEPROVIDER,	kLazyStartupShutdownProviderImpl,
+		}
+	},
+
+	/** On the session, from the UI half: a UI plug-in adds to a model boss only so (guide vol1-07, Object-Model Rules), and what it
+		adds does not exist on background threads - which is right, there is no user interface there; the model half accepts nil.
+	*/
+	AddIn
+	{
+		kSessionBoss,
+		kInvalidClass,
+		{
+			// Repeat Last Action (2026-11-17): hears the model half's kKESRepeatChangedMessage - a style a person applied.
+			IID_IKESUIREPEATOBSERVER,	kKESUIRepeatObserverImpl,
+
+			/** InDesign's own user interface for the kes names - the front layout view, panels by name, the Book, Pages and
+				Links panels, the shortcuts (2026-10-24).
+
+				THE SAME DIRECTION AGAIN, AND THIS TIME THE GUIDE'S REASON RATHER THAN THE LINKER'S. These readings
+				 linked in the model half without trouble - IPanelMgr and IControlView are pure virtual - and stood there
+				 from 2026-08-26; but they call UI components, which the guide keeps out of a model plug-in (vol1-06), and
+				 the model half's last such call cost six crashes (the action query above). IKESUiReader.h has the rest.
+				IT DOES NOT EXIST ON BACKGROUND THREADS; the model half queries and accepts nil.
+			*/
+			IID_IKESUIREADER,			kKESUIUiReaderImpl,
+		}
+	},
+
+}}};
+
+/*
+ * Implementation definition.
+ */
+resource FactoryList (kSDKDefFactoryListResourceID)
+{
+	kImplementationIDSpace,
+	{
+		#include "KESUIFactoryList.h"
+	}
+};
+
+/*
+ * Menu definition.
+ */
+resource MenuDef (kSDKDefMenuResourceID)
+{
+	{
+		// It names the PRODUCT: that the product is two files is not the reader's business.
+		kKESUIAboutActionID,			// ActionID
+		kKESUIAboutMenuPath,			// Menu Path
+		kKESUIAboutMenuPosition,		// Menu Position
+		kSDKDefIsNotDynamicMenuFlag,
+	}
+};
+
+/*
+ * Action definition.
+ */
+resource ActionDef (kSDKDefActionResourceID)
+{
+	{
+		kKESUIAboutActionBoss,			// ClassID of boss class that implements the ActionID
+		kKESUIAboutActionID,			// ActionID
+		kKESUIAboutMenuKey,				// Sub-menu string
+		kOtherActionArea,				// Area name (see ActionDefs.h)
+		kNormalAction,					// Type of action (see ActionDefs.h)
+		kDisableIfLowMem,				// Enabling type (see ActionDefs.h)
+		kInvalidInterfaceID,			// Selection InterfaceID this action cares about, or kInvalidInterfaceID
+		kSDKDefInvisibleInKBSCEditorFlag,	// an About item is not worth a keyboard shortcut
+	}
+};
+
+/*
+ * The strings: English in every user interface language. ONE k_Wild row says so - a row is a match, not a default
+ * (LocaleIndex.h), and a language with no row would show the raw keys.
+ */
+resource LocaleIndex (kSDKDefStringsResourceID)
+{
+	kStringTableRsrcType,
+	{
+		kWildFS, k_Wild, kSDKDefStringsResourceID + index_enUS
+	}
+};
+
+resource StringTable (kSDKDefStringsResourceID + index_enUS)
+{
+	k_enUS,									// Locale Id
+	kResourceUTF8Encoded,					// this file begins with a UTF-8 signature
+	{
+		kKESCompanyKey,			"Kohaku Plug-Ins",		// the same words in every one of these plug-ins (KESUIID.h)
+		kKESUIAboutMenuKey,		kKESProductName "...",
+		// The last line is the notice of the parts built in and carried along (libwebp, Python and the rest): their licenses, whole,
+		// are in the file it names.
+		kKESUIAboutBoxKey,		kKESProductName ", version " kKESVersion "\n\n" kKESCopyright "\n\nFree to use, as is, without warranty - see the LICENSE file that came with it.\n\nIt includes software from others, under their own licenses - see THIRD-PARTY-NOTICES.txt.",
+	}
+};
+
+#endif // __ODFRC__

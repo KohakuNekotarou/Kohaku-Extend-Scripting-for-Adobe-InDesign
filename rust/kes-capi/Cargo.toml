@@ -1,0 +1,26 @@
+[package]
+name = "kes-capi"
+description = "Kohaku Extend Scripting for Adobe InDesign: the C entry points the plug-in calls"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "kohaku_kes"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+kid-ffi = { path = "../kid-ffi" }
+kid-pdf = { path = "../kid-pdf" }
+kid-svg = { path = "../kid-svg" }
+kid-index = { path = "../kid-index" }
+kid-formula = { path = "../kid-formula" }
+kid-tables = { path = "../kid-tables" }
+kid-repeat = { path = "../kid-repeat" }
+kid-plugcfg = { path = "../kid-plugcfg" }
+kid-spatial = { path = "../kid-spatial" }
+kid-xpath = { path = "../kid-xpath" }
+kid-aki = { path = "../kid-aki" }
+kid-glyphs = { path = "../kid-glyphs" }
+kid-idml = { path = "../kid-idml" }
+kid-rng = { path = "../kid-rng" }
