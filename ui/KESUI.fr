@@ -280,7 +280,8 @@ resource StringTable (kSDKDefStringsResourceID + index_enUS)
 		kKESUIAboutMenuKey,		kKESProductName "...",
 		// The last line is the notice of the parts built in and carried along (libwebp, Python and the rest): their licenses, whole,
 		// are in the file it names.
-		kKESUIAboutBoxKey,		kKESProductName ", version " kKESVersion "\n\n" kKESCopyright "\n\nFree to use, as is, without warranty - see the LICENSE file that came with it.\n\nIt includes software from others, under their own licenses - see THIRD-PARTY-NOTICES.txt.",
+		kKESUIAboutBoxKey,		kKESProductName " version " kKESVersion "\n\n" kKESCopyright "\n\nFree to use, as is, without warranty - see the LICENSE file that came with it.\n\nIt includes software from others, under their own licenses - see THIRD-PARTY-NOTICES.txt.",
+		kKESUIAboutSiteButtonKey,	"Website",		// opens kKESMissingPluginURLValue, where the plug-in is published (KESUIAbout.cpp)
 	}
 };
 

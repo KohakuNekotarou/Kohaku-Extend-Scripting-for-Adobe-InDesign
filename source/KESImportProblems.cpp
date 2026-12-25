@@ -17,14 +17,10 @@
 #include "ScriptInfo.h"
 #include "ScriptData.h"
 #include "ICommand.h"
-#include "IDocFileHandler.h"
 #include "IDocument.h"
 #include "IDocumentCommands.h"
-#include "IDocumentUtils.h"
 #include "INewDocCmdData.h"
-#include "IOpenFileCmdData.h"
 #include "IPMStream.h"
-#include "IRecentFileListFacade.h"
 #include "ICallbackTimer.h"
 #include "IIdleTask.h"				// kEndOfTime - what a timer's callback returns
 #include "ISession.h"
@@ -72,6 +68,7 @@
 #include "IKESUiReader.h"		// ShowImportProblems - the person's warning is the UI half's
 #include "CAlert.h"					// GetShowAlerts - whether InDesign shows alerts where the reading ran (read, never shown here)
 #include "KESCmdWatch.h"			// AnyScriptRunning - a warning waits for a script's end however long it runs
+#include "KESQuietDoc.h"			// a file opened with no window, and closed
 #include "KESDocWatch.h"			// Quiet - the check's own documents are not counted, nor reported, as opened and closed
 #include "KESCaller.h"			// CallsOnMainThread - and for a call of the caller's
 #include "KESHost.h"			// Get - the warning names a menu only where the plug-in that has it is
@@ -815,87 +812,16 @@ std::string WhyNotRead(ErrorCode code)
 	return (words.empty() ? std::string() : " - " + words) + " (InDesign error " + std::to_string(code) + ")";
 }
 
-/** File > Open Recent left as it was: a file the open put on it taken off, and room made first when the list is full - a full
-	list drops its oldest without a word. */
-class RecentKept
-{
-public:
-	RecentKept()
-	{
-		if (!fRecent.Exists() || fRecent->SystemPolicyProhibitsList())
-			return;
-		fMax = fRecent->GetFileMax();
-		const int32 n = fRecent->GetFileCount();
-		for (int32 i = 0; i < n; ++i)
-		{
-			const PMString* const path = fRecent->GetNthPathName(i);
-			if (path != nil)
-				fBefore.push_back(*path);
-		}
-		if (n >= fMax && fRecent->SetFileMax(fMax + 1) == kSuccess)
-			fRaised = true;
-		fRead = true;
-	}
-	~RecentKept()
-	{
-		if (!fRead)
-			return;
-		std::vector<IDFile> added;
-		const int32 n = fRecent->GetFileCount();
-		for (int32 i = 0; i < n; ++i)
-		{
-			const PMString* const path = fRecent->GetNthPathName(i);
-			const IDFile* const file = fRecent->GetNthFile(i);
-			if (path != nil && file != nil && std::find(fBefore.begin(), fBefore.end(), *path) == fBefore.end())
-				added.push_back(*file);
-		}
-		for (size_t i = 0; i < added.size(); ++i)
-			fRecent->RemoveFile(&added[i]);
-		if (fRaised)
-			fRecent->SetFileMax(fMax);
-		ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-	}
-private:
-	Utils<Facade::IRecentFileListFacade>	fRecent;
-	std::vector<PMString>					fBefore;
-	int32									fMax = 0;
-	bool									fRaised = false;
-	bool									fRead = false;
-};
-
-void CloseQuietly(UIDRef& doc)
-{
-	if (doc == UIDRef::gNull)
-		return;
-	KESDocWatch::Quiet quiet;
-	Utils<IDocumentUtils> documentUtils;
-	InterfacePtr<IDocFileHandler> handler(documentUtils.Exists() ? documentUtils->QueryDocFileHandler(doc) : nil);
-	if (handler != nil && handler->CanClose(doc))
-		handler->Close(doc, K2::kSuppressUI, kFalse /*allowCancel*/, IDocFileHandler::kProcess);
-	doc = UIDRef::gNull;
-	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-}
-
 /** An IDML or INX opened without a window and closed unsaved. */
 void ReadByOpening(const IDFile& file, std::vector<std::string>& lines)
 {
 	KESDocWatch::Quiet quiet;
-	RecentKept recent;
-	Utils<IDocumentCommands> commands;
-	if (!commands.Exists())
-	{
-		lines.push_back("not opened: InDesign's document commands are not reachable");
-		return;
-	}
+	KESQuietDoc::RecentKept recent;
 	UIDRef doc = UIDRef::gNull;
-	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-	const ErrorCode opened = commands->Open(&doc, file, K2::kSuppressUI, IOpenFileCmdData::kOpenDefault,
-											IOpenFileCmdData::kNotUseLockFile, kFalse /*showInWindow*/);
-	const ErrorCode global = ErrorUtils::PMGetGlobalErrorCode();
-	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-	if (opened != kSuccess || doc == UIDRef::gNull)
-		lines.insert(lines.begin(), "not opened: InDesign could not read it" + WhyNotRead(opened != kSuccess ? opened : global));
-	CloseQuietly(doc);
+	const ErrorCode opened = KESQuietDoc::Open(file, doc);
+	if (opened != kSuccess)
+		lines.insert(lines.begin(), "not opened: InDesign could not read it" + WhyNotRead(opened));
+	KESQuietDoc::Close(doc);
 }
 
 /** A document made to read a snippet into: one page, no window. */
@@ -1004,7 +930,7 @@ void ReadSnippet(const IDFile& file, bool inCopy, std::vector<std::string>& line
 		return;
 	}
 	ImportInto(doc, file, inCopy && kind != kPageItemSnippetType, lines);
-	CloseQuietly(doc);
+	KESQuietDoc::Close(doc);
 }
 
 /** How app.kesCheckFile reads a file, by its extension. */
@@ -1169,7 +1095,7 @@ ErrorCode KESImportProblems::Check(IScriptRequestData* data, IScript* script, st
 	if (way == kNotByInDesign)
 	{
 		why = "InDesign does not open an InCopy assignment or package (." + ext
-			  + ") by itself, so it has nothing to say of one - app.kesValidateFile(file) checks it against InDesign's schema";
+			  + ") by itself, so it has nothing to say of one";
 		return kInvalidParameterError;
 	}
 	if (!gInstalled)

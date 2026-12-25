@@ -24,8 +24,8 @@
 //   handling is the host's).
 //   A script that waits inside CPython's C - a lock, an Event, a queue, a thread's join - comes to no safe point until the
 //   wait ends, and one without an end never did (a script that joined a thread that never ended held InDesign for good). Such a
-//   wait looks at one event of Windows' besides (_PyOS_SigintEvent, there for Ctrl+C): set with the request, it has the wait
-//   take its pending calls. (2026-12-23)
+//   wait looks at one event of Windows' besides (_PyOS_SigintEvent, there for Ctrl+C): set after each call is queued, it has the
+//   wait take its pending calls (QueueStop).
 //   A stopped run takes the threads scripts started with it (EndThreads): one that goes round and round slows every later run.
 //
 //========================================================================================
@@ -405,12 +405,24 @@ namespace
 		return true;
 	}
 
-	// The run is over: what was set to end a wait of its is not left for the next run's.
-	void RunEnded()
+	// Ends the wait the interpreter's main thread is in, or the next it goes into. A wait that finds no call queued goes on with
+	// what is left of its time; it puts the event back itself.
+	void Wake()
 	{
-		gRunning = 0;
 		if (gWake != nullptr)
-			::ResetEvent(gWake);
+			::SetEvent(gWake);
+	}
+
+	int StopNow(void* argument);
+
+	// THE CALL FIRST, THEN THE EVENT, as CPython's own handler of Ctrl+C does it: a wait woken before the call is queued finds
+	//  nothing to do, puts the event back and waits on, and the stop is lost.
+	void QueueStop(void* serial)
+	{
+		++gQueued;
+		if (gApi.AddPendingCall(StopNow, serial) != 0)
+			--gQueued;
+		Wake();
 	}
 
 	// Called by the interpreter on its main thread at a safe point: the running script gets a KeyboardInterrupt - when it
@@ -418,23 +430,17 @@ namespace
 	int StopNow(void* argument)
 	{
 		--gQueued;
+		// One of several: the wait this one ended has put the event back, so it is set again for the next.
+		if (gQueued.load() != 0)
+			Wake();
 		const uint64_t serial = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(argument));
 		if (serial == 0 || gRunning.load() != serial)
 			return 0;
 		gTaken = serial;
 		// Asked twice: this call comes again at the next safe point, and the next, until the run is over - a script that
-		// swallows one KeyboardInterrupt is thrown out of the handler that swallowed it. (And no wait holds it: gWake stays set.)
-		if (gInsisted.load() == serial)
-		{
-			if (gQueued.load() == 0)
-			{
-				++gQueued;
-				if (gApi.AddPendingCall(StopNow, argument) != 0)
-					--gQueued;
-			}
-		}
-		else if (gWake != nullptr)
-			::ResetEvent(gWake);
+		// swallows one KeyboardInterrupt is thrown out of the handler that swallowed it.
+		if (gInsisted.load() == serial && gQueued.load() == 0)
+			QueueStop(argument);
 		gApi.ErrSetNone(*gApi.KeyboardInterrupt);
 		return -1;
 	}
@@ -829,7 +835,7 @@ namespace
 		const uint64_t serial = ++gSerial;
 		gRunning = serial;
 		Ref result(gApi.CallObject(gRun, arguments.p));
-		RunEnded();
+		gRunning = 0;
 		out.stopped = (gTaken.load() == serial);
 		if (!locale.empty() && LocaleNow() != locale)
 			std::setlocale(LC_ALL, locale.c_str());
@@ -1048,7 +1054,7 @@ namespace KESPython
 		Ref done(gApi.CallObject(gShutdown, nullptr));
 		if (done.p == nullptr)
 			gApi.ErrClear();
-		RunEnded();
+		gRunning = 0;
 		if (ended != nullptr)
 		{
 			::SetEvent(ended);
@@ -1142,7 +1148,7 @@ namespace KESPython
 		Ref result(gApi.CallObject(gCall, arguments.p));
 		if (outer == 0)
 		{
-			RunEnded();
+			gRunning = 0;
 			if (!locale.empty() && LocaleNow() != locale)
 				std::setlocale(LC_ALL, locale.c_str());
 		}
@@ -1193,15 +1199,7 @@ namespace KESPython
 			return;
 		if (gAsked.exchange(serial) == serial)
 			gInsisted = serial;
-		// The event before the call: StopNow, which comes after both, puts it back.
-		if (gWake != nullptr)
-			::SetEvent(gWake);
-		++gQueued;
-		if (gApi.AddPendingCall(StopNow, reinterpret_cast<void*>(static_cast<uintptr_t>(serial))) != 0)
-			--gQueued;
-		// The run may have ended since it was looked at: the event is not left set for the next one's waits.
-		if (gWake != nullptr && gRunning.load() != serial)
-			::ResetEvent(gWake);
+		QueueStop(reinterpret_cast<void*>(static_cast<uintptr_t>(serial)));
 	}
 
 	bool Running()

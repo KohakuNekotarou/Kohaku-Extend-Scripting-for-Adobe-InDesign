@@ -2,14 +2,16 @@
 //
 //  KESWriteGate.h
 //
-//  What the scripting side tells, in front of a script's writes and around its task starts, a plug-in that calls into
-//  InDesign from outside it (the MCP side) - a part of the host (IKESWriteGate, KESHost.h). A call of its own may
-//  have the running script take each document's task start at its first write to it (a lazy call): the scripting side's DOM
-//  request (KESDomRequest) tells it in front of each request that may write, and app.kesTaskEnd() in front of letting go.
+//  What this plug-in asks and tells in front of a script's writes and around its task starts: a part of the host (KESHost.h).
+//  The one behind it is a server that programs outside InDesign call - "the caller", "a call": KESCaller.h.
 //
-//  WITH NO HOST KES STANDS BY ITSELF: no lazy call, nothing refused, nothing told, never
-//   untouched since a start, and no other way to take or let go of a start to name. (2026-12-22, the KES split's step 2d:
-//   these were calls into KIDMCPTaskGate.)
+//  A task start is a document kept as it stood before a job, to compare it with afterwards (app.kesTaskStart(); that part is not
+//  in the public source). A call may leave the starts to its script's writes - a lazy call: each document's is taken in front of
+//  the first write to it. So KESDomRequest asks here in front of every request that may write, and kesTaskEnd() tells in front
+//  of letting a start go.
+//
+//  WITH NO HOST KES STANDS BY ITSELF: no lazy call, nothing refused, nobody told, never untouched since a start, and no other
+//  way to take a start or to let one go.
 //
 //  What the gate throws is its own: nothing here catches it. MAIN THREAD ONLY.
 //
@@ -25,22 +27,22 @@ class IDataBase;
 class IKESWriteGate
 {
 public:
-	/** The running call's script takes each document's start at its first write to it. */
+	/** The running call is a lazy one: each document's start is taken in front of its script's first write to it. */
 	virtual bool LazyCall() = 0;
 
-	/** In front of a write to db. @return "" to go on; else why its start could not be taken - the write is refused with
+	/** In front of a write to db, whose start is taken here if none is held. @return "" to go on; else the write is refused with
 		these words. */
 	virtual std::string BeforeWrite(IDataBase* db) = 0;
 
 	/** In front of a write whose documents the request does not name - a doScript, a paste, a book's synchronize: every
-		document the job may touch. @return "" or the refusal. */
+		document it may touch. @return "" or the refusal. */
 	virtual std::string BeforeWriteAnywhere() = 0;
 
 	/** In front of a menu action's invoke, its reference ("/menu-action[@id=2012934]") saying which: the documents it works
 		on - none for the caller's own items. @return "" or the refusal. */
 	virtual std::string BeforeMenuAction(const std::string& reference) = 0;
 
-	/** In front of db's close: what the job changed in it is compared before its start goes with it. */
+	/** In front of db's close: what was changed in it is compared with its start before that goes with the document. */
 	virtual void BeforeClose(IDataBase* db) = 0;
 
 	/** In front of a script letting go of a start - document.kesTaskEnd(): that document's (only); app.kesTaskEnd(): nil. */
@@ -49,10 +51,8 @@ public:
 	/** Whether nothing was done in db since its start. */
 	virtual bool UntouchedSinceStart(IDataBase* db) = 0;
 
-	/** The caller's own way to take a start and to let one go, in the words an answer names them ("a call's first write to the
-		document"), or nil. */
+	/** The caller's own way to take a start, in the words an answer names it ("a call's first write to the document"), or nil. */
 	virtual const char* OtherWayToTake() const = 0;
-	virtual const char* OtherWayToLetGo() const = 0;
 
 protected:
 	virtual ~IKESWriteGate() {}
@@ -69,7 +69,6 @@ namespace KESWriteGate
 	void BeforeScriptLetsGo(IDataBase* only);
 	bool UntouchedSinceStart(IDataBase* db);
 	const char* OtherWayToTake();
-	const char* OtherWayToLetGo();
 }
 
 #endif // __KESWriteGate_h__

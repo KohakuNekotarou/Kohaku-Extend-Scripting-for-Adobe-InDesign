@@ -35,7 +35,6 @@
 #include "TextIterator.h"
 #include "Utils.h"
 
-#include "KESEnumWords.h"			// EnumOf - the tightness as KesTightness's member, the kinsoku as KesKinsoku's
 #include "KESLineViolations.h"
 #include "KESScriptingDefs.h"
 
@@ -64,32 +63,32 @@ enum Kinsoku
 	kKinsokuUnknown			// not judged: ReadKinsoku said why not (the script property answers this, not an error - 2026-12-10)
 };
 
-/* IWaxLine::LineTightness as a script reads it. */
-const char* TightnessWord(int32 tightness)
+/* IWaxLine::LineTightness as KesTightness's member. */
+ScriptID TightnessMember(int32 tightness)
 {
 	switch (tightness)
 	{
-		case IWaxLine::kVeryLoose:			return "veryLoose";
-		case IWaxLine::kLoose:				return "loose";
-		case IWaxLine::kNormal:				return "normal";
-		case IWaxLine::kTight:				return "tight";
-		case IWaxLine::kVeryTight:			return "veryTight";
-		case IWaxLine::kTooLoose_Obsolete:	return "veryLoose";
-		case IWaxLine::kTooTight_Obsolete:	return "veryTight";
-		default:							return "unknown";
+		case IWaxLine::kTooLoose_Obsolete:
+		case IWaxLine::kVeryLoose:			return en_KESTightnessVeryLoose;
+		case IWaxLine::kLoose:				return en_KESTightnessLoose;
+		case IWaxLine::kNormal:				return en_KESTightnessNormal;
+		case IWaxLine::kTight:				return en_KESTightnessTight;
+		case IWaxLine::kTooTight_Obsolete:
+		case IWaxLine::kVeryTight:			return en_KESTightnessVeryTight;
+		default:							return en_KESTightnessUnknown;
 	}
 }
 
-/* Kinsoku as a script reads it. */
-const char* KinsokuWord(Kinsoku kinsoku)
+/* Kinsoku as KesKinsoku's member. */
+ScriptID KinsokuMember(Kinsoku kinsoku)
 {
 	switch (kinsoku)
 	{
-		case kKinsokuPushedIn:	return "pushedIn";
-		case kKinsokuPushedOut:	return "pushedOut";
-		case kKinsokuHanging:	return "hanging";
-		case kKinsokuUnknown:	return "unknown";
-		default:				return "none";
+		case kKinsokuPushedIn:	return en_KESKinsokuPushedIn;
+		case kKinsokuPushedOut:	return en_KESKinsokuPushedOut;
+		case kKinsokuHanging:	return en_KESKinsokuHanging;
+		case kKinsokuUnknown:	return en_KESKinsokuUnknown;
+		default:				return en_KESKinsokuNone;
 	}
 }
 
@@ -425,7 +424,7 @@ ErrorCode KESLineViolations::Get(IScriptRequestData* data, IScript* script, cons
 		Kinsoku kinsoku = kKinsokuNone;
 		if (!ReadKinsoku(model, range.Start(nil), kinsoku, why))
 			kinsoku = kKinsokuUnknown;
-		out = KESEnumWords::EnumOf(KESEnumWords::kKinsoku, KinsokuWord(kinsoku));
+		out.SetEnumeration(KinsokuMember(kinsoku));
 		data->AppendReturnData(script, propID, out);
 		return kSuccess;
 	}
@@ -463,7 +462,7 @@ ErrorCode KESLineViolations::Get(IScriptRequestData* data, IScript* script, cons
 			|| propID.Get() == p_KESEndsWithHyphen)
 			out.SetEnumeration(ScriptID(en_Nothing));
 		else
-			out = KESEnumWords::EnumOf(KESEnumWords::kTightness, "unknown");
+			out.SetEnumeration(en_KESTightnessUnknown);
 		data->AppendReturnData(script, propID, out);
 		return kSuccess;
 	}
@@ -484,11 +483,7 @@ ErrorCode KESLineViolations::Get(IScriptRequestData* data, IScript* script, cons
 		case p_KESHyphenationViolation:	out.SetBoolean(facts.hyphenation ? kTrue : kFalse); break;
 		case p_KESKeepsViolation:		out.SetBoolean(facts.keeps ? kTrue : kFalse); break;
 		case p_KESEndsWithHyphen:		out.SetBoolean(facts.endsWithHyphen ? kTrue : kFalse); break;
-		default:
-		{
-			out = KESEnumWords::EnumOf(KESEnumWords::kTightness, TightnessWord(facts.tightness));	// KesTightness's member (2026-11-16)
-			break;
-		}
+		default:						out.SetEnumeration(TightnessMember(facts.tightness)); break;
 	}
 	data->AppendReturnData(script, propID, out);
 	return kSuccess;

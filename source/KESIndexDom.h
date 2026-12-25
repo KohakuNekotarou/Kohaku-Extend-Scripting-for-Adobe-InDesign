@@ -30,8 +30,6 @@ namespace KESIndexDom
 	ErrorCode Query(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why);
 	/** document.kesIndexTable(table[, objects][, columns]) - no columns: a table of the caller's dropped. */
 	ErrorCode IndexTable(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why);
-	/** document.kesXPath(expression) - what it finds: a Text for a stretch of a story, an object itself; then its values. */
-	ErrorCode XPath(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why);
 }
 
 #endif // __KESIndexDom_h__

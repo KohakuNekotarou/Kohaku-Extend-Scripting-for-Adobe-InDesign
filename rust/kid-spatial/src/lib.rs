@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bleed;
 pub mod shape;
 
 use std::cmp::Ordering;

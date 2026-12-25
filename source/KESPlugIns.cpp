@@ -23,9 +23,8 @@
 
 #include "GUID.h"						// DECLARE_GUID - what KESScriptingDefs.h's CLSIDs need first
 #include "KESID.h"
-#include "KESScriptingDefs.h"		// kesListObjects' arguments
+#include "KESScriptingDefs.h"		// kesListObjects' arguments; KesPlugInState's and KesPlugInImportance's members
 #include "KESClassNames.h"			// a class's name - a Release build has none to give (2026-11-21)
-#include "KESEnumWords.h"		// EnumOf - a state and an importance as their enumerations' members
 #include "KESPlugIns.h"
 
 #include <algorithm>
@@ -241,19 +240,17 @@ void KESPlugIns::All(ScriptData& out)
 		IDFile path;
 		const PMString file = list->GetPathName(id, &path) ? FileUtils::SysFileToPMString(path) : PMString();
 
-		// The state, KesPlugInState's member; InDesign's words on why it is not loaded, the row's sixth value (2026-11-16 - until
-		// then they followed the state's word, "failed: ...", which an enumeration cannot hold).
-		std::string state, errors;
-		if (list->IsLoaded(id))
-			state = "loaded";
-		else
+		// The state, KesPlugInState's member; InDesign's words on why it is not loaded, the row's sixth value.
+		ScriptID state = en_KESPlugInStateLoaded;
+		std::string errors;
+		if (!list->IsLoaded(id))
 		{
 			if (!list->MatchCurrentProduct(id))
-				state = "not for this product";
+				state = en_KESPlugInStateNotForThisProduct;
 			else if (!list->MatchCurrentFeatureSet(id))
-				state = "not for this feature set";
+				state = en_KESPlugInStateNotForThisFeatureSet;
 			else
-				state = list->LoadFailed(id) ? "failed" : "not loaded";
+				state = list->LoadFailed(id) ? en_KESPlugInStateFailed : en_KESPlugInStateNotLoaded;
 			AddError(errors, list->GetErrorString(id));
 			AddError(errors, list->GetRuntimeErrorString(id));
 			AddError(errors, list->GetRegistrationErrorString(id));
@@ -278,7 +275,7 @@ void KESPlugIns::All(ScriptData& out)
 		one.push_back(Str(name));
 		one.push_back(Str(version));
 		one.push_back(Str(file));
-		one.push_back(KESEnumWords::EnumOf(KESEnumWords::kPlugInState, state));
+		one.push_back(ScriptData(state));
 		one.push_back(Str(meta != nil ? meta->GetCompanyName() : PMString()));
 		one.push_back(Str(errors));
 		all.push_back(ScriptData(one));
@@ -306,17 +303,17 @@ bool KESPlugIns::WithData(IScript* document, ScriptData& out, std::string& why)
 	int32 walked = 0;
 	for (PluginID id = content->GetFirstPlugin(&info); id != kInvalidPlugin && walked < count; id = content->GetNextPlugin(id, &info), ++walked)
 	{
-		const char* importance = "default";
+		ScriptID importance = en_KESPlugInImportanceDefault;
 		if (info.fPriority == ITagRegistry::kCritical)
-			importance = "critical";
+			importance = en_KESPlugInImportanceCritical;
 		else if (info.fPriority == ITagRegistry::kIgnore)
-			importance = "ignore";
+			importance = en_KESPlugInImportanceIgnore;
 
 		ScriptListData one;
 		one.push_back(Str(info.fPluginName));
 		one.push_back(Str(Version(info.fDocMajorVersion, info.fDocMinorVersion)));
 		one.push_back(Truth(info.fIsMissing));
-		one.push_back(KESEnumWords::EnumOf(KESEnumWords::kPlugInImportance, importance));	// KesPlugInImportance's member (2026-11-16)
+		one.push_back(ScriptData(importance));
 		one.push_back(Str(info.fMetadata.GetCompanyName()));
 		all.push_back(ScriptData(one));
 	}

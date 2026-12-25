@@ -21,7 +21,7 @@
 #include "TableTypes.h"
 
 #include "KESTableMove.h"
-#include "KESEnumWords.h"			// AsWord - LocationOptions' members as the position's words
+#include "KESEnumWords.h"			// MemberOf - LocationOptions' member, or its word
 #include "KESStoryLock.h"			// Held - a table in a locked story is refused
 #include "KESScriptingDefs.h"
 
@@ -109,6 +109,12 @@ void Refuse(const ScriptID& methodID, IScriptRequestData* data, const ScriptList
 		data->AppendReturnData(scriptList[i], methodID, error);
 	}
 }
+
+// kesMove's and kesDuplicate's position.
+const KESEnumWords::Word kPositionWords[] = {
+	{ "before", en_Before },
+	{ "after", en_After },
+};
 }	// anonymous namespace
 
 
@@ -168,20 +174,12 @@ void KESTableMove::MoveList(const ScriptID& methodID, IScriptRequestData* data, 
 		return Refuse(methodID, data, scriptList, kInvalidParameterError, rows ? "rows go next to a row (table.rows[n]), not a column"
 																			   : "columns go next to a column (table.columns[n]), not a row");
 	ScriptData positionData;
-	PMString positionText;
-	std::string position;
+	ScriptID position = kInvalidScriptID;
 	if (data->ExtractRequestData(p_KESPosition, positionData) == kSuccess)
-	{
-		KESEnumWords::AsWord(positionData, KESEnumWords::kLocation);	// LocationOptions' BEFORE or AFTER, or the word as before
-		if (positionData.GetPMString(positionText) == kSuccess)
-			position = positionText.GetUTF8String();
-	}
-	for (size_t i = 0; i < position.size(); ++i)
-		if (position[i] >= 'A' && position[i] <= 'Z')
-			position[i] = static_cast<char>(position[i] - 'A' + 'a');
-	if (position != "before" && position != "after")
+		position = KESEnumWords::MemberOf(positionData, kPositionWords);
+	if (position.Get() != en_Before && position.Get() != en_After)
 		return Refuse(methodID, data, scriptList, kInvalidParameterError, "position is LocationOptions.BEFORE or LocationOptions.AFTER - or \"before\" or \"after\" - the reference");
-	const bool before = (position == "before");
+	const bool before = (position.Get() == en_Before);
 	const int32 to = before ? referenceSpan.first : referenceSpan.end - 1;
 	if (!duplicate && to >= lo && to < hi)
 		return Refuse(methodID, data, scriptList, kInvalidParameterError, rows ? "the reference is one of the rows being moved - give one outside them"

@@ -183,9 +183,8 @@ CREATE_PMINTERFACE(KESUIUiReader, kKESUIUiReaderImpl)
 
 
 // ---------------------------------------------------------------------------------------------------------------------
-//  THE FRONT LAYOUT VIEW, for the model half's mark tool and Copy Selection from Task Start (2026-10-24 - the lines came
-//  from KIDMCPMarkWhere::Resolve, KIDMCPMarkTool and KIDMCPRevert's CurrentSpread, where the model half asked the view
-//  itself). Utils<ILayoutUIUtils>'s arrow is not checked, so Exists() comes first.
+//  THE FRONT LAYOUT VIEW, for the model half's mark tool (2026-10-24 - the lines came from KIDMCPMarkWhere::Resolve and
+//  KIDMCPMarkTool, where the model half asked the view itself). Utils<ILayoutUIUtils>'s arrow is not checked, so Exists() comes first.
 // ---------------------------------------------------------------------------------------------------------------------
 
 bool KESUIUiReader::FrontLayoutView(IDataBase*& db, UID& spread, std::string& docName, std::string& why)

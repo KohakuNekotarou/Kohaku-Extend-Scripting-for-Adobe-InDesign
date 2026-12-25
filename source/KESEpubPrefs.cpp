@@ -16,49 +16,35 @@
 #include "ErrorUtils.h"
 #include "HTMLEPubExportTypes.h"
 #include "ScriptData.h"
+#include "ScriptIDEnumMap.h"
 #include "ScriptingDefs.h"			// en_Nothing - the source while it is not set
 #include "UIDList.h"
 
-#include "KESEnumWords.h"		// EnumOf / AsWord - the source as KesEpubPageBreakSource's member
+#include "KESEnumWords.h"		// MemberOf - the source's member, or its word
 #include "KESEpubPrefs.h"
 #include "KESScriptingDefs.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 
 namespace
 {
 
-/** The source as a script names it; "" while it is not set. */
-const char* SourceWord(HTMLExport::EPageBreakSourceType type)
-{
-	switch (type)
-	{
-		case HTMLExport::kPageBreakSourceNone:	return "none";
-		case HTMLExport::kPageBreakSourceISBN:	return "isbn";
-		case HTMLExport::kPageBreakSourceOther:	return "other";
-		default:								return "";
-	}
-}
+// The source's types, each with its member to a script; NothingEnum.NOTHING while it is not set.
+typedef ScriptIDMap<HTMLExport::EPageBreakSourceType> SourceMap;
+const SourceMap::Entry kSourceEntries[] = {
+	{ HTMLExport::kPageBreakSourceNone, en_KESEpubPageBreakSourceNone },
+	{ HTMLExport::kPageBreakSourceISBN, en_KESEpubPageBreakSourceIsbn },
+	{ HTMLExport::kPageBreakSourceOther, en_KESEpubPageBreakSourceOther },
+	{ HTMLExport::kPageBreakSourceInvalid, en_Nothing },
+};
+const SourceMap kSources(kSourceEntries, sizeof(kSourceEntries));
 
-/** The word as the type; false when it is none of the four. */
-bool SourceType(const std::string& given, HTMLExport::EPageBreakSourceType& type)
-{
-	std::string word = given;
-	std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	if (word == "none")
-		type = HTMLExport::kPageBreakSourceNone;
-	else if (word == "isbn")
-		type = HTMLExport::kPageBreakSourceISBN;
-	else if (word == "other")
-		type = HTMLExport::kPageBreakSourceOther;
-	else if (word.empty())
-		type = HTMLExport::kPageBreakSourceInvalid;
-	else
-		return false;
-	return true;
-}
+const KESEnumWords::Word kSourceWords[] = {
+	{ "none", en_KESEpubPageBreakSourceNone },
+	{ "isbn", en_KESEpubPageBreakSourceIsbn },
+	{ "other", en_KESEpubPageBreakSourceOther },
+	{ "", en_Nothing },
+};
 
 ScriptData Words(const PMString& given)
 {
@@ -94,12 +80,9 @@ ErrorCode KESEpubPrefs::Access(const ScriptID& propID, IScriptRequestData* data,
 			out = Words(prefs->GetPageBreakSourceText());
 		else
 		{
-			// KesEpubPageBreakSource's member, NothingEnum.NOTHING while it is not set (2026-11-16 - words until then, "" not set).
-			const std::string word = SourceWord(prefs->GetPageBreakSourceType());
-			if (word.empty())
-				out.SetEnumeration(ScriptID(en_Nothing));
-			else
-				out = KESEnumWords::EnumOf(KESEnumWords::kEpubPageBreakSource, word);
+			ScriptID member = en_Nothing;
+			kSources.TranslateToScriptID(member, prefs->GetPageBreakSourceType());
+			out.SetEnumeration(member);
 		}
 		data->AppendReturnData(document, propID, out);
 		return kSuccess;
@@ -109,28 +92,21 @@ ErrorCode KESEpubPrefs::Access(const ScriptID& propID, IScriptRequestData* data,
 	ScriptData given;
 	PMString text;
 	const bool had = (data->ExtractRequestData(propID, given) == kSuccess);
-	if (had && source && given.GetType() == ScriptData::s_enumeration)
+	HTMLExport::EPageBreakSourceType type = HTMLExport::kPageBreakSourceInvalid;
+	if (source)
 	{
-		// The source takes KesEpubPageBreakSource's member as its word, and NothingEnum.NOTHING as "" - not set (2026-11-16).
-		ScriptID member;
-		if (given.GetEnumeration(&member) == kSuccess && member.Get() == en_Nothing)
-			given = Words(PMString());
-		else
-			KESEnumWords::AsWord(given, KESEnumWords::kEpubPageBreakSource);
+		if (!had || !kSources.TranslateFromScriptID(type, KESEnumWords::MemberOf(given, kSourceWords)))
+		{
+			why = "kesEpubPageBreakSource is KesEpubPageBreakSource.NONE, ISBN or OTHER - or \"none\", \"isbn\" or \"other\"; NothingEnum.NOTHING or \"\" leaves it not set";
+			return kInvalidParameterError;
+		}
 	}
-	if (!had || given.GetType() != ScriptData::s_string || given.GetPMString(text) != kSuccess)
+	else if (!had || given.GetType() != ScriptData::s_string || given.GetPMString(text) != kSuccess)
 	{
-		why = source ? "give KesEpubPageBreakSource.NONE, ISBN or OTHER, NothingEnum.NOTHING to leave it not set, or a string" : "give a string";
+		why = "give a string";
 		return kInvalidParameterError;
 	}
 	text.SetTranslatable(kFalse);
-	HTMLExport::EPageBreakSourceType type = HTMLExport::kPageBreakSourceInvalid;
-	if (source && !SourceType(text.GetUTF8String(), type))
-	{
-		why = "kesEpubPageBreakSource is KesEpubPageBreakSource.NONE, ISBN or OTHER - or \"none\", \"isbn\" or \"other\"; NothingEnum.NOTHING or \"\" leaves it not set; \"" +
-			  text.GetUTF8String() + "\" was given";
-		return kInvalidParameterError;
-	}
 
 	// Nothing is begun under a set global error - a command processed under one ends in a protective shutdown (CmdUtils.h).
 	if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess)

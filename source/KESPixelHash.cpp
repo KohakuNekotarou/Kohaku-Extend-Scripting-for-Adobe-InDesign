@@ -7,33 +7,26 @@
 #include "VCPlugInHeaders.h"
 
 #include "AGMImageAccessor.h"
-#include "ColorMgmtID.h"				// kCMSProofingEnabled
-#include "IDataBase.h"					// SaveRestoreModifiedState
+#include "IDataBase.h"
 #include "IGeometry.h"
-#include "IGlobalRecompose.h"		// ForceRecompositionToComplete - a page is drawn composed (Render)
 #include "IHierarchy.h"				// the page's spread - whose rulers measure the bounds
 #include "IScript.h"
 #include "IScriptRequestData.h"
-#include "IShape.h"						// kPreviewMode
 #include "ISpread.h"
 #include "ITransformUpdateUtils.h"		// PasteboardZeroPoint - the rulers' zero point on the pasteboard
-#include "K2SmartPtr.h"					// K2::scoped_ptr
 #include "PersistUtils.h"				// ::GetUIDRef
 #include "ScriptData.h"
-#include "ShuksanID.h"					// kMemoryFullError
-#include "SnapshotUtilsEx.h"
 #include "SpreadID.h"					// kPageBoss
 #include "TransformUtils.h"
 #include "Utils.h"
 
 #include "KESPixelHash.h"
-#include "KESOwnWork.h"				// OwnRasterisation - this plug-in's own page mark is not drawn into it
+#include "KESPageRaster.h"
 #include "KESScriptingDefs.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <new>
 
 namespace
 {
@@ -63,73 +56,20 @@ ScriptData HashText(const std::string& s)
 	return out;
 }
 
-/** A page's own box in its spread's coordinates. */
-PMRect PageInSpread(IGeometry* page)
-{
-	const PMRect inner = page->GetStrokeBoundingBox();
-	PMPoint a(inner.Left(), inner.Top()), b(inner.Right(), inner.Bottom());
-	::TransformInnerPointToSpread(page, &a);
-	::TransformInnerPointToSpread(page, &b);
-	return PMRect(std::min(a.X(), b.X()), std::min(a.Y(), b.Y()), std::max(a.X(), b.X()), std::max(a.Y(), b.Y()));
-}
-
 /** The area clip (in the page's spread's coordinates) rendered as page.kesInksAt renders it, cut into cols x rows tiles: each
 	tile's FNV-1a hash, row by row, and the whole area's. */
 bool Render(const UIDRef& page, const PMRect& clip, const PMReal& dpi, int32 cols, int32 rows, std::vector<uint64>& tiles,
 			uint64& whole, ErrorCode& error, std::string& why)
 {
-	// Rendering can compose a story that waited, and composing marks the document modified: kept as it was on the way in.
-	IDataBase::SaveRestoreModifiedState keepModified(page.GetDataBase());
-	// COMPOSED FIRST (2026-11-07, measured with the Page Looks demo): a story that waits for composition is drawn as it waits - a
-	//  new frame's text hashed alike twice, then 7 of 64 tiles differed once its frame list was composed, and none after a full
-	//  document.recompose(). So a page was "changed" by its own composing. Print and export compose first; so does this - what is
-	//  damaged only (KIDMCPDirtyWatch's WaitForComposition, the same call), which costs nothing on a page already composed.
-	{
-		IDataBase* const db = page.GetDataBase();
-		InterfacePtr<IGlobalRecompose> recompose(db, (db != nil) ? db->GetRootUID() : kInvalidUID, UseDefaultIID());
-		if (recompose != nil)
-			recompose->ForceRecompositionToComplete();
-	}
-	// Snapshot first, accessor second: scoped_ptrs go down in reverse order, the accessor before the snapshot it came from.
-	K2::scoped_ptr<SnapshotUtilsEx> snapshot(new (std::nothrow) SnapshotUtilsEx(clip, PMMatrix(), page, 1.0, 1.0, dpi, 72.0, 0.0,
-																				  SnapshotUtilsEx::kCsCMYK, kFalse, kTrue /*simulateOverprint*/));
-	if (snapshot.get() == nil)
-	{
-		why = "no memory for the raster - ask for a lower dpi or a smaller area";
-		error = kMemoryFullError;
+	KESPageRaster raster;
+	if (!raster.Draw(page, clip, dpi, 72.0, KESPageRaster::kToMeasure, error, why))
 		return false;
-	}
-	ErrorCode drew = kFailure;
-	{
-		KESOwnWork::OwnRasterisation own;		// KMCP's marks are not drawn into this raster
-		VPAttrMap attributes;
-		attributes[ClassID(kCMSProofingEnabled)] = 1.0;
-		drew = snapshot->Draw(IShape::kPreviewMode, kFalse /*proxies*/, 0.0 /*greeking off*/, kFalse /*no anti-aliasing*/,
-							  SnapshotUtils::kXPHigh, nil, &attributes, kFalse /*non-printing items left out*/);
-	}
-	K2::scoped_ptr<AGMImageAccessor> pixels((drew == kSuccess) ? snapshot->CreateAGMImageAccessor() : nil);
-	const uint8* base = (pixels.get() != nil) ? pixels->GetBaseAddr() : nil;
-	if (base == nil)
-	{
-		why = "InDesign could not render the page there";
-		error = (drew != kSuccess) ? drew : kFailure;
-		return false;
-	}
-	const Int32Rect bounds = pixels->GetBounds();
-	const int32 width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-	const int32 bytesPerPixel = static_cast<int32>(pixels->GetBitsPerPixel()) / 8;
-	const size_t rowBytes = KESPixelHash::RowBytes(*pixels, width, bytesPerPixel);		// (not GetRowBytes as it is: a wide page's row is past its 16 bits)
-	if (width <= 0 || height <= 0 || rowBytes == 0 || bytesPerPixel <= 0)
-	{
-		why = "InDesign's raster was empty";
-		error = kFailure;
-		return false;
-	}
+	const int32 width = raster.Width(), height = raster.Height(), bytesPerPixel = raster.PixelBytes();
 	tiles.assign(static_cast<size_t>(cols) * static_cast<size_t>(rows), kFnvOffset);
 	whole = kFnvOffset;
 	for (int32 y = 0; y < height; ++y)
 	{
-		const uint8* line = base + static_cast<size_t>(y) * rowBytes;
+		const uint8* line = raster.Row(y);
 		const int32 r = static_cast<int32>((static_cast<int64>(y) * rows) / height);
 		for (int32 c = 0; c < cols; ++c)
 		{
@@ -255,7 +195,7 @@ ErrorCode KESPixelHash::Hash(const ScriptID& methodID, IScriptRequestData* data,
 				 || !Whole(data, p_KESGridRows, 1, kMostTiles, kDefaultTiles, rows, "rows", why)))
 		return kInvalidParameterError;
 
-	PMRect clip = PageInSpread(pageGeometry);
+	PMRect clip = KESPageRaster::PageInSpread(pageGeometry);
 	if (!grid)
 	{
 		ScriptData given;
@@ -291,7 +231,7 @@ bool KESPixelHash::PageTiles(const UIDRef& page, int32 cols, int32 rows, const P
 	}
 	uint64 whole = kFnvOffset;
 	ErrorCode error = kSuccess;
-	return Render(page, PageInSpread(pageGeometry), dpi, cols, rows, tiles, whole, error, why);
+	return Render(page, KESPageRaster::PageInSpread(pageGeometry), dpi, cols, rows, tiles, whole, error, why);
 }
 
 
@@ -309,7 +249,7 @@ bool KESPixelHash::PageArea(IScriptRequestData* data, IScript* script, const Scr
 		return false;
 	}
 	spread = pageHier->GetSpreadUID();
-	area = PageInSpread(pageGeometry);
+	area = KESPageRaster::PageInSpread(pageGeometry);
 	if (given != nil && !BoundsInSpread(data, script, *given, page, pageGeometry, area, why))
 		return false;
 	return spread != kInvalidUID;

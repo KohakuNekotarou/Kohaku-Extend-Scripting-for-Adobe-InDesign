@@ -1811,7 +1811,7 @@ def _names():
 # ---------------------------------------------------------------------------------------------------------------------
 # Helpers an AI keeps (2026-12-19). A function a run_python script hands over is written into the person's Scripts Panel
 # folder (Kohaku MCP Helpers\<name>.kmcpy) and is indesign.helpers.<name> in every later run that came through the MCP's
-# door. The host owns the switch (off unless the person turned it on), the files and the list of them (KIDMCPHelpers.h).
+# door. The host owns the files and the list of them (KIDMCPHelpers.h).
 # This module reads the code - a helper file holds definitions only, so that loading one does nothing and a helper acts
 # when it is called - writes the file's header, and holds what is loaded.
 # A SEAT BELT, AS THE DOOR'S GUARD IS: what a helper does when it is CALLED is whatever a script may do. The reading

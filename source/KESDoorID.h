@@ -16,22 +16,21 @@
 #define kKESPrefixNumber	0x1ECA00		// Adobe gave the band 0x1ECA00-0x1ECAFF to this product: + 0 to + 127 the model half's, + 128 to + 255 the UI half's, in every ID space but the ScriptInfoIDs' (KESID.h).
 #define kKESPrefix			RezLong(kKESPrefixNumber)
 
-// Python as one of InDesign's scripting languages (2026-11-13, KESPythonLang.cpp): the language's script manager, its one
+// Python as one of InDesign's scripting languages (KESPythonLang.cpp): the language's script manager, its one
 // engine and its runner - a .py in the Scripts panel is run by it.
 DECLARE_PMID(kClassIDSpace, kKESPythonMgrBoss, kKESPrefix + 16)
 // InDesign's own user interface for the kes names - the front layout view, panels by name, the Book, Pages and Links panels,
-// the shortcuts - implemented in the UI half and queried from here (IKESUiReader.h, 2026-10-24). The same arrangement as
-// IID_IKIDMCPWINDOWQUERY, and for the guide's reason rather than the linker's: these readings call UI components.
+// the shortcuts - implemented in the UI half and queried from here (IKESUiReader.h): these readings call UI components, which a
+// model plug-in may not.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESUIREADER, kKESPrefix + 0)
-// The command log (2026-11-08 - KESLog.h): what the UI half's log dialog reads it through (IKESLogReader.h). On
-// kSessionBoss, where the log window finds it (2026-12-13).
+// The command log (KESLog.h): what the UI half's log dialog reads it through (IKESLogReader.h). On
+// kSessionBoss, where the log window finds it.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESLOGREADER, kKESPrefix + 2)
 
 // Script codes (four characters, KESScriptingDefs.h has the scheme) that a script name of each side uses.
 enum KESDoorScriptCodes
 {
-	en_KESPython				= 'nKMy',	// n=enumerator  K=Kohaku  M=MCP  y=pYthon: the language, as IScriptManager::GetLanguageEnumerator names it (2026-11-13)
-	p_KESMarkSeconds				= 'pKMz',	// z=gone (faded) after so many seconds
+	en_KESPython				= 'nKMy',	// n=enumerator  K=Kohaku  M=MCP  y=pYthon: the language, as IScriptManager::GetLanguageEnumerator names it
 	p_KESPixelBounds				= 'pKIb'	// b=bounds - the area, [y1, x1, y2, x2] as geometricBounds (an argument)
 };
 

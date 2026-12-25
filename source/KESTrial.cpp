@@ -243,9 +243,8 @@ bool KESTrial::Step::Begin(std::string& why, const char* stepName)
 	fCommandMark = KESCommandEvents::Recorded();
 	KESTextEvents::TrialBegan();
 
-	// The documents as the step begins, and what the host keeps of each - after a tool call's own preparing, so only what the
-	// trial itself replaces differs at the end.
-	ForgetKept();
+	// The documents as the step begins.
+	fKept.clear();
 	InterfacePtr<IDocumentList> documents(QueryDocuments());
 	for (int32 i = 0; documents != nil && i < documents->GetDocCount(); ++i)
 	{
@@ -263,18 +262,6 @@ bool KESTrial::Step::Begin(std::string& why, const char* stepName)
 		fKept.push_back(k);
 	}
 	return true;
-}
-
-int KESTrial::Step::LetGoStatesTakenInside()
-{
-	int let = 0;
-	ForgetKept();
-	return let;
-}
-
-void KESTrial::Step::ForgetKept()
-{
-	fKept.clear();
 }
 
 bool KESTrial::StepOpen()
@@ -365,7 +352,7 @@ void KESTrial::Step::Keep()
 		return;
 	(void)CmdUtils::EndCommandSequence(seq);
 	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-	ForgetKept();
+	fKept.clear();
 	KESTextEvents::TrialKept();		// what the step did stands: its edits are told as they are
 }
 
@@ -394,12 +381,12 @@ bool KESTrial::Step::Discard()
 	if (aborting)
 	{
 		PutModifiedBack();
-		(void)LetGoStatesTakenInside();
+		fKept.clear();
 		ThrownAway();
 	}
 	else
 	{
-		ForgetKept();
+		fKept.clear();
 		KESTextEvents::TrialKept();
 	}
 	return aborting;
@@ -432,11 +419,10 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 	(void)AnyGone(&gone);		// the documents Take did not read, too
 	if (!gone.empty())
 	{
-		// Not aborted: the step can hold changes of a database that is gone (KESTrial.h). What the host kept during
-		//  it describes what now stands - kept.
+		// Not aborted: the step can hold changes of a database that is gone (KESTrial.h).
 		const ErrorCode ended = CmdUtils::EndCommandSequence(seq);
 		ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-		ForgetKept();
+		fKept.clear();
 		KESTextEvents::TrialKept();		// what the trial did stands: its edits are told as they are
 		o << "[!] NOT ROLLED BACK: a document was closed during the trial (a revert closes and opens again):";
 		for (size_t i = 0; i < gone.size(); ++i)
@@ -462,12 +448,11 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 		if (!before[i].fModified)
 			before[i].fDb->SetModified(kFalse);		// an abort leaves the flag set; a document clean before is clean again
 	PutModifiedBack();		// and every other document open as the step began
-	// The documents open as the step began, held past LetGoStatesTakenInside: one open now and not among them was opened or
-	// made inside.
+	// The documents open as the step began: one open now and not among them was opened or made inside.
 	std::vector<IDataBase*> openAtBegin;
 	for (size_t i = 0; i < fKept.size(); ++i)
 		openAtBegin.push_back(fKept[i].fDb);
-	const int letGo = LetGoStatesTakenInside();
+	fKept.clear();
 	ThrownAway();
 
 	// THE SAME DOCUMENTS READ AGAIN, IN THE SAME ORDER (2026-12-12): the document list's order, and which twelve stand first
@@ -534,20 +519,15 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 		o << "[!] NOT AS IT WAS after the rollback:" << wrong.str()
 		  << "\nThe abort did not reach these changes (a step the script itself closed inside, or something an abort does not undo).";
 	else if (noCommandRan)
-		// (2026-11-01, the audit: a script that only read was told its changes were thrown away, and "the report above is what the script WOULD have changed" stood over no report.)
 		o << "NOTHING TO ROLL BACK: the script ran no command - it only read.";
 	else if (before.empty())
 		o << "ROLLED BACK: the step was thrown away. No document was open before the trial, so none was compared (an "
 			 "application setting the script changed comes back with the step - measured for find/change's).";
 	else
-		o << "ROLLED BACK: the script's changes were thrown away - each of the " << before.size() << " document(s) open "
-		  << "before reads as it did (pages, top-level items, stories, every character, the undo history, the modified flag). "
-			 "The report above is what the script WOULD have changed.";
+		o << "ROLLED BACK: each of the " << before.size() << " document(s) open before reads as it did (pages, top-level items, "
+			 "stories, every character, the undo history, the modified flag).";
 	if (aborted != kSuccess)
 		o << "\n[!] InDesign answered the abort with error " << aborted << ".";
-	if (letGo > 0)
-		o << "\n[i] the state the verify kept during the trial (the next call's \"before\") described what the abort threw "
-			 "away - let go; the next call reads the document afresh.";
 	if (trimmedAll.tellp() > 0)
 		o << "\n[i] InDesign purged memory at a LOW-MEMORY level during the trial (" << KESPurgeWatch::LowMemoryBetween(was.fPurges, now.fPurges)
 		  << ") - that drops the oldest undo steps of every open document, trial or not; the shorter history is the "

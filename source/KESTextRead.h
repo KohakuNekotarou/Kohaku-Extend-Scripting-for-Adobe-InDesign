@@ -34,6 +34,7 @@
 #ifndef __KESTextRead_h__
 #define __KESTextRead_h__
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -47,9 +48,7 @@ class ITextModel;
 namespace KESTextRead
 {
 	/** A story's characters as UTF-32 over 0..TotalLength - the WHOLE model, the cells and footnotes past the body
-		included, unlike ReadStory. It is the count the text form of Copy Text from Task Start maps a selection in
-		(KIDMCPRevert) and the count its gate checks a temporary story in (KESTaskSource): one reader, so the two
-		cannot come to count differently. */
+		included, unlike ReadStory: one entry a text index. */
 	KES_API void WholeCodePoints(ITextModel* model, std::vector<int32>& into);
 
 

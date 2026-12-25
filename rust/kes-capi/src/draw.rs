@@ -1,5 +1,5 @@
 //! The C entry points of what draws with a formula and its paths (`include/kid/kid_draw.h`): a shape turned in space,
-//! pushed back to a solid, an item put somewhere, a picture grown by rules, things that fall, and what a text draws.
+//! pushed back to a solid, an item put somewhere, a picture grown by rules, and what a text draws.
 //!
 //! Paths and lines of straight pieces cross as kid_curve.h says. A pose is six numbers (spin, tip, roll, scale, depth,
 //! distance), a light three (x, y, z), a matrix six (a, b, c, d, tx, ty).
@@ -8,9 +8,9 @@ use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 
 use kid_formula::curve::Pt;
-use kid_formula::{grow, particles, picture, place, solid, turn};
+use kid_formula::{grow, picture, place, solid, turn};
 
-use crate::answer::{KidAnswer, answered, array_arg};
+use crate::answer::{KidAnswer, answered};
 use crate::curve::{KidPaths, UNREADABLE, lists, paths_of, put_lines, put_paths, with_paths};
 use crate::{bytes_arg, put, quiet_panics};
 
@@ -173,92 +173,6 @@ pub unsafe extern "C" fn kid_place_turn_of(matrix: *const [f64; 6]) -> f64 {
     guarded(f64::NAN, || place::turn_of(&matrix))
 }
 
-/// A matrix as a label keeps it. The answer: text 0.
-///
-/// # Safety
-/// matrix must be null or point to six readable numbers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kid_place_pack(matrix: *const [f64; 6]) -> *mut KidAnswer {
-    // SAFETY: passed on from the caller's contract.
-    let matrix = unsafe { matrix_arg(matrix) };
-    answered(|| {
-        let mut answer = KidAnswer::yes();
-        answer.text(place::pack(&matrix));
-        answer
-    })
-}
-
-/// What kid_place_pack wrote, read back. The answer: yes with the matrix's six numbers - no for any other text.
-///
-/// # Safety
-/// text must be null or point to size readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kid_place_unpack(text: *const u8, size: usize) -> *mut KidAnswer {
-    // SAFETY: passed on from the caller's contract.
-    let text = unsafe { bytes_arg(text, size) };
-    answered(|| match place::unpack(text) {
-        Some(m) => {
-            let mut answer = KidAnswer::yes();
-            answer.real(m.a).real(m.b).real(m.c).real(m.d).real(m.tx).real(m.ty);
-            answer
-        }
-        None => KidAnswer::no(&b"the text is none that holds a matrix"[..]),
-    })
-}
-
-/// Which piece each of an item's paths belongs to. The answer: a whole number a path - the number of the path its piece
-/// is named by.
-///
-/// # Safety
-/// paths as kid_curve's paths.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kid_place_pieces(paths: *const KidPaths) -> *mut KidAnswer {
-    // SAFETY: passed on from the caller's contract.
-    let paths = unsafe { lists(paths) };
-    answered(|| {
-        let Some(paths) = paths_of(paths) else {
-            return KidAnswer::no(UNREADABLE);
-        };
-        let mut answer = KidAnswer::yes();
-        for piece in place::pieces(&paths) {
-            answer.count(piece);
-        }
-        answer
-    })
-}
-
-/// The paths of one piece turned about a point and that point put somewhere else. The answer: yes with all the paths as
-/// they then are - no, and nothing moved, for a frame squashed flat or a piece_of that is not as long as the paths.
-///
-/// # Safety
-/// paths as kid_curve's paths; piece_of must be null or point to count readable numbers; inner_to_pasteboard must be
-/// null or point to six readable numbers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kid_place_move_piece(
-    paths: *const KidPaths,
-    piece_of: *const usize,
-    count: usize,
-    piece: usize,
-    inner_to_pasteboard: *const [f64; 6],
-    home_x: f64,
-    home_y: f64,
-    x: f64,
-    y: f64,
-    turn: f64,
-) -> *mut KidAnswer {
-    // SAFETY: passed on from the caller's contract.
-    let (paths, piece_of, matrix) = unsafe { (lists(paths), array_arg(piece_of, count), matrix_arg(inner_to_pasteboard)) };
-    answered(|| {
-        let Some(mut paths) = paths_of(paths) else {
-            return KidAnswer::no(UNREADABLE);
-        };
-        if !place::move_piece(&mut paths, piece_of, piece, &matrix, home_x, home_y, x, y, turn) {
-            return KidAnswer::no(&b"nothing was moved"[..]);
-        }
-        with_paths(Ok(()), &paths)
-    })
-}
-
 /// Whether a text is rules and no formula. 1 when it is.
 ///
 /// # Safety
@@ -287,33 +201,6 @@ pub unsafe extern "C" fn kid_grow(utf8: *const u8, size: usize, most_points: usi
         answer.int(fold).flag(mirror);
         put_lines(&mut answer, &grown);
         answer
-    })
-}
-
-/// Where things are some seconds after they were let go. A thing is six numbers (x, y, w, h, 1 when it has a floor of
-/// its own, that floor's height), the room four (the floor, the left wall, the right wall, 1 when the things are kept to
-/// their place sideways). The answer: yes with three real numbers a thing (x, y, the angle) - or why not.
-///
-/// # Safety
-/// bodies must be null or point to count times six readable numbers; rules to size readable bytes; room must be null or
-/// point to four readable numbers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kid_particles_at(bodies: *const [f64; 6], count: usize, rules: *const u8, size: usize, room: *const [f64; 4], time: f64) -> *mut KidAnswer {
-    // SAFETY: passed on from the caller's contract.
-    let (bodies, rules, room) = unsafe { (array_arg(bodies, count), bytes_arg(rules, size), room.as_ref()) };
-    answered(|| {
-        let bodies: Vec<particles::Body> = bodies.iter().map(|&[x, y, w, h, has_ground, ground]| particles::Body { x, y, w, h, has_ground: has_ground != 0.0, ground }).collect();
-        let room = room.map_or_else(particles::Room::default, |&[floor, left, right, keep_x]| particles::Room { floor, left, right, keep_x: keep_x != 0.0 });
-        match particles::at(&bodies, rules, &room, time) {
-            Ok(poses) => {
-                let mut answer = KidAnswer::yes();
-                for pose in poses {
-                    answer.real(pose.x).real(pose.y).real(pose.angle);
-                }
-                answer
-            }
-            Err(why) => KidAnswer::no(why),
-        }
     })
 }
 

@@ -26,7 +26,7 @@
 #define KES_API
 #endif
 
-#define KES_DOOR_STAMP 4
+#define KES_DOOR_STAMP 28
 
 #define KES_DOOR_JOINED(a, b) a##b
 #define KES_DOOR_JOIN(a, b) KES_DOOR_JOINED(a, b)
@@ -38,7 +38,7 @@
 /** The stamp: there under this name, or another KES. Both halves of KES export it. @return the number. */
 extern "C" KES_API int KES_DOOR_FUNCTION();
 
-/** The version of the KES that was found, for the words that say it is another one. Its name never changes. */
+/** The version of the KES that was found, for ping's words (asked off the main thread). Its name never changes. */
 extern "C" KES_API const char* KESVersion();
 
 /** The commit this half of KES was built from: git's short hash, "+dirty" when tracked files differed from it, "unknown" without

@@ -17,20 +17,15 @@
 #include "IIdleTask.h"				// kEndOfTime - what a one-shot callback MUST return
 #include "IScript.h"
 #include "IScriptEventTarget.h"
-#include "IScriptMutationData.h"	// InitMutationEventCallback - the event is InDesign's own MutationEvent
 #include "IScriptRequestData.h"
-#include "IScriptUtils.h"			// QueryApplicationScript - the events' target
 #include "ISession.h"
 
 // General includes:
-#include "CmdUtils.h"				// ProcessScheduledCmds - what a listener asked for, done before the next event
 #include "CPMUnknown.h"
 #include "CreateObject.h"			// ::CreateObject - the timer
-#include "ErrorUtils.h"
 #include "PersistUtils.h"			// ::GetDataBase
 #include "ScriptData.h"
 #include "ShuksanID.h"				// kCallbackTimerBoss, IID_ICALLBACKTIMER
-#include "Utils.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -39,7 +34,7 @@
 #include "IKESClickControl.h"
 #include "KESClickEvents.h"
 #include "KESCommandEvents.h"	// AtTheTop / Quitting - the command event's, shared
-#include "KESCaller.h"			// DispatchScope - a dispatch counted as a call is
+#include "KESDispatch.h"
 #include "KESID.h"
 #include "KESScriptingDefs.h"
 
@@ -67,27 +62,16 @@ uint32				gEndMs = 0;
 ICallbackTimer*		gTimer = nil;
 const uint32		kLaterMs = 150;			///< not at the top yet: looked at again this much later
 
-/** The type addEventListener takes. */
-PMString TypeOf(bool middle)
+/** What addEventListener takes. */
+const char* NameOf(bool middle)
 {
-	PMString type(middle ? "kesAfterMiddleClick" : "kesAfterDoubleClick");
-	type.SetTranslatable(kFalse);
-	return type;
-}
-
-/** The application's scripting object as an event target; nil when there is none. */
-IScriptEventTarget* QueryTarget()
-{
-	Utils<IScriptUtils> utils;
-	InterfacePtr<IScript> application(utils.Exists() ? utils->QueryApplicationScript() : nil);
-	InterfacePtr<IScriptEventTarget> target(application, UseDefaultIID());
-	return target.forget();
+	return middle ? "kesAfterMiddleClick" : "kesAfterDoubleClick";
 }
 
 bool Listened(bool middle)
 {
-	InterfacePtr<IScriptEventTarget> target(QueryTarget());
-	return target != nil && target->WillTriggerEventListeners(TypeOf(middle), kFalse) != kFalse;
+	InterfacePtr<IScriptEventTarget> target(KESDispatch::QueryApplicationTarget());
+	return KESDispatch::Listened(target, NameOf(middle), false);
 }
 
 /** db is an open document's - a pointer the UI half held from a press to its release is compared, never read. */
@@ -130,41 +114,23 @@ void Dispatch()
 	if (gPending.empty())
 		return;
 	gNow.swap(gPending);
-	// COUNTED AS A CALL IS (KESCaller::DispatchScope - the command event's reason): a listener that throws has InDesign show
-	//  its warning inside this dispatch, and a call run inside that dialog must not close a document under the event.
-	KESCaller::DispatchScope scope("a kesAfterDoubleClick or kesAfterMiddleClick listener");
-	gDispatching = true;
+	KESDispatch::Pass pass("a kesAfterDoubleClick or kesAfterMiddleClick listener", gDispatching);
 	for (size_t i = 0; i < gNow.size(); ++i)
 	{
 		if (gNow[i].fDb == nil)
 			continue;		// its document closed before it was told (Forget - a listener of the one before closed it)
 		const Click click = gNow[i];
-		InterfacePtr<IScriptEventTarget> target(QueryTarget());
+		InterfacePtr<IScriptEventTarget> target(KESDispatch::QueryApplicationTarget());
 		// Nobody listening any more (a listener taken off since the click): not told, and not kept as the last.
-		if (target == nil || !target->WillTriggerEventListeners(TypeOf(click.fMiddle), kFalse))
+		if (!KESDispatch::Listened(target, NameOf(click.fMiddle), false))
 			continue;
 		gLast = click;
 		gHasLast = true;
-		const ErrorCode before = ErrorUtils::PMGetGlobalErrorCode();
-		ScriptID prop(p_KESLastClick);
-		target->DispatchScriptEvent(click.fMiddle ? kKESAfterMiddleClickEventScriptElement : kKESAfterDoubleClickEventScriptElement,
-									&IScriptMutationData::InitMutationEventCallback, &prop);
-		// NOTHING A LISTENER LEFT STANDS: DispatchScriptEvent says a cancel or an error only through the global error code, and
-		//  one left set rolls back the next command sequence.
-		if (ErrorUtils::PMGetGlobalErrorCode() != before)
-			ErrorUtils::PMSetGlobalErrorCode(before);
-		// WHAT THE LISTENER ASKED FOR IS DONE BEFORE THE NEXT EVENT - a close of a document is put off until the event is over.
-		//  Only with no error set: a command run under one ends in a protective
-		//  shutdown.
-		if (before == kSuccess && ErrorUtils::PMGetGlobalErrorCode() == kSuccess)
-		{
-			CmdUtils::ProcessScheduledCmds();
-			if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess)
-				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-		}
+		KESDispatch::Tell(target, click.fMiddle ? kKESAfterMiddleClickEventScriptElement : kKESAfterDoubleClickEventScriptElement,
+						  p_KESLastClick);
+		KESDispatch::Settle();
 	}
 	gNow.clear();
-	gDispatching = false;
 	gEndMs = ::GetTickCount();
 	gEnded = true;
 }
@@ -190,7 +156,6 @@ uint32 Fired(void* /*refPtr*/)
 	catch (...)
 	{
 		gNow.clear();
-		gDispatching = false;
 	}
 	return IIdleTask::kEndOfTime;
 }

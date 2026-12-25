@@ -18,8 +18,6 @@
 #include "IHierarchy.h"
 #include "ILayoutUtils.h"				// PageType - which side of a page is its inside
 #include "IPageItemVisibilityFacade.h"	// IsHidden - an item hidden by its own flag or a group's draws nothing
-#include "IPageList.h"
-#include "IPageSetupPrefs.h"			// GetBleedBoxPref - the document's bleed
 #include "IPMStream.h"
 #include "IScript.h"
 #include "IScriptInfoManager.h"
@@ -42,9 +40,10 @@
 
 #include "AGMImageAccessor.h"			// the snapshot's pixels - what a WebP is encoded from
 
-#include "KESEnumWords.h"				// AsWord - an export colour space's members as the colour space's words
+#include "KESEnumWords.h"				// MemberOf - an export colour space's member, or its word
 #include "KESImageExport.h"
 #include "KESOwnWork.h"				// OwnRasterisation / RasterForFile - what draws on a page for the screen stays out of the file
+#include "KESPageBleed.h"			// Set - the document's bleed
 #include "KESPixelHash.h"			// PageArea - a page's own box in its spread's coordinates; RowBytes - a raster's row
 #include "KESScriptingDefs.h"
 #include "KESWebP.h"					// Encode - libwebp, in its one place
@@ -52,7 +51,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <new>
@@ -97,13 +95,6 @@ using KESImageExport::FileOf;
 std::string U8(const PMString& s)
 {
 	return std::string(s.GetUTF8String().c_str());
-}
-
-std::string Lower(std::string s)
-{
-	for (size_t i = 0; i < s.size(); ++i)
-		s[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[i])));
-	return s;
 }
 
 bool Flag(const ScriptData& value, bool& out, const std::string& name, std::string& why)
@@ -196,6 +187,15 @@ bool ReadRecord(IScriptRequestData* data, const ScriptData& given, Options& o, s
 	return true;
 }
 
+// kesExportTIFF's colour space. MEASURED (InDesign 21.0.2): the members of EPSColorSpace, PNGColorSpaceEnum and JpegColorSpaceEnum
+//  share their codes - RGB 'cRGB', CMYK 'CMYK', GRAY 'iGry' - so these three take any of the enumerations'.
+const KESEnumWords::Word kColorSpaceWords[] = {
+	{ "rgb", en_RGBcolor },
+	{ "cmyk", en_CMYKcolor },
+	{ "gray", en_UIGray },
+	{ "grey", en_UIGray },
+};
+
 bool ReadOptions(IScriptRequestData* data, bool webp, Options& o, std::string& why)
 {
 	ScriptData given;
@@ -222,41 +222,24 @@ bool ReadOptions(IScriptRequestData* data, bool webp, Options& o, std::string& w
 	ScriptData space;
 	if (data->ExtractRequestData(p_KESExportColorSpace, space) == kSuccess && !space.IsEmpty())
 	{
-		KESEnumWords::AsWord(space, KESEnumWords::kColorSpace);		// an export colour space's member, or the word as before
-		PMString text;
-		const std::string word = (space.GetPMString(text) == kSuccess) ? Lower(U8(text)) : std::string();
-		if (word == "rgb")
-			o.fSpace = SnapshotUtilsEx::kCsRGB;
-		else if (word == "cmyk")
-			o.fSpace = SnapshotUtilsEx::kCsCMYK;
-		else if (word == "gray" || word == "grey")
-			o.fSpace = SnapshotUtilsEx::kCsGray;
-		else
+		switch (KESEnumWords::MemberOf(space, kColorSpaceWords).Get())
 		{
-			why = "the colour space is EPSColorSpace.RGB, CMYK or GRAY (PNGColorSpaceEnum's and JpegColorSpaceEnum's alike) - or \"RGB\", "
-				  "\"CMYK\" or \"Gray\" (RGB when it is left out)";
-			return false;
+			case en_RGBcolor:	o.fSpace = SnapshotUtilsEx::kCsRGB; break;
+			case en_CMYKcolor:	o.fSpace = SnapshotUtilsEx::kCsCMYK; break;
+			case en_UIGray:		o.fSpace = SnapshotUtilsEx::kCsGray; break;
+			default:
+				why = "the colour space is EPSColorSpace.RGB, CMYK or GRAY (PNGColorSpaceEnum's and JpegColorSpaceEnum's alike) - or \"RGB\", "
+					  "\"CMYK\" or \"Gray\" (RGB when it is left out)";
+				return false;
 		}
 	}
 	return true;
 }
 
-/** A page's box with the document's bleed round it. The bleed keeps its inside in left and its outside in right
-	(IPageSetupPrefs.h): on a left-hand page the inside is the right edge. */
+/** A page's box with the document's bleed round it - all of it, at the spine too, as InDesign's own export of a page has it. */
 PMRect WithBleed(IDataBase* db, const UID& page, const PMRect& box)
 {
-	InterfacePtr<IDocument> doc(db, db->GetRootUID(), UseDefaultIID());
-	if (doc == nil)
-		return box;
-	InterfacePtr<IPageSetupPrefs> setup(doc->GetDocWorkSpace(), IID_IPAGEPREFERENCES);
-	InterfacePtr<IPageList> pages(doc, UseDefaultIID());
-	if (setup == nil)
-		return box;
-	const PMRect bleed = setup->GetBleedBoxPref();
-	const bool leftHand = (pages != nil && pages->GetPageType(page) == kLeftPage);
-	const PMReal left = leftHand ? bleed.Right() : bleed.Left();
-	const PMReal right = leftHand ? bleed.Left() : bleed.Right();
-	return PMRect(box.Left() - left, box.Top() - bleed.Top(), box.Right() + right, box.Bottom() + bleed.Bottom());
+	return KESPageBleed::Out(box, KESPageBleed::Set(db, page));
 }
 
 /** What is drawn and the area of it, in its spread's coordinates: a page's box, the box round a spread's pages, or what

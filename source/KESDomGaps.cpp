@@ -1290,11 +1290,15 @@ ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
 	InterfacePtr<ITextAttributes> basic(db, basicUID, UseDefaultIID());
 	InterfacePtr<const IPMUnknown> family((basic != nil) ? basic->QueryByClassID(kTextAttrFontUIDBoss, IID_IUNKNOWN) : nil);
 	InterfacePtr<const IPMUnknown> face((basic != nil) ? basic->QueryByClassID(kTextAttrFontStyleBoss, IID_IUNKNOWN) : nil);
-	if (family == nil || face == nil)
+	if (basic == nil)
 	{
-		why = "[Basic Paragraph] holds no font of its own";
+		why = "[Basic Paragraph]'s attributes could not be had";
 		return kFailure;
 	}
+	// A style holds what differs from the one it is based on - for [Basic Paragraph] the root itself. A font whose face is named as the
+	//  root's is (Arial Regular over Minion Pro Regular) is held as a family alone, and one that is the root's own not at all.
+	if (family == nil && face == nil)
+		return kSuccess;
 	InterfacePtr<IStyleInfo> rootInfo(db, rootUID, UseDefaultIID());
 	Utils<IStyleUtils> styleUtils;
 	if (rootInfo == nil || !styleUtils.Exists())
@@ -1310,8 +1314,10 @@ ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
 	}
 	// The family and its face together, one command: a style's attributes are shared, not copied (AttributeBossList.h).
 	AddAttributeList fonts(new AttributeBossList);
-	fonts->ApplyAttribute(family, kTextAttrFontUIDBoss);
-	fonts->ApplyAttribute(face, kTextAttrFontStyleBoss);
+	if (family != nil)
+		fonts->ApplyAttribute(family, kTextAttrFontUIDBoss);
+	if (face != nil)
+		fonts->ApplyAttribute(face, kTextAttrFontStyleBoss);
 	InterfacePtr<ICommand> edit(styleUtils->CreateEditStyleCmd(rootInfo, fonts, RemoveAttributeList()));
 	const ErrorCode result = (edit != nil) ? CmdUtils::ProcessCommand(edit) : kFailure;
 	if (result != kSuccess)

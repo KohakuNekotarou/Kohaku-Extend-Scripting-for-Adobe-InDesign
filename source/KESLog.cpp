@@ -2,24 +2,25 @@
 //
 //  KESLog.cpp - the command log's memory (KESLog.h: what it is for and what it keeps).
 //
-//  ONE LOCK. The main thread adds the command lines and the dialog reads everything from it; a Python script's output may
-//  come from any thread.
-//  A call from outside InDesign adds its line, ends it and adds its answer's lines from the thread it runs on (the MCP side's
-//  KIDMCPMcpLog - the door's listening thread and its worker - reads them off the JSON-RPC message and reply).
-//  Everything held is under gMutex, and nothing done under it calls out of this file.
+//  ONE LOCK. The main thread adds the command lines, and the dialog reads everything from it; a Python script's output may come
+//  from any thread, and a call from outside InDesign adds its lines from the MCP side's server threads.
+//  Everything held is under gMutex, and nothing done under it calls out of this file. (What tells inner commands apart is the main
+//  thread's alone, and not under it.)
 //
 //========================================================================================
 
 #include "VCPlugInHeaders.h"
 
-#include <windows.h>		// GetLocalTime, GetTickCount64
+#include <windows.h>		// GetLocalTime
 
+#include <algorithm>		// find - kQuietClasses
 #include <atomic>
 #include <cstdio>
 #include <deque>
-#include <intrin.h>			// _AddressOfReturnAddress - how deep on the stack a command arrives (AddCommand)
+#include <intrin.h>			// _AddressOfReturnAddress - where on the stack a command arrives (AddCommand)
+#include <iterator>
 #include <mutex>
-#include <sstream>
+#include <utility>			// pair - where a text's lines begin and end (AddLines)
 
 #include "DocFrameworkID.h"			// kFileListGetNthFileCmdBoss - one of kQuietClasses
 #include "HyperlinkID.h"			// kMarkXRefsForStoryChangeCmdBoss - one of kQuietClasses
@@ -45,15 +46,19 @@ namespace
 		std::string	fScript;	// a tools/call's script, on one line - the dialog puts it after fText while Scripts is ticked
 	};
 
-	/** THE COMMANDS THIS PLUG-IN HIDES FROM THE MAIN VIEW (2026-11-08 - grown here as they are met; All commands shows
-		them). One line each: what it is, and why it is noise.
-		A nameless command is hidden by its Flag already; a class here is one that has a name, or one worth naming anyway. */
+	/** The commands hidden from the dialog's main view (All commands shows them) - grown here as they are met. For each: what it is,
+		and why it is noise.
+		A nameless command is hidden by its Flag already; a class here is one that has a name, or one worth naming anyway.
+		ICommand::GetUndoability does not answer this in the list's place: kAutoUndo (undone with another step, never on the undo
+		menu) is also what commands a person gives say - Set Active Layer, Set Guide Prefs, the screen mode, Setting Find String.
+		(Measured, 943 commands of an editing session: outside another command four classes here came, all kAutoUndo; the pre-
+		and post-pass came only inside one, and there said either.) */
 	const ClassID kQuietClasses[] =
 	{
-		// File > Open Recent reading its list - 17 at a time whenever InDesign builds its menus again (measured 2026-11-08).
+		// The list of recent files being read, one command a file - whenever InDesign builds its menus or its Home screen again.
 		kFileListGetNthFileCmdBoss,
-		// InDesign's own bookkeeping after an edit, never anything a person did (measured 2026-11-08, using the log: a text frame
-		// and a table made by one script brought these between the commands that made them, two and three times over):
+		// InDesign's own bookkeeping after an edit, never anything a person did (a text frame and a table made by one script brought
+		// these between the commands that made them, two and three times over):
 		// "Mark Cross-References" - a story's cross-references marked for updating after its text changed;
 		kMarkXRefsForStoryChangeCmdBoss,
 		// "Item XP Changed" - an item's transparency bookkeeping after it changed;
@@ -61,18 +66,13 @@ namespace
 		// ...and its pre- and post-pass, whose undo name is a placeholder ("Test" - in the Japanese UI, too).
 		kXPItemXPPrePostCmdBoss,
 		// "Move Reference Point" - the Control and Transform panels' reference point following the selection: one at every
-		// change of the text selection (2026-11-17), the panels' state, never an edit.
+		// change of the text selection - the panels' state, never an edit.
 		kMoveReferencePointCmdBoss,
 	};
 
 	bool Listed(const ClassID& cls)
 	{
-		for (size_t i = 0; i < sizeof(kQuietClasses) / sizeof(kQuietClasses[0]); ++i)
-		{
-			if (kQuietClasses[i] == cls)
-				return true;
-		}
-		return false;
+		return std::find(std::begin(kQuietClasses), std::end(kQuietClasses), cls) != std::end(kQuietClasses);
 	}
 
 	std::mutex			gMutex;				// the lines and their numbers
@@ -80,106 +80,109 @@ namespace
 	uint64				gNextSeq    = 1;
 	uint64				gGeneration = 1;	// moves on every change; the dialog asks with the one it last saw
 	// Calls begun (CallBegan) and not yet ended: the command lines meanwhile are theirs, and indented under them.
-	// A call that waits (wait_for) leaves the main thread free, so the person's commands then are indented too - rare, and said here.
+	// (A call that only waits leaves the main thread free: what the person does meanwhile is indented too.)
 	std::atomic<int>	gToolsOpen(0);
+	std::atomic<bool>	gKeepAnswers(false);
 
-	// THE OUTERMOST COMMAND STILL AT WORK, for telling the commands inside it apart (AddCommand says how). MAIN THREAD ONLY - only
-	//  the main thread's commands come here - so it is not under gMutex. An owned reference, let go of when the next outer command
-	//  arrives (that is before the next command runs, so before a document a held command named can be closed by one) and at Shutdown.
-	ICommand*			gOuter      = nil;
-	uintptr_t			gOuterStack = 0;
-
-	/** "13:05:41.120" - the local time, to the millisecond. */
-	std::string Now()
+	/** What a line of the kind begins with: the local time, to the millisecond, and the kind as a word - "13:05:41.120 CMD    ". The
+		words are padded so what follows them starts in one column (the dialog's font is proportional, so nearly). */
+	std::string Head(int32 kind)
 	{
+		const char* word = "?      ";
+		switch (kind)
+		{
+			case KESLog::kCommand:	word = "CMD    "; break;
+			// (A tools/call is "KMCP", not "TOOL": in InDesign a tool is the toolbox's.)
+			case KESLog::kTool:		word = "KMCP   "; break;
+			case KESLog::kAnswer:	word = "ANS    "; break;
+			case KESLog::kOutput:	word = "OUT    "; break;
+		}
 		SYSTEMTIME t;
 		::GetLocalTime(&t);
-		char text[16];
-		sprintf_s(text, "%02u:%02u:%02u.%03u", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+		char text[32];
+		sprintf_s(text, "%02u:%02u:%02u.%03u %s", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, word);
 		return text;
 	}
 
-	/** The kind as a word, padded so what follows it starts in one column (the dialog's font is proportional, so nearly). */
-	const char* Word(int32 kind)
+	/** Adds one line, and answers it; the oldest goes when there are more than kKeep. The caller holds gMutex. */
+	Line& Push(int32 kind, int32 flags, std::string text)
 	{
-		switch (kind)
-		{
-			case KESLog::kCommand:	return "CMD    ";
-			// (A tools/call is "KMCP", not "TOOL": in InDesign a tool is the toolbox's.)
-			case KESLog::kTool:		return "KMCP   ";
-			case KESLog::kScript:	return "SCRIPT ";
-			case KESLog::kPerson:	return "PERSON ";
-			case KESLog::kAnswer:	return "ANS    ";
-			case KESLog::kOutput:	return "OUT    ";
-			default:					return "?      ";
-		}
-	}
-
-	/** Text on one line: its line ends said as " / " (a run of them as one, and the blanks that indent the next line dropped), a tab
-		as a blank, any other control character as a blank - cut after `limit` characters (UTF-8 characters, not bytes, so a
-		Japanese one is never cut in half) with "..." after it. */
-	std::string OnOneLine(const std::string& text, size_t limit)
-	{
-		std::string out;
-		size_t chars = 0;
-		bool broke = false;		// just after a line end: the next line's indent is dropped
-		for (size_t i = 0; i < text.size(); ++i)
-		{
-			const unsigned char c = static_cast<unsigned char>(text[i]);
-			if (c == '\r' || c == '\n')
-			{
-				if (!out.empty() && !broke)
-				{
-					out += " / ";
-					chars += 3;
-				}
-				broke = true;
-				continue;
-			}
-			if (broke && (c == ' ' || c == '\t'))
-				continue;
-			broke = false;
-			const bool begins = (c & 0xC0) != 0x80;		// not a UTF-8 continuation byte: a character begins here
-			if (begins)
-			{
-				if (chars >= limit)
-				{
-					out += "...";
-					return out;
-				}
-				++chars;
-			}
-			out += (c < 0x20) ? ' ' : static_cast<char>(c);
-		}
-		// A line end at the very end left " / " with nothing after it.
-		if (out.size() >= 3 && out.compare(out.size() - 3, 3, " / ") == 0)
-			out.erase(out.size() - 3);
-		return out;
-	}
-
-	/** Adds one line; the oldest goes when there are more than kKeep. The caller holds gMutex. */
-	void Push(int32 kind, int32 flags, const std::string& text)
-	{
-		Line line;
-		line.fSeq   = gNextSeq++;
-		line.fKind  = kind;
-		line.fFlags = flags;
-		line.fText  = text;
-		gLines.push_back(std::move(line));
-		while (gLines.size() > KESLog::kKeep)
+		gLines.push_back(Line{ gNextSeq, kind, flags, std::move(text), std::string() });
+		++gNextSeq;
+		if (gLines.size() > KESLog::kKeep)
 			gLines.pop_front();
 		++gGeneration;
+		return gLines.back();
 	}
 
-	/** The command's undo name, translated, as UTF-8 - "Typing", "New Page Item"; empty for a command that has none. */
+	/** A call under way: where on the stack its return address lies, and that address. */
+	struct Call
+	{
+		const uintptr_t*	fAt;
+		uintptr_t			fReturns;
+	};
+
+	// The last outermost command, for telling the commands inside it apart (InsideAnother says how): where on the stack it arrived (0:
+	// none, or its calls could not be read), and the call that processes it with the call around that one. MAIN THREAD ONLY - only the
+	// main thread's commands come here - so not under gMutex. Of the command itself nothing is held.
+	uintptr_t	gOuterStack = 0;
+	Call		gOuterCalls[2];
+
+	/** The call that processes the command arriving now, and the one around it.
+		@param stack IN where AddCommand's return address lies: from there up, AddCommand's call and the interceptor's are passed over.
+		@return false when they could not be read. */
+	bool ReadCalls(uintptr_t stack, Call (&calls)[2])
+	{
+		const int kPassedOver = 2, kWanted = 2;
+		CONTEXT at;
+		::RtlCaptureContext(&at);
+		for (int met = 0; met < kPassedOver + kWanted;)
+		{
+			DWORD64 module = 0, frame = 0;
+			void* handler = nil;
+			PRUNTIME_FUNCTION const function = ::RtlLookupFunctionEntry(at.Rip, &module, nil);
+			if (function == nil)
+				return false;
+			::RtlVirtualUnwind(UNW_FLAG_NHANDLER, module, at.Rip, function, &at, &handler, &frame, nil);
+			const uintptr_t* const returned = reinterpret_cast<const uintptr_t*>(at.Rsp) - 1;		// a call returns by taking its address off
+			if (reinterpret_cast<uintptr_t>(returned) < stack)
+				continue;				// this file's own calls
+			if (met >= kPassedOver)
+				calls[met - kPassedOver] = Call{ returned, *returned };
+			++met;
+		}
+		return true;
+	}
+
+	/** Is the command that arrives now processed INSIDE ANOTHER COMMAND'S WORK? One that is not is the outermost from here on.
+		The interceptor is told before a command runs and never after, and the ways to ask the processor (GetCurrentCommand,
+		IsProcessorStackEmpty) are marked "for internal use only" in ICommandProcessor.h, so this plug-in does not call them. It looks
+		at its own stack: this command is inside when it arrives DEEPER than the last outer one did AND THE TWO CALLS THAT ONE WAS
+		PROCESSED BY ARE STILL THERE - their return addresses stand where they stood until they return, and what is called next writes
+		over them. They are read only where they lie on the stack this runs on, above here: memory that is there.
+		ICommand::IsDone does not answer it: a command that fails is never done, and one whose notification still processes others is
+		done already. (Tested on 6,000 commands of an editing session and of twenty things that fail: each told right.)
+		@param stack IN where AddCommand's return address lies. */
+	bool InsideAnother(uintptr_t stack)
+	{
+		const void* const stackEnds = reinterpret_cast<const NT_TIB*>(::NtCurrentTeb())->StackBase;
+		if (stack < gOuterStack && gOuterCalls[1].fAt < stackEnds
+			&& std::all_of(std::begin(gOuterCalls), std::end(gOuterCalls), [](const Call& call) { return *call.fAt == call.fReturns; }))
+			return true;
+		gOuterStack = ReadCalls(stack, gOuterCalls) ? stack : 0;
+		return false;
+	}
+
+	/** The command's undo name, translated, as UTF-8 on one line - "Typing", "New Page Item"; empty for a command that has none.
+		(ICommand::SetName takes any text, and a line of the log is one line.) */
 	std::string NameOf(ICommand* cmd)
 	{
 		PMString name;
 		cmd->GetName(&name);
-		if (name.IsEmpty())
+		if (name.empty())
 			return std::string();
 		name.Translate();		// the main thread's, as KESCmdWatch's (AddCommand logs no other thread)
-		return name.GetUTF8String();
+		return KESLog::OneLine(name.GetUTF8String(), 300);
 	}
 }
 
@@ -189,58 +192,66 @@ void KESLog::AddCommand(ICommand* cmd)
 {
 	try
 	{
-		if (cmd == nil || !IDThreading::IsMainThreadDomain())
+		if (!IDThreading::IsMainThreadDomain())
 			return;
 
-		// INSIDE ANOTHER COMMAND'S WORK? The interceptor is told before a command runs and never after, and the two public-
-		//  looking ways to ask the processor (GetCurrentCommand, IsProcessorStackEmpty) are filed under "for internal use only"
-		//  in ICommandProcessor.h - KES is bound for the Exchange (the same reason KESCmdWatch dropped
-		//  GetCurrentCommandSequence, 2026-10-12). So it is told from two public facts: the last outer command has not finished
-		//  (ICommand::IsDone), and this one arrives DEEPER ON THE STACK than that one did - a command processed from inside
-		//  another's Do is called from inside it. The second fact is what keeps a failed command (never done) from swallowing
-		//  every command after it: those arrive from where it did, or from shallower.
-		//  A command processed in an outer one's notification, after the outer one is done, reads as outer.
-		const uintptr_t stack = reinterpret_cast<uintptr_t>(_AddressOfReturnAddress());
-		int32 inner = 0;
-		if (gOuter != nil && gOuter->IsDone() == kFalse && stack < gOuterStack)
-			inner = 1;
-		else
-		{
-			cmd->AddRef();			// before the Release: the same command can arrive twice
-			if (gOuter != nil)
-				gOuter->Release();
-			gOuter      = cmd;
-			gOuterStack = stack;
-		}
-
+		const bool inner = InsideAnother(reinterpret_cast<uintptr_t>(_AddressOfReturnAddress()));
 		const std::string name = NameOf(cmd);
 		const ClassID cls = ::GetClass(cmd);
-		const char* const boss = KESCmdNames::Find(cls.Get());
-		std::string bossText;
-		if (boss != nil)
-			bossText = boss;
-		else
-		{
-			char number[16];
-			sprintf_s(number, "0x%x", static_cast<unsigned int>(cls.Get()));
-			bossText = number;
-		}
-		const int32 flags = (inner != 0 ? kInner : 0) | (name.empty() ? kNameless : 0) | (Listed(cls) ? kListed : 0);
+		const std::string boss = "(" + KESCmdNames::Word(cls.Get()) + ")";
+		const int32 flags = (inner ? kInner : 0) | (name.empty() ? kNameless : 0) | (Listed(cls) ? kListed : 0);
 
-		std::string text = Now() + " " + Word(kCommand);
+		std::string text = Head(kCommand);
 		if (gToolsOpen.load() > 0)
 			text += "  ";
-		if (inner != 0)
+		if (inner)
 			text += "  ";
-		text += name.empty() ? "(" + bossText + ")" : name + "  (" + bossText + ")";
+		text += name.empty() ? boss : name + "  " + boss;
 
 		std::lock_guard<std::mutex> lock(gMutex);
-		Push(kCommand, flags, text);
+		Push(kCommand, flags, std::move(text));
 	}
 	catch (...)
 	{
 		// Standing inside InDesign's command processing (KESCmdWatch): nothing may leave here. A lost line is the whole cost.
 	}
+}
+
+/* OneLine
+*/
+std::string KESLog::OneLine(const std::string& text, size_t limit)
+{
+	std::string out;
+	size_t chars = 0;
+	bool ended = false;		// a line has ended since the last character put out: the next line's indent is dropped
+	for (size_t i = 0; i < text.size(); ++i)
+	{
+		const unsigned char c = static_cast<unsigned char>(text[i]);
+		if (c == '\r' || c == '\n')
+		{
+			ended = true;
+			continue;
+		}
+		if (ended)
+		{
+			if (c == ' ' || c == '\t')
+				continue;
+			ended = false;
+			if (!out.empty())		// said in front of the next line, so line ends at the very end say nothing
+			{
+				out += " / ";
+				chars += 3;
+			}
+		}
+		if ((c & 0xC0) != 0x80)		// not a UTF-8 continuation byte: a character begins here
+		{
+			if (chars >= limit)
+				return out + "...";
+			++chars;
+		}
+		out += (c < 0x20) ? ' ' : static_cast<char>(c);
+	}
+	return out;
 }
 
 namespace
@@ -251,30 +262,30 @@ namespace
 	{
 		try
 		{
-			std::vector<std::string> lines;
-			for (size_t from = 0; from < text.size();)
+			// To the end of the last line that holds anything; and where each line lies in the text, not a copy of it - of a long
+			// print a few hundred lines are kept. A line ends as OneLine has it, at \r too: InDesign's own text ends its paragraphs so.
+			const size_t last = text.find_last_not_of(" \t\r\n");
+			const size_t end = (last == std::string::npos) ? 0 : (std::min)(text.find_first_of("\r\n", last), text.size());
+			std::vector<std::pair<size_t, size_t>> lines;		// from, length
+			for (size_t from = 0; from < end;)
 			{
-				size_t to = text.find('\n', from);
-				if (to == std::string::npos)
-					to = text.size();
-				lines.push_back(text.substr(from, to - from));
-				from = to + 1;
+				const size_t to = (std::min)(text.find_first_of("\r\n", from), end);
+				lines.push_back(std::make_pair(from, to - from));
+				from = to + ((text.compare(to, 2, "\r\n") == 0) ? 2 : 1);
 			}
-			while (!lines.empty() && lines.back().find_first_not_of(" \t\r") == std::string::npos)
-				lines.pop_back();
-			const std::string stamp = Now() + " " + Word(kind);
-			const size_t count = lines.size(), half = most / 2;
+			const std::string stamp = Head(kind);
+			const size_t left = (lines.size() > most) ? lines.size() - most : 0;		// ...out, after the first half
 			std::lock_guard<std::mutex> lock(gMutex);
 			if (head != nullptr)
-				Push(kind, 0, stamp + OnOneLine(*head, 300));
-			for (size_t i = 0; i < count; ++i)
+				Push(kind, 0, stamp + KESLog::OneLine(*head, 300));
+			for (size_t i = 0; i < lines.size(); ++i)
 			{
-				if (count > most && i == half)
+				if (left > 0 && i == most / 2)
 				{
-					Push(kind, 0, stamp + "  ... " + std::to_string(count - most) + " lines left out here ...");
-					i = count - half;
+					Push(kind, 0, stamp + "  ... " + std::to_string(left) + " lines left out here ...");
+					i += left;
 				}
-				Push(kind, 0, stamp + "  " + OnOneLine(lines[i], 500));
+				Push(kind, 0, stamp + "  " + KESLog::OneLine(text.substr(lines[i].first, lines[i].second), 500));
 			}
 		}
 		catch (...)
@@ -282,8 +293,6 @@ namespace
 			// (A lost line is the whole cost.)
 		}
 	}
-
-	std::atomic<bool>	gKeepAnswers(false);
 }
 
 /* AddOutput
@@ -307,26 +316,18 @@ bool KESLog::KeepsAnswers()
 	return gKeepAnswers.load();
 }
 
-/* OneLine
-*/
-std::string KESLog::OneLine(const std::string& text, size_t limit)
-{
-	return OnOneLine(text, limit);
-}
-
 /* CallBegan
 */
 uint64 KESLog::CallBegan(const std::string& text, const std::string& script)
 {
 	try
 	{
-		const std::string time = Now();
+		std::string shown = Head(kTool) + text;
 		std::lock_guard<std::mutex> lock(gMutex);
-		Push(kTool, 0, time + " " + Word(kTool) + text);
-		const uint64 line = gNextSeq - 1;
-		gLines.back().fScript = script;
+		Line& line = Push(kTool, 0, std::move(shown));
+		line.fScript = script;
 		++gToolsOpen;
-		return line;
+		return line.fSeq;
 	}
 	catch (...)
 	{
@@ -343,16 +344,11 @@ void KESLog::CallEnded(uint64 line, const std::string& tail)
 	try
 	{
 		std::lock_guard<std::mutex> lock(gMutex);
-		if (gToolsOpen.load() > 0)
-			--gToolsOpen;
-		if (!gLines.empty() && line >= gLines.front().fSeq && line - gLines.front().fSeq < gLines.size())
+		--gToolsOpen;
+		if (!gLines.empty() && line >= gLines.front().fSeq)		// (gone otherwise: 2,000 later lines, or Clear)
 		{
-			Line& call = gLines[static_cast<size_t>(line - gLines.front().fSeq)];
-			if (call.fSeq == line)
-			{
-				call.fText += tail;
-				++gGeneration;
-			}
+			gLines[static_cast<size_t>(line - gLines.front().fSeq)].fText += tail;
+			++gGeneration;
 		}
 	}
 	catch (...)
@@ -381,12 +377,12 @@ uint64 KESLog::Lines(uint64 generation, std::vector<std::string>& texts, std::ve
 	kinds.reserve(gLines.size());
 	flags.reserve(gLines.size());
 	scripts.reserve(gLines.size());
-	for (std::deque<Line>::const_iterator it = gLines.begin(); it != gLines.end(); ++it)
+	for (const Line& line : gLines)
 	{
-		texts.push_back(it->fText);
-		kinds.push_back(it->fKind);
-		flags.push_back(it->fFlags);
-		scripts.push_back(it->fScript);
+		texts.push_back(line.fText);
+		kinds.push_back(line.fKind);
+		flags.push_back(line.fFlags);
+		scripts.push_back(line.fScript);
 	}
 	return gGeneration;
 }
@@ -412,12 +408,7 @@ void KESLog::Clear()
 */
 void KESLog::Shutdown()
 {
-	if (gOuter != nil)
-	{
-		gOuter->Release();
-		gOuter = nil;
-	}
-	gOuterStack = 0;
+	// (Nothing is held any more; the function stays until KESLog.h, which the MCP side includes, changes for another reason.)
 }
 
 // End, KESLog.cpp.

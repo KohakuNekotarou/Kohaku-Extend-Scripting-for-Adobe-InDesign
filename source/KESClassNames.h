@@ -2,10 +2,10 @@
 //
 //  KESClassNames.h - the name of an InDesign persistent boss by its ClassID (2026-11-21, document.kesObjectCounts and
 //  kesListObjects). A Release build cannot give it at run time -
-//  IObjectModel::GetIDName answers empty for every id (KIDMCPDirtyWatch.h) - so the names are a table generated from the Debug
-//  build's object model dump (> rust/kid-tables/src/class_names.rs, where the table and its search are since 2026-11-24: the 3,991 bosses of InDesign 20.5 that
-//  carry IID_IPMPERSIST - every kind of object a document's database can hold). A class new since then, or a plug-in's own, is not
-//  in it: the caller says its number. (KESCmdNames is the same table for the command bosses.)
+//  IObjectModel::GetIDName answers empty for every id - so the names are a table (rust/kid-tables/src/class_names.rs): the 3,991
+//  bosses that carry IID_IPMPERSIST - every kind of object a document's database can hold - in the list of its object model that
+//  InDesign 20.5's Debug build - Adobe's own, for plug-in developers - writes to a file. A class new since then, or a plug-in's
+//  own, is not in it: the caller says its number. (KESCmdNames is the same table for the command bosses.)
 //
 //========================================================================================
 

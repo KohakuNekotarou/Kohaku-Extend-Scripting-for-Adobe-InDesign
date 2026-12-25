@@ -36,11 +36,14 @@
 #include "ScriptingID.h"				// kBefore/AfterRunScriptSignalResponderService
 
 #include <atomic>
+#include <cstring>					// _stricmp
+#include <memory>
 #include <string>
 
 #include "KESID.h"
 #include "KESDocWatch.h"
 #include "KESDocSignal.h"			// DocNameFrom / DataBaseFrom - what a document signal is about
+#include "FileUtils.h"					// SysFileToPMString - the file a Save a Copy writes
 #include "KESHost.h"					// the host's listener, told each moment
 #include "KESImageExport.h"			// DocumentClosing - a recording of the document that closes
 #include "KESCmdWatch.h"				// ClearTouched - see the close case below for why it is called from here
@@ -71,6 +74,71 @@ void Tell(KESDocWatch::Moment moment, ISignalMgr* signalMgr)
 	IKESHost* const host = KESHost::Get();
 	if (host != nullptr)
 		host->Documents().At(static_cast<int32>(moment), signalMgr);
+}
+
+/** THE COPY A SAVE A COPY WRITES IS NOBODY'S DOCUMENT (measured in 21.6.1): between its before and after signals - both the
+	original's - InDesign opens the new file unseen, saves it and closes it, and each of the three is signalled as any document's
+	is: "opened x and closed it again", "saved with no task start". Known by the file the before signal names, then by its
+	database until it closes. Main thread only.
+	LET GO AT A SCRIPT'S START AND END TOO: a copy that failed may send no after signal, and its file, opened later by a person,
+	is a document that came. */
+std::string gCopyPath;				///< the file being written, UTF-8; empty when none is
+IDataBase* gCopyDb = nil;			///< the copy, open - compared, never followed
+bool gCopyClosing = false;			///< its close has begun: the after-close signal names no document
+
+/** Whether this signal is about the copy a Save a Copy under way is writing. */
+bool IsCopyBeingWritten(const ServiceID& id, ISignalMgr* signalMgr)
+{
+	if (!IDThreading::IsMainThreadDomain())
+		return false;
+	switch (id.Get())
+	{
+		case kBeforeSaveACopyDocSignalResponderService:
+		{
+			InterfacePtr<IDocumentSignalData> data(signalMgr, UseDefaultIID());
+			gCopyPath = (data != nil) ? FileUtils::SysFileToPMString(data->GetFile()).GetUTF8String() : std::string();
+			gCopyDb = nil;
+			gCopyClosing = false;
+			return false;
+		}
+		case kAfterSaveACopyDocSignalResponderService:
+		case kBeforeRunScriptSignalResponderService:
+		case kAfterRunScriptSignalResponderService:
+			gCopyPath.clear();
+			gCopyDb = nil;
+			gCopyClosing = false;
+			return false;
+
+		case kAfterOpenDocSignalResponderService:
+		{
+			IDataBase* const db = gCopyPath.empty() ? nil : DataBaseFrom(signalMgr);
+			const IDFile* const own = (db != nil) ? db->GetSysFile() : nil;
+			if (own == nil || ::_stricmp(FileUtils::SysFileToPMString(*own).GetUTF8String().c_str(), gCopyPath.c_str()) != 0)
+				return false;
+			gCopyDb = db;
+			return true;
+		}
+		case kBeforeSaveDocSignalResponderService:
+		case kAfterSaveDocSignalResponderService:
+		case kAfterSaveAsDocSignalResponderService:
+			return gCopyDb != nil && DataBaseFrom(signalMgr) == gCopyDb;
+
+		case kBeforeCloseDocSignalResponderService:
+			if (gCopyDb == nil || DataBaseFrom(signalMgr) != gCopyDb)
+				return false;
+			gCopyDb = nil;
+			gCopyClosing = true;
+			return true;
+
+		case kAfterCloseDocSignalResponderService:
+		{
+			const bool copy = gCopyClosing;
+			gCopyClosing = false;
+			return copy;
+		}
+		default:
+			return false;
+	}
 }
 
 /** One more for Mark - unless a Quiet stands (the plug-in's own documents). */
@@ -131,6 +199,15 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 			if (id == kBeforeCloseDocSignalResponderService)
 				KESCmdWatch::ClearTouched(DataBaseFrom(signalMgr));
 			return;
+		}
+
+		// THE COPY A SAVE A COPY WRITES (IsCopyBeingWritten): quiet for this signal - what is let go of at a close still is.
+		//  Counted all the same, before the guard stands: a Python step that wrote a file is not taken back.
+		std::unique_ptr<KESDocWatch::Quiet> quiet;
+		if (IsCopyBeingWritten(id, signalMgr))
+		{
+			Count();
+			quiet.reset(new KESDocWatch::Quiet);
 		}
 
 		switch (id.Get())
@@ -285,6 +362,9 @@ KESDocWatchServiceProvider::KESDocWatchServiceProvider(IPMUnknown* boss)
 	fIDs.push_back(kAfterSaveAsDocSignalResponderService);
 	fIDs.push_back(kAfterCloseDocSignalResponderService);		// the record's close
 	fIDs.push_back(kBeforeSaveDocSignalResponderService);		// a save with no task start, said and copied first (KIDMCPTaskCopy, 2026-12-19)
+
+	fIDs.push_back(kBeforeSaveACopyDocSignalResponderService);	// between these two InDesign opens, saves and closes the copy
+	fIDs.push_back(kAfterSaveACopyDocSignalResponderService);
 
 	// Export, including the failure - which nothing else reports.
 	fIDs.push_back(kBeforeExportSignalResponderService);

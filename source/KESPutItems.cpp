@@ -2,7 +2,7 @@
 //
 //  Owner: KohakuNekotarou
 //
-//  Kohaku Extend Scripting for Adobe InDesign (KES) - page items put somewhere, and let fall (KESPutItems.h says what and why).
+//  Kohaku Extend Scripting for Adobe InDesign (KES) - page items put somewhere (KESPutItems.h says what and why).
 //
 //========================================================================================
 
@@ -14,11 +14,9 @@
 #include "ICommandSequence.h"		// IAbortableCmdSeq - one step of the undo history a call
 #include "IGeometry.h"
 #include "IHierarchy.h"
-#include "IPathGeometry.h"		// an item of paths - one that may fall in pieces
 #include "IPMMatrixListData.h"		// kSetPMMatrixCmdBoss's data: one matrix an item
 #include "IScript.h"
 #include "IScriptRequestData.h"
-#include "IScriptUtils.h"			// SetScriptingTag - a label written, the door the label command leaves to a plug-in
 #include "ITransform.h"
 #include "CmdUtils.h"
 #include "ErrorUtils.h"
@@ -26,45 +24,23 @@
 #include "PersistUtils.h"			// GetUIDRef
 #include "ScriptData.h"
 #include "ScriptingID.h"			// kInvalidParameterError
-#include "SpreadID.h"				// kPageBoss - the page a label names
 #include "TransformUtils.h"			// InnerToPasteboardMatrix
 #include "UIDList.h"
-#include "Utils.h"
 
-#include "KESFormulaPath.h"		// ReadItemPaths / WriteItemPaths - an item falling in pieces
-#include "KESItemSize.h"			// RulersZero / RulersZeroAt, WhyLocked, HangsInText, BeyondPasteboard
-#include "KESParticles.h"
+#include "KESItemSize.h"			// RulersZero, WhyLocked, HangsInText, BeyondPasteboard
 #include "KESPlace.h"
 #include "KESScriptingDefs.h"
-#include "KESTouchedPages.h"		// PageOfItem
 
-#include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace
 {
 
-/** An item's own label: the matrix it stood at before its first fall (KESPlace::Pack - or "paths " and its paths there, for
-	one that falls in pieces), the page it stood on, and the item it was written for - "<home> / page <uid> / <uid>". A copy
-	carries its original's label and is another item: where the copy stands is its home. A label without the page (written
-	before 2026-12-13) is read too: the page is then the one the item stands on now. */
-const char* const kHomeLabel = "kesHome";
-const char* const kRoomMark = " / page ";
-
-/** How an item falls (Fall): whole - its matrix moves - or in pieces - its paths move, each piece its own way. */
-struct Faller
-{
-	bool						inPieces = false;
-	bool						labelled = false;		///< its label is its own already: nothing to write
-	UID							room = kInvalidUID;		///< the page it stood on at home - the room it falls in
-	PMMatrix					home;					///< falling whole: its matrix to its parent at home
-	KESCurveMath::Paths		homePaths;				///< in pieces: its paths at home, in its own frame
-	std::vector<size_t>			pieceOf;				///< in pieces: each path's piece (KESPlace::Pieces)
-	std::vector<size_t>			roots;					///< in pieces: each piece, by the path that names it
-};
+/** The most items one call takes. */
+const size_t kMostItems = 2000;
 
 /** An item given, with what placing it needs. */
 struct Held
@@ -74,7 +50,6 @@ struct Held
 	PMMatrix				innerToParent;			///< as it stands now
 	PMMatrix				parentToPasteboard;		///< its parent's (a spread's, a group's) frame on the pasteboard
 	PMRect					innerBox;				///< its own box, with its stroke
-	PMPoint					pathCorner;				///< the top left of its path's box - where RulersZero takes the rulers' zero
 };
 
 KESPlace::Matrix Plain(const PMMatrix& m)
@@ -118,9 +93,9 @@ bool ReadItems(IScriptRequestData* data, std::vector<Held>& out, std::string& wh
 		why = "give the items - a page item, or an array of them: none was given";
 		return false;
 	}
-	if (scripts.size() > KESParticles::kMostBodies)
+	if (scripts.size() > kMostItems)
 	{
-		why = "more than " + std::to_string(KESParticles::kMostBodies) + " items were given - " + std::to_string(scripts.size());
+		why = "more than " + std::to_string(kMostItems) + " items were given - " + std::to_string(scripts.size());
 		return false;
 	}
 	IDataBase* db = nil;
@@ -174,7 +149,6 @@ bool ReadItems(IScriptRequestData* data, std::vector<Held>& out, std::string& wh
 		// A point times the left matrix first: parent -> the item's own frame -> the pasteboard.
 		one.parentToPasteboard = one.innerToParent.Inverse() * ::InnerToPasteboardMatrix(geometry);
 		one.innerBox = geometry->GetStrokeBoundingBox();
-		one.pathCorner = geometry->GetPathBoundingBox().LeftTop();
 		out.push_back(one);
 	}
 	return true;
@@ -185,47 +159,18 @@ PMPoint Middle(const PMRect& box)
 	return PMPoint((box.Left() + box.Right()) / 2, (box.Top() + box.Bottom()) / 2);
 }
 
-/** Whether a box of the item's own frame, put on the pasteboard by `innerToPasteboard`, stands where InDesign keeps things:
-	every corner a number, and none more than a pasteboard beyond its spread's (KESItemSize::BeyondPasteboard). The commands
-	used here ask nothing - measured 2026-12-13: kSetPMMatrixCmdBoss put a rectangle at 1e300 pt, and one thrown off its page
-	was left there. */
-bool BoxStands(const Held& item, const PMRect& innerBox, const PMMatrix& innerToPasteboard)
+/** Whether the item, at this matrix to its parent, stands where InDesign keeps things: every corner of its box a number, and
+	none more than a pasteboard beyond its spread's (KESItemSize::BeyondPasteboard). kSetPMMatrixCmdBoss asks nothing -
+	measured 2026-12-13: it put a rectangle at 1e300 pt. */
+bool Stands(const Held& item, const PMMatrix& innerToParent)
 {
-	PMPoint corners[4] = { innerBox.LeftTop(), innerBox.RightTop(), innerBox.RightBottom(), innerBox.LeftBottom() };
+	if (!Finite(Plain(innerToParent)))
+		return false;
+	const PMMatrix innerToPasteboard = innerToParent * item.parentToPasteboard;
+	PMPoint corners[4] = { item.innerBox.LeftTop(), item.innerBox.RightTop(), item.innerBox.RightBottom(), item.innerBox.LeftBottom() };
 	for (int32 i = 0; i < 4; ++i)
 		innerToPasteboard.Transform(&corners[i]);
 	return !KESItemSize::BeyondPasteboard(item.ref, corners, 4);
-}
-
-/** ... the item whole, at this matrix to its parent. */
-bool Stands(const Held& item, const PMMatrix& innerToParent)
-{
-	return Finite(Plain(innerToParent)) && BoxStands(item, item.innerBox, innerToParent * item.parentToPasteboard);
-}
-
-/** ... these paths as the item's, in its own frame as it stands. */
-bool PathsStand(const Held& item, const KESCurveMath::Paths& paths)
-{
-	double left = 0.0, top = 0.0, right = 0.0, bottom = 0.0;
-	return KESCurveMath::Bounds(paths, left, top, right, bottom)
-		   && BoxStands(item, PMRect(PMReal(left), PMReal(top), PMReal(right), PMReal(bottom)), item.innerToParent * item.parentToPasteboard);
-}
-
-/** The page a label names (the digits after kRoomMark): a page of the spread the item stands on - kInvalidUID for anything else. */
-UID RoomOf(const Held& item, const std::string& digits)
-{
-	if (digits.empty() || digits.size() > 10 || digits.find_first_not_of("0123456789") != std::string::npos)
-		return kInvalidUID;
-	uint64 number = 0;
-	for (size_t i = 0; i < digits.size(); ++i)
-		number = number * 10 + static_cast<uint64>(digits[i] - '0');
-	IDataBase* const db = item.ref.GetDataBase();
-	const UID page(static_cast<uint32>(number));
-	if (number > 0xFFFFFFFFull || !db->IsValidUID(page) || db->GetClass(page) != kPageBoss)
-		return kInvalidUID;
-	InterfacePtr<IHierarchy> pageHier(db, page, UseDefaultIID());
-	InterfacePtr<IHierarchy> itemHier(item.ref, UseDefaultIID());
-	return (pageHier != nil && itemHier != nil && pageHier->GetSpreadUID() == itemHier->GetSpreadUID()) ? page : kInvalidUID;
 }
 
 /** Every item's new matrix to its parent, set by ONE command: one undo step, however many items. */
@@ -263,17 +208,6 @@ PMMatrix Moved(const Held& item, const PMMatrix& innerToPasteboard, const PMPoin
 	const KESPlace::Matrix placed = KESPlace::Placed(Plain(innerToPasteboard), ::ToDouble(middle.X()), ::ToDouble(middle.Y()),
 														   ::ToDouble(to.X()), ::ToDouble(to.Y()), turn);
 	return Sdk(placed) * item.parentToPasteboard.Inverse();		// own frame -> pasteboard -> parent
-}
-
-ErrorCode WriteLabels(IScriptRequestData* data, const ScriptList& scripts, const std::string& value)
-{
-	Utils<IScriptUtils> scriptUtils;
-	if (!scriptUtils)
-		return kFailure;
-	PMString text;
-	text.SetUTF8String(value);
-	text.SetTranslatable(kFalse);
-	return scriptUtils->SetScriptingTag(scripts, data->GetRequestContext(), text, PMString(kHomeLabel));
 }
 
 /** The door's work as ONE named step of the undo history: `work` runs inside an abortable sequence, which is ended when it
@@ -350,259 +284,4 @@ ErrorCode KESPutItems::PutEach(const ScriptID& methodID, IScriptRequestData* dat
 		}
 	}
 	return OneStep("Put Each", why, [&]() { return SetMatrices(items, matrices, why); });
-}
-
-
-ErrorCode KESPutItems::Fall(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why)
-{
-	(void)methodID;
-	(void)script;
-	std::vector<Held> items;
-	if (!ReadItems(data, items, why))
-		return kInvalidParameterError;
-
-	ScriptData given;
-	PMString formula;
-	if (data->ExtractRequestData(p_KESPlotFormula, given) == kSuccess && !given.IsEmpty() && given.GetPMString(formula) != kSuccess)
-	{
-		why = "give the rules as a string - lines of name = formula, \"\" for the defaults";
-		return kInvalidParameterError;
-	}
-	PMReal seconds;
-	if (data->ExtractRequestData(p_KESMarkSeconds, given) != kSuccess || given.IsEmpty() || given.GetPMReal(&seconds) != kSuccess
-		|| !(::ToDouble(seconds) >= 0.0 && ::ToDouble(seconds) <= KESParticles::kLongest))
-	{
-		why = "give the time in seconds, 0 to " + std::to_string(static_cast<int>(KESParticles::kLongest)) + " - 0 puts every item home";
-		return kInvalidParameterError;
-	}
-
-	IDataBase* const db = items.front().ref.GetDataBase();
-
-	// EACH ITEM FALLS WHOLE OR IN PIECES. An item of several pieces - paths apart from each other, an outlined line of text -
-	//  falls apart into them: its paths move, its matrix stays (KESPlace::Pieces says what a piece is). Anything else falls
-	//  whole: its matrix moves. Its home is its label when the label is its own (a copy carries its original's), else what it is now.
-	std::vector<Faller> fallers;
-	size_t pieces = 0;
-	for (size_t i = 0; i < items.size(); ++i)
-	{
-		Faller f;
-		const std::string label = items[i].script->GetTag(PMString(kHomeLabel)).GetUTF8String();
-		const size_t bar = label.rfind(" / ");
-		const bool own = bar != std::string::npos && label.substr(bar + 3) == std::to_string(items[i].ref.GetUID().Get());
-		std::string kept = own ? label.substr(0, bar) : std::string();
-		UID room = kInvalidUID;
-		const size_t roomBar = kept.rfind(kRoomMark);
-		if (roomBar != std::string::npos)
-		{
-			room = RoomOf(items[i], kept.substr(roomBar + std::strlen(kRoomMark)));
-			kept.erase(roomBar);
-		}
-		// A HOME BEYOND THE PASTEBOARD IS NO HOME: a label is a script's to write, and one that says so is read as none.
-		KESPlace::Matrix home;
-		if (own && kept.compare(0, 6, "paths ") == 0 && KESCurveMath::Unpack(kept.substr(6), f.homePaths) && PathsStand(items[i], f.homePaths))
-			f.inPieces = f.labelled = true;
-		else if (own && KESPlace::Unpack(kept, home) && Stands(items[i], Sdk(home)))
-		{
-			f.home = Sdk(home);
-			f.labelled = true;
-		}
-		else
-		{
-			f.homePaths.clear();
-			InterfacePtr<IPathGeometry> path(items[i].ref, UseDefaultIID());
-			if (path != nil)
-				KESFormulaPath::ReadItemPaths(items[i].ref, f.homePaths);
-			f.home = items[i].innerToParent;
-		}
-		if (!f.homePaths.empty())
-		{
-			f.pieceOf = KESPlace::Pieces(f.homePaths);
-			for (size_t k = 0; k < f.pieceOf.size(); ++k)
-				if (f.pieceOf[k] == k)
-					f.roots.push_back(k);
-			if (!f.labelled)
-				f.inPieces = f.roots.size() >= 2;
-		}
-		if (!f.inPieces)
-			f.homePaths.clear();
-		f.room = (f.labelled && room != kInvalidUID) ? room : KESTouchedPages::PageOfItem(db, items[i].ref.GetUID());
-		pieces += f.inPieces ? f.roots.size() : 1;
-		fallers.push_back(f);
-	}
-	if (pieces > KESParticles::kMostBodies)
-	{
-		why = "the items fall apart into more than " + std::to_string(KESParticles::kMostBodies) + " pieces - " + std::to_string(pieces);
-		return kInvalidParameterError;
-	}
-
-	ScriptList all;
-	for (size_t i = 0; i < items.size(); ++i)
-		all.push_back(items[i].script);
-	std::vector<Held> whole;
-	std::vector<PMMatrix> wholeMatrices;
-	if (::ToDouble(seconds) == 0.0)
-	{
-		// Home, and the labels taken away: the next fall starts where the items stand then.
-		return OneStep("Fall", why, [&]() -> ErrorCode
-		{
-			for (size_t i = 0; i < fallers.size(); ++i)
-				if (fallers[i].inPieces)
-				{
-					const ErrorCode written = KESFormulaPath::WriteItemPaths(items[i].ref, fallers[i].homePaths, why);
-					if (written != kSuccess)
-						return written;
-				}
-				else
-				{
-					whole.push_back(items[i]);
-					wholeMatrices.push_back(fallers[i].home);
-				}
-			const ErrorCode result = whole.empty() ? kSuccess : SetMatrices(whole, wholeMatrices, why);
-			return (result == kSuccess) ? WriteLabels(data, all, "") : result;
-		});
-	}
-
-	// The room: the page the items stood on at home - its foot the floor, its sides the walls. All on one page.
-	// AT HOME, NOT WHERE A FALL LEFT THEM (2026-12-13): an item thrown above its page stands on none, and the next call was
-	//  refused - 0 seconds too, which is the way home. The page is kept in the label now, and going home asks for no room.
-	const UID page = fallers.front().room;
-	for (size_t i = 0; i < items.size(); ++i)
-		if (page == kInvalidUID || fallers[i].room != page)
-		{
-			why = (page == kInvalidUID) ? std::string("item 1 stands on no page - the page is the room the items fall in")
-										: "item " + std::to_string(i + 1) + " stands on another page than item 1: the items fall in one page";
-			return kInvalidParameterError;
-		}
-	InterfacePtr<IGeometry> pageShape(db, page, UseDefaultIID());
-	if (pageShape == nil)
-	{
-		why = "the items' page has no shape";
-		return kFailure;
-	}
-	const PMRect walls = pageShape->GetStrokeBoundingBox(::InnerToPasteboardMatrix(pageShape));
-	// THE RULES SEE THE RULERS' PLACES: x, y, ground, left and right are in points from the rulers' zero, y up - as a script
-	//  reads its items' places (kesPutEach's are the rulers' too), not the pasteboard's, which no script sees. The zero is
-	//  the one of item 1's home (RulersZero's point, taken there), so the same time gives the same places whatever fell before.
-	PMPoint zero;
-	{
-		// (An item in pieces is at home by its paths, not by its matrix: the corner is its home paths' own.)
-		const Faller& first = fallers.front();
-		PMPoint corner = items.front().pathCorner;
-		double left = 0.0, top = 0.0, right = 0.0, bottom = 0.0;
-		if (first.inPieces && KESCurveMath::Bounds(first.homePaths, left, top, right, bottom))
-			corner = PMPoint(PMReal(left), PMReal(top));
-		((first.inPieces ? items.front().innerToParent : first.home) * items.front().parentToPasteboard).Transform(&corner);
-		if (!KESItemSize::RulersZeroAt(items.front().ref, corner, zero, why))
-			return kFailure;
-	}
-	const double zx = ::ToDouble(zero.X()), zy = ::ToDouble(zero.Y());
-
-	// The bodies: an item falling whole is one, an item in pieces one a piece - each by its box, from the rulers' zero, y up.
-	std::vector<KESParticles::Body> bodies;
-	std::vector<std::pair<size_t, size_t> > whose;		// (which item, which piece - its naming path; any for one falling whole)
-	for (size_t i = 0; i < fallers.size(); ++i)
-	{
-		const Faller& f = fallers[i];
-		const PMMatrix toPasteboard = (f.inPieces ? items[i].innerToParent : f.home) * items[i].parentToPasteboard;
-		const size_t count = f.inPieces ? f.roots.size() : 1;
-		for (size_t p = 0; p < count; ++p)
-		{
-			double left = 1e300, right = -1e300, top = 1e300, bottom = -1e300;
-			const auto take = [&](const PMPoint& inner)
-			{
-				PMPoint at = inner;
-				toPasteboard.Transform(&at);
-				left = std::min(left, ::ToDouble(at.X()));
-				right = std::max(right, ::ToDouble(at.X()));
-				top = std::min(top, ::ToDouble(at.Y()));
-				bottom = std::max(bottom, ::ToDouble(at.Y()));
-			};
-			if (!f.inPieces)
-			{
-				const PMRect& box = items[i].innerBox;
-				take(box.LeftTop());
-				take(box.RightTop());
-				take(box.RightBottom());
-				take(box.LeftBottom());
-			}
-			else
-				for (size_t k = 0; k < f.homePaths.size(); ++k)
-					if (f.pieceOf[k] == f.roots[p])
-						for (size_t n = 0; n < f.homePaths[k].knots.size(); ++n)
-							take(PMPoint(f.homePaths[k].knots[n].at.x, f.homePaths[k].knots[n].at.y));
-			KESParticles::Body body;
-			body.x = (left + right) / 2 - zx;
-			body.y = zy - (top + bottom) / 2;		// y up, as the physics counts it
-			body.w = right - left;
-			body.h = bottom - top;
-			bodies.push_back(body);
-			whose.push_back(std::make_pair(i, f.inPieces ? f.roots[p] : 0));
-		}
-	}
-	KESParticles::Room room;
-	room.floor = zy - ::ToDouble(walls.Bottom());
-	room.left = ::ToDouble(walls.Left()) - zx;
-	room.right = ::ToDouble(walls.Right()) - zx;
-	std::vector<KESParticles::Pose> poses;
-	if (!KESParticles::At(bodies, formula.GetUTF8String(), room, ::ToDouble(seconds), poses, why) || poses.size() != bodies.size())
-		return kInvalidParameterError;
-
-	// Where each one goes: an item falling whole by its matrix, the pieces of an item by its paths.
-	std::vector<KESCurveMath::Paths> moved(fallers.size());
-	for (size_t b = 0; b < bodies.size(); ++b)
-	{
-		const size_t i = whose[b].first;
-		const Faller& f = fallers[i];
-		if (!f.inPieces)
-		{
-			whole.push_back(items[i]);
-			wholeMatrices.push_back(Moved(items[i], f.home * items[i].parentToPasteboard, PMPoint(poses[b].x + zx, zy - poses[b].y), poses[b].angle));
-			if (!Stands(items[i], wholeMatrices.back()))
-			{
-				why = "item " + std::to_string(i + 1) + " would be beyond the pasteboard at this time - nothing moved";
-				return kInvalidParameterError;
-			}
-			continue;
-		}
-		if (moved[i].empty())
-			moved[i] = f.homePaths;
-		if (!KESPlace::MovePiece(moved[i], f.pieceOf, whose[b].second, Plain(items[i].innerToParent * items[i].parentToPasteboard),
-									bodies[b].x + zx, zy - bodies[b].y, poses[b].x + zx, zy - poses[b].y, poses[b].angle))
-		{
-			why = "item " + std::to_string(i + 1) + " is squashed flat: its pieces cannot be turned";
-			return kInvalidParameterError;
-		}
-	}
-	for (size_t i = 0; i < fallers.size(); ++i)
-		if (fallers[i].inPieces && !PathsStand(items[i], moved[i]))
-		{
-			why = "item " + std::to_string(i + 1) + "'s pieces would be beyond the pasteboard at this time - nothing moved";
-			return kInvalidParameterError;
-		}
-
-	return OneStep("Fall", why, [&]() -> ErrorCode
-	{
-		// The labels first, of the items that have none of their own yet - once: later calls find them.
-		for (size_t i = 0; i < fallers.size(); ++i)
-			if (!fallers[i].labelled)
-			{
-				ScriptList one;
-				one.push_back(items[i].script);
-				const std::string home = fallers[i].inPieces ? "paths " + KESCurveMath::Pack(fallers[i].homePaths) : KESPlace::Pack(Plain(fallers[i].home));
-				const ErrorCode labelled = WriteLabels(data, one, home + kRoomMark + std::to_string(page.Get()) + " / " + std::to_string(items[i].ref.GetUID().Get()));
-				if (labelled != kSuccess)
-				{
-					why = "item " + std::to_string(i + 1) + "'s home could not be written to its label";
-					return labelled;
-				}
-			}
-		for (size_t i = 0; i < fallers.size(); ++i)
-			if (fallers[i].inPieces)
-			{
-				const ErrorCode written = KESFormulaPath::WriteItemPaths(items[i].ref, moved[i], why);
-				if (written != kSuccess)
-					return written;
-			}
-		return whole.empty() ? kSuccess : SetMatrices(whole, wholeMatrices, why);
-	});
 }

@@ -21,8 +21,8 @@
 // !The console dialog's title-bar icon (Win32 ICON 1000) stood here until 2026-09-02.
 
 1 VERSIONINFO
- FILEVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, 0, kBuildNumber
- PRODUCTVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, 0, 0
+ FILEVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, kDotVersionNumberForResource, kBuildNumber
+ PRODUCTVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, kDotVersionNumberForResource, 0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L

@@ -12,7 +12,6 @@
 #include "IObserver.h"
 #include "IScript.h"
 #include "IScriptEventTarget.h"
-#include "IScriptMutationData.h"	// InitMutationEventCallback - the event is InDesign's own MutationEvent
 #include "ISubject.h"
 #include "ITableModelList.h"		// where a table's characters stand in the body
 #include "ITextCommandPostProcess.h"
@@ -23,7 +22,6 @@
 // General includes:
 #include "CObserver.h"
 #include "CPMUnknown.h"
-#include "ErrorUtils.h"
 #include "IDThreadingPrimitives.h"	// IsMainThreadDomain
 #include "PersistUtils.h"			// ::GetDataBase / ::GetUIDRef
 #include "TextID.h"					// IID_ITEXTMODELCHANGED
@@ -31,6 +29,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -40,7 +39,8 @@
 #include "KESHistorySeal.h"		// Read - document.kesChangeCount's undo and redo
 #include "KESCmdWatch.h"			// Generation - document.kesChangeCount's commands
 #include "KESTextEvents.h"
-#include "KESCaller.h"			// DispatchScope - a dispatch counted as a call is (2026-11-09); FociMoved - the caller's marks follow their text
+#include "KESCaller.h"			// FociMoved - the caller's marks follow their text
+#include "KESDispatch.h"
 
 namespace
 {
@@ -375,10 +375,9 @@ void Dispatch(IDataBase* db, const std::vector<UIDRef>& changed)
 {
 	DocState* const first = StateOf(db);
 	const uint64 serial = (first != nil) ? first->fSerial : 0;
-	// COUNTED AS A CALL IS (KESCaller::DispatchScope - 2026-11-09): from a person's typing this runs outside any call, and a
-	//  listener that throws has InDesign show its warning inside it - kesAfterCommand shut InDesign down that way.
-	KESCaller::DispatchScope scope("a kesAfterTextChange listener");
-	gDispatching = true;
+	// Stands from the first story somebody listens to. A script makes thousands of edits with nobody listening, and the end of
+	// a pass is told to the caller, which may post a message for each (measured: 3,000 edits, 3,001 messages waiting).
+	std::unique_ptr<KESDispatch::Pass> pass;
 	for (size_t i = 0; i < changed.size(); ++i)
 	{
 		// A LISTENER CAN CLOSE THE DOCUMENT: Forget takes it out at kBeforeCloseDoc, and nothing more is told of it - nor told to a
@@ -393,24 +392,15 @@ void Dispatch(IDataBase* db, const std::vector<UIDRef>& changed)
 			continue;
 		InterfacePtr<IScript> script(changed[i], UseDefaultIID());
 		InterfacePtr<IScriptEventTarget> target(script, UseDefaultIID());
-		if (target == nil)
+		// Nobody listening on the story, its document or the application: no event is made.
+		if (!KESDispatch::Listened(target, "kesAfterTextChange", true))
 			continue;
-		// Nobody listening on the story, its document or the application: no event is made (IScriptEventTarget.h - the
-		// type is the name a script gives addEventListener).
-		PMString type("kesAfterTextChange");
-		type.SetTranslatable(kFalse);
-		if (!target->WillTriggerEventListeners(type, kTrue))
-			continue;
-		const ErrorCode before = ErrorUtils::PMGetGlobalErrorCode();
-		ScriptID prop(p_KESLastChange);
-		target->DispatchScriptEvent(kKESAfterTextChangeEventScriptElement, &IScriptMutationData::InitMutationEventCallback, &prop);
-		// NOTHING A LISTENER LEFT STANDS: DispatchScriptEvent says a cancel or an error only through the global error
-		//  code (IScriptEventTarget.h), and one left set rolls back the next command sequence (memory command-sequence-
-		//  rollback-on-error).
-		if (ErrorUtils::PMGetGlobalErrorCode() != before)
-			ErrorUtils::PMSetGlobalErrorCode(before);
+		if (pass == nullptr)
+			pass.reset(new KESDispatch::Pass("a kesAfterTextChange listener", gDispatching));
+		KESDispatch::Tell(target, kKESAfterTextChangeEventScriptElement, p_KESLastChange);
+		// No Settle: this is inside InDesign's notification, not at the top of the event loop, and the commands waiting may be
+		//  those of the script whose edit is being told.
 	}
-	gDispatching = false;
 }
 
 /* Every document a listener edited during the dispatch just over, put on the pending list - on the recorder's word, not on
@@ -512,7 +502,7 @@ public:
 		}
 		catch (...)
 		{
-			gDispatching = false;	// an exception out of here would travel up through InDesign's notification
+			// An exception out of here would travel up through InDesign's notification.
 		}
 	}
 };

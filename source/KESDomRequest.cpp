@@ -54,6 +54,7 @@
 #include "MeasurementSystemID.h"	// kPointsBoss - the same
 
 #include "KESDomRequest.h"
+#include "KESBookOrder.h"		// OpenAfter - the chapters a page added to a document renumbers
 #include "KESDocWatch.h"		// whether a document came or went inside a script's step of undo
 #include "KESWriteGate.h"		// BeforeWrite - a document's task start in front of a request's first write to it
 #include "KESCommandEvents.h"	// Recorded / ThrowAwaySince - a step taken back tells none of its commands (2026-11-22, O2)
@@ -704,7 +705,8 @@ namespace
 				const bool onCollection = (op == "callc" && a.size() == 5 && a[3].kind == Wire::kText);
 				const Wire* const parameters = (op == "call" && a.size() == 4) ? &a[3] : onCollection ? &a[4] : nil;
 				std::string refused;
-				if (!StartsTaken(op, target, kind, onCollection ? a[3].text : a[2].text, parameters, refused, a[1].text))
+				if (!StartsTaken(op, target, kind, onCollection ? a[3].text : a[2].text, parameters, refused, a[1].text,
+								 onCollection ? a[2].text : std::string()))
 					return Refuse(answer, refused);
 			}
 
@@ -716,7 +718,7 @@ namespace
 				const Expecting expecting(*this, itsClass, member);
 				// A type size read in points and put into the type unit (KESDomRequest::TypeUnits); those of a record of
 				// properties are read again, each alone (TypeOutOfProperties).
-				const TypeKind type = TypeKindOf(a[2].text);
+				const TypeKind type = TypeKindOf(a[2].text, table);
 				bool done = false;
 				{
 					const PointsWhileAsked points(fEngine, type == kTypeInUnits);
@@ -733,7 +735,7 @@ namespace
 				InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
 				ScriptData value;
 				// A type size given in the type unit, as the DOM takes it (KESDomRequest::TypeUnits); a record's, in FromWire.
-				const TypeKind type = TypeKindOf(a[2].text);
+				const TypeKind type = TypeKindOf(a[2].text, table);
 				Wire typed;
 				const Wire* given = &a[3];
 				if (type != kNotType)
@@ -932,9 +934,10 @@ namespace
 		//  refuses "6pt"), -1 their "auto". The rest of what reads as points under AUTO_VALUE are lengths of the line kind
 		//  (strokes, underline offsets) and stay in units=.
 		enum TypeKind { kNotType, kTypeInUnits, kTypeInPoints };
-		static TypeKind TypeKindOf(const std::string& name)
+		//  A composite font's entry has a baselineShift too, and it is a percentage (typed Real: it refuses "7pt", 2026-12-25).
+		static TypeKind TypeKindOf(const std::string& name, const Class* table)
 		{
-			if (gTypePointsPer <= 0.0)
+			if (gTypePointsPer <= 0.0 || (table != nil && table->members.count("customCharacters") != 0))
 				return kNotType;
 			static const char* const kInUnits[] = { "pointSize", "leading", "baselineShift", "opticalMarginSize",
 													"leadingKeyIncrement", "baselineShiftKeyIncrement" };
@@ -1044,7 +1047,7 @@ namespace
 				return;
 			for (size_t n = 0; n < record.items.size() && n < record.names.size(); ++n)
 			{
-				const TypeKind type = TypeKindOf(record.names[n]);
+				const TypeKind type = TypeKindOf(record.names[n], table);
 				if (type == kNotType || (record.items[n].kind != Wire::kFloat && record.items[n].kind != Wire::kInt))
 					continue;
 				if (type == kTypeInPoints)
@@ -1546,13 +1549,13 @@ namespace
 				"nextItem", "previousItem",
 				"extractLabel", "resolve", "toSpecifier", "toSource", "getElements", "select", "addEventListener",
 				"removeEventListener", "asynchronousExportFile", "print",
-				"kesQuery", "kesXPath", "kesItemsLeaving", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
+				"kesQuery", "kesXPath", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
 				"kesColorsAt", "kesInksAt", "kesContains", "kesOverlaps", "kesIdmlValue", "kesListObjects", "kesPinned",
 				"kesLayoutWindow", "kesHyphenate", "kesWorkOut", "kesShowNow", "kesSendSelection", "kesKeep",
 				// (on the screen alone - nothing goes into the document)
 				"kmcpMark", "kmcpPrintMark", "kmcpUnmark",
 				// (a script's own start, or its letting go: no start of the request's in front of it)
-				"kesTaskStart", "kesTaskEnd", "kesTaskChanges" };
+				"kesTaskStart", "kesTaskEnd", "kesTaskChanges", "kesTaskStories", "kesTaskLooks" };
 			for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i)
 				if (name == kNames[i])
 					return true;
@@ -1576,6 +1579,18 @@ namespace
 				if (name == kNames[i])
 					return true;
 			return false;
+		}
+
+		// A write that can change how many pages its document has, or how they are numbered. collection: a collection's method's, or "".
+		static bool ReachesPageNumbers(const std::string& op, const std::string& kind, const std::string& name, const std::string& collection)
+		{
+			if (op == "callc")
+				return collection == "pages" || collection == "spreads" || collection == "sections";
+			if (op == "set")
+				return kind == "Section"
+					   || (kind == "DocumentPreference" && (name == "pagesPerDocument" || name == "facingPages" || name == "startPageNumber"));
+			return kind == "Page" || kind == "Spread" || kind == "Section"
+				   || (kind == "Document" && (name == "createAlternateLayout" || name == "deleteAlternateLayout"));
 		}
 
 		// Whether a doScript is handed one of the module's own lines of ExtendScript (OwnExtendScripts) as its script.
@@ -1619,8 +1634,9 @@ namespace
 		// False and why: a start could not be taken, and the request is refused - nothing is written.
 		// name: the property, the method, or the collection's method. parameters: a method's, or nil.
 		// reference: the object's own (a menu action's says its id).
+		// collection: the collection whose method it is, or "".
 		bool StartsTaken(const std::string& op, IScript* target, const std::string& kind, const std::string& name, const Wire* parameters, std::string& why,
-						 const std::string& reference = std::string())
+						 const std::string& reference = std::string(), const std::string& collection = std::string())
 		{
 			if (!KESWriteGate::LazyCall() || (op != "set" && op != "call" && op != "callc") || target == nil)
 				return true;
@@ -1647,13 +1663,26 @@ namespace
 				if (db != nil)
 				{
 					// A CLOSE (2026-12-20, the gate's BeforeClose): the document's start goes with it, so what the job changed in it
-					//  is compared first and said at the head of the call's answer. Where a start is taken in front of a write, a
-					//  comparison can be made: between two requests of the script, outside a trial.
+					//  is read first, for a comparison asked for later. Where a start is taken in front of a write, a document can be
+					//  read: between two requests of the script, outside a trial.
 					if (op == "call" && kind == "Document" && name == "close")
 						KESWriteGate::BeforeClose(db);
+					// A SAVE AND A CLOSE WRITE NOTHING IN THE DOCUMENT, and take no start (2026-12-24, "save and close them all"
+					//  after another request: seven starts in seven seconds, each to go with its close a moment later, and each start's
+					//  copy written over the one that led back to before the request that had changed the document).
+					if (op == "call" && kind == "Document" && (name == "close" || name == "save" || name == "saveACopy"))
+						return true;
 					refused = KESWriteGate::BeforeWrite(db);
 					if (refused.empty() && parameters != nil)
 						refused = StartsOfObjectsIn(*parameters, db);
+					// AND THE CHAPTERS IT RENUMBERS (2026-12-24): a page added to one chapter of a book changed the five open after it at
+					//  once, their starts were taken at the next request that reached them, and task_diff said nothing differed in them.
+					if (refused.empty() && ReachesPageNumbers(op, kind, name, collection))
+					{
+						const std::vector<IDataBase*> renumbered = KESBookOrder::OpenAfter(db);
+						for (size_t i = 0; i < renumbered.size() && refused.empty(); ++i)
+							refused = KESWriteGate::BeforeWrite(renumbered[i]);
+					}
 				}
 			}
 			if (refused.empty())
@@ -2091,7 +2120,7 @@ namespace
 							return false;
 						}
 						// A type size in the type unit, as the DOM takes it (KESDomRequest::TypeUnits): properties = {...}, withProperties.
-						const TypeKind type = TypeKindOf(name);
+						const TypeKind type = TypeKindOf(name, names);
 						if (type != kNotType)
 						{
 							Wire typed = wire.items[n];
@@ -2418,7 +2447,7 @@ namespace
 				return Refuse(answer, "no request could be made");
 			ErrorCode err = kFailure;
 			bool valued = true;
-			const TypeKind type = TypeKindOf(a[2].text);		// (a type size in the type unit - KESDomRequest::TypeUnits)
+			const TypeKind type = TypeKindOf(a[2].text, table);		// (a type size in the type unit - KESDomRequest::TypeUnits)
 			if (op == "get" && a.size() == 3 && member->what == Member::kProperty)
 			{
 				const PointsWhileAsked points(fEngine, type == kTypeInUnits);

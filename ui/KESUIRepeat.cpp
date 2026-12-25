@@ -566,7 +566,7 @@ bool ActionEnabledNow(std::int32_t n)
 	return (list.GetNthActionState(0) & kEnabledAction) != 0;
 }
 
-/** The selected page items - the layout selection's (KIDMCPRevert.cpp's route: the hit-test suite's concrete selection; the
+/** The selected page items - the layout selection's (the hit-test suite's concrete selection; the
 	selection manager's own ILayoutTarget is nil by design). Empty when the selection is not a layout one. */
 UIDList SelectedItems(ISelectionUtils* utils, ISelectionManager* selection)
 {

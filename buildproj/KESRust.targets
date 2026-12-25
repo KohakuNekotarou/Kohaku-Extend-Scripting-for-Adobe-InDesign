@@ -27,8 +27,6 @@
   <Target Name="KESRust" BeforeTargets="ClCompile">
     <Error Condition="!Exists('$(KESCargo)')"
            Text="KES: cargo is not at $(KESCargo) - parts of the plug-in are written in Rust (source\sdksamples\KES\rust). Install Rust with rustup, then build again." />
-    <Error Condition="!Exists('$(KESRustDir)..\..\KohakuXSLT\source\kx\Cargo.toml')"
-           Text="KES: source\sdksamples\KohakuXSLT\source\kx is not there - the XPath processor is Kohaku XSLT's, borrowed by path. Put KohakuXSLT's sources beside KES's, then build again." />
     <Exec Command="&quot;$(KESCargo)&quot; build --release --quiet" WorkingDirectory="$(KESRustDir)" />
     <Message Importance="high" Text="KES Rust: $(KESRustDir)target\release\kohaku_kes.lib" />
   </Target>

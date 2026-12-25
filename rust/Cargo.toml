@@ -2,13 +2,9 @@
 # rust\kid-capi borrows some of them by path; so do another plug-in and another plug-in, as said below):
 #   kid-aki   the aki of a composed character: the space InDesign set before and after its body, tracking, kerning and
 #             tsume taken off (text.kesAki, 2026-12-11; no unsafe code, no other crates)
-#   kid-doctree  a document's text as a tree - stories, paragraphs, runs of a character style, ruby, footnotes, tables -
-#             each node remembering where it stands, and XPath 3.1 asked of it (Kohaku XSLT's kx, borrowed by path:
-#             ..\..\KohakuXSLT\source\kx) - SHARED WITH another plug-in since 2026-12-07: another plug-in's Rust half links it by path. Outside the
-#             workspace (exclude, below)
 #   kid-ffi   the C boundary the Kohaku plug-ins share: the small parts' answer (include\kid\kid.h, held from C++ by kid.hpp)
 #   kid-formula  a formula read and worked out, the named shapes, the arithmetic of the paths drawn with them, and what
-#             draws with those: a shape turned in space or made a solid, a picture grown by rules, things that fall
+#             draws with those: a shape turned in space or made a solid, a picture grown by rules
 #   kid-glyphs  what a composed line draws for its characters
 #   kid-index  the document index's tables: a table's objects and columns read, and the SQL of what changed
 #   kid-order  std::sort's own order for things that compare equal, which some of what was moved depends on
@@ -16,29 +12,16 @@
 #             (no unsafe code, no other crates)
 #   kid-plugcfg  InDesign's PluginConfig.txt read: what it leaves out at the next start, and the folders it loads plug-ins
 #             from (2026-11-25)
-#   kid-reading  the order a person reads a spread's page items in, and what each is for (heading, body, caption, folio ...) -
-#             worked out from where they stand and what they hold, each answer with how sure it is (no unsafe code; kid-spatial)
 #   kid-repeat  Repeat Last Action's rules (the UI plug-in's): what may be recorded, the words shown
-#   kid-idml  app.kesValidateFile: an IDML, a snippet or an InCopy file checked against InDesign's own schema without opening it -
-#             the package and its parts, the objects named that are not there, each fault in words (2026-12-23; no unsafe code)
-#   kid-rng   a RELAX NG schema in the compact syntax read, and a document's elements checked against it as they come (2026-12-23;
-#             no unsafe code, no other crates; knows nothing of InDesign)
 #   kid-spatial  a spatial index over rectangles: which of many things touch a place, lie inside it, cover it or stand
 #             nearest to it, which touch each other, stand in the same place, or hang out of a boundary (no unsafe code, no
 #             other crates) - SHARED WITH another plug-in since 2026-11-28: another plug-in's Rust half links it by path
 #   kid-svg   an SVG's text read into the paths, groups and paints InDesign can hold (no unsafe code, no other crates)
 #   kid-tables  tables the plug-in looks things up in: what a script can reach of the language, the names of bosses
-#   kid-xpath  the tool xpath: a document's index tables made into kid-doctree's tree, and an expression asked of it - its
-#             words for the caller of an MCP tool (2026-12-09)
-#   kes-capi  the C entry points the plug-in calls (kohaku_kes.lib, include/kid)
 # What goes here: code that reads somebody else's bytes, or is arithmetic, and needs nothing of the InDesign SDK.
 [workspace]
 resolver = "3"
-members = ["kid-aki", "kid-ffi", "kid-formula", "kid-glyphs", "kid-idml", "kid-index", "kid-order", "kid-pdf", "kid-plugcfg", "kid-reading", "kid-repeat", "kid-rng", "kid-spatial", "kid-svg", "kid-tables", "kid-xpath", "kes-capi"]
-# kid-doctree is NOT a member, being another plug-in's as much as this plug-in's: another plug-in's Rust half builds it, and so does this workspace through
-# kid-xpath - SO EVERY BUILD OF KES NEEDS KohakuXSLT's SOURCES BESIDE IT (..\..\KohakuXSLT\source\kx, by path; kx has no crates of its
-# own). Its own tests run where it stands (cd kid-doctree; cargo test).
-exclude = ["kid-doctree"]
+members = ["kid-aki", "kid-ffi", "kid-formula", "kid-glyphs", "kid-index", "kid-order", "kid-pdf", "kid-plugcfg", "kid-repeat", "kid-spatial", "kid-svg", "kid-tables", "kes-capi"]
 
 [workspace.package]
 version = "0.1.0"

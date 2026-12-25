@@ -28,10 +28,8 @@
 //   (KESDocWatch at kBeforeCloseDoc - NoteClosing; a revert closes and opens again, measured): comparing database
 //   addresses cannot see them all, a freed address being handed to the next document opened (memory uidref-reuse-after-
 //   close - a revert or a close and open reopens at once). The address check stays as a second guard.
-//  WHAT THE HOST KEEPS OF A DOCUMENT BETWEEN ITS CALLS (IKESTaskKeeper's TrialBegins, TrialThrownAway, TrialOver): it is told of
-//   the step's beginning and its end, and lets go of a state it took inside. And app.kesTaskStart() is refused while a step
-//   is open (StepOpen - KESTaskKeeper, KESVerify::MarkTaskStart): a task start taken inside would hold a state that
-//   never stood, and its database copy would be made inside an open transaction.
+//  app.kesTaskStart() is refused while a step is open (StepOpen - KESTaskKeeper, KIDMCPVerify::MarkTaskStart): a task start
+//   taken inside would hold a state that never stood, and its database copy would be made inside an open transaction.
 //  MAIN THREAD ONLY.
 //
 //========================================================================================
@@ -120,11 +118,6 @@ namespace KESTrial
 			std::string	fName;
 			bool		fModified;	// as the step began - every open document's, the ones Take does not read too
 		};
-		/** After an abort: what the host took of a document during the step is let go (it describes what the abort threw away);
-			how many states were. The step is over with it (ForgetKept). */
-		int LetGoStatesTakenInside();
-		/** The step is over: what was noted as it began is forgotten, here and by the host. */
-		void ForgetKept();
 		/** The step aborted: what the command and text events recorded during it is not told (2026-11-17 - KESCommandEvents
 			and KESTextEvents said what the abort had taken back). */
 		void ThrownAway();
@@ -132,8 +125,7 @@ namespace KESTrial
 		static ErrorCode Abort(IAbortableCmdSeq* seq);
 		/** After an abort: a document that was not modified as the step began is not modified again - an abort leaves the flag
 			set. Every document open then, the ones past the twelve Take reads too (2026-12-12: with fourteen open, two clean
-			documents a trial had changed stayed modified, and the destructor's abort put no flag back at all). Before
-			LetGoStatesTakenInside, which forgets them. */
+			documents a trial had changed stayed modified, and the destructor's abort put no flag back at all). */
 		void PutModifiedBack() const;
 		/** Whether a document open as the step began is no longer open - then the step is ended, not aborted; its name into
 			`gone` when it is not there yet. The document watch tells a close (NoteClosing); this is the guard should it not

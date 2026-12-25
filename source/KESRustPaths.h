@@ -7,7 +7,7 @@
 //  The arithmetic of paths and what draws with it is the Rust part's (rust/kid-formula). Its questions take paths as two
 //  lists of numbers and answer with the same (rust/include/kid/kid_curve.h says how they are laid out); this header turns
 //  KESCurveMath's own types into those lists and an answer back into them - for KESCurveMath.cpp and the files
-//  beside it that hand their questions on (KESTurn, KESSolid, KESPlace, KESGrow, KESPicture).
+//  beside it that hand their questions on (KESTurn, KESSolid, KESGrow, KESPicture).
 //
 //  A FUNCTION OF THE CALLER'S (a curve, a field, a rule) is called back by the Rust part, and NOTHING MAY BE THROWN THROUGH
 //   IT: `Called` keeps the function and what it threw; the function a file hands to the Rust part catches everything,

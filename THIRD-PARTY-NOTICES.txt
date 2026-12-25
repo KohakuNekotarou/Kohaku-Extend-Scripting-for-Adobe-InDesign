@@ -785,12 +785,13 @@ SQLite is in the public domain. Its sources say, in place of a license:
 
 
 ==============================================================================
-Kohaku XSLT (its XPath: the crate kx)
-https://github.com/KohakuNekotarou/KohakuXSLT
+Kohaku XSLT (its XPath and its XML reader: the crate kx)
+Its source is not published.
 
-Built into KohakuExtendScripting.pln. It is under the MIT License, by the same author as this plug-in. Its Unicode tables
+Built into KohakuExtendScripting.pln as it is distributed. It is by the same author as this plug-in. Its Unicode tables
 are generated from the Unicode Character Database, under the Unicode License V3 (the text is in the section below).
-Used for: document.kesXPath - XPath 3.1 asked of a document's text.
+Used for: document.kesXPath - XPath 3.1 asked of a document's text - and app.kesValidateFile. A plug-in built from the
+published source has neither, and does not hold it.
 ==============================================================================
 
 
@@ -803,7 +804,7 @@ from https://www.rust-lang.org (the toolchain as rustup installs it; its own not
 Used for: the parts of the two plug-ins that are written in Rust - readers of files that come from outside, in this
 repository's rust folder. They are linked with the Rust standard library, and the parts of it they use are built into
 KohakuExtendScripting.pln and KohakuExtendScriptingUI.pln. Nothing of it is edited. The Rust code of this
-repository uses no crate but the standard library's and Kohaku XSLT's (above).
+plug-in uses no crate but the standard library's and Kohaku XSLT's (above).
 ==============================================================================
 
 The Rust standard library is licensed under the Apache License, Version 2.0 or the MIT license, at the option of who

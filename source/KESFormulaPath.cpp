@@ -52,7 +52,7 @@
 
 #include "IKESUiReader.h"			// RedrawFrontView, FrontLayoutView - the window is the UI half's (ShowNow)
 #include "KESCurveMath.h"
-#include "KESEnumWords.h"			// AsWord - KesShapeName's members as the shapes' names
+#include "KESEnumWords.h"			// Word, Table - KesShapeName's members and the shapes' names
 #include "KESFormula.h"
 #include "KESGrow.h"			// IsRules - a text that is rules is not read as a formula
 #include "KESPicture.h"		// Draw - what a text draws, whichever kind it is
@@ -451,18 +451,61 @@ bool Text(IScriptRequestData* data, const ScriptID& id, std::string& out)
 	return true;
 }
 
-/** Text, for an argument that takes a member of `table` too - the member as its word (KESEnumWords::AsWord). */
-bool TextOrMember(IScriptRequestData* data, const ScriptID& id, const KESEnumWords::Table& table, std::string& out)
+// KesShapeName's members, each with the shape's own name (rust/kid-formula, shapes_table.rs).
+const KESEnumWords::Word kShapeWords[] = {
+	{ "circle", en_KESShapeCircle },
+	{ "polygon", en_KESShapePolygon },
+	{ "star", en_KESShapeStar },
+	{ "rose", en_KESShapeRose },
+	{ "spirograph", en_KESShapeSpirograph },
+	{ "epitrochoid", en_KESShapeEpitrochoid },
+	{ "lissajous", en_KESShapeLissajous },
+	{ "superformula", en_KESShapeSuperformula },
+	{ "superellipse", en_KESShapeSuperellipse },
+	{ "heart", en_KESShapeHeart },
+	{ "butterfly", en_KESShapeButterfly },
+	{ "spiral", en_KESShapeSpiral },
+	{ "logspiral", en_KESShapeLogSpiral },
+	{ "helix", en_KESShapeHelix },
+	{ "goldenspiral", en_KESShapeGoldenSpiral },
+	{ "goldenrectangle", en_KESShapeGoldenRectangle },
+	{ "sunflower", en_KESShapeSunflower },
+	{ "harmonograph", en_KESShapeHarmonograph },
+	{ "maurer", en_KESShapeMaurer },
+	{ "cycloid", en_KESShapeCycloid },
+	{ "wave", en_KESShapeWave },
+	{ "zigzag", en_KESShapeZigzag },
+	{ "gear", en_KESShapeGear },
+	{ "flower", en_KESShapeFlower },
+	{ "hypocycloid", en_KESShapeHypocycloid },
+	{ "epicycloid", en_KESShapeEpicycloid },
+	{ "lemniscate", en_KESShapeLemniscate },
+	{ "knot", en_KESShapeKnot },
+	{ "teardrop", en_KESShapeTeardrop },
+	{ "blob", en_KESShapeBlob },
+	{ "rings", en_KESShapeRings },
+	{ "guilloche", en_KESShapeGuilloche },
+	{ "koch", en_KESShapeKoch },
+	{ "snowflake", en_KESShapeSnowflake },
+	{ "dragon", en_KESShapeDragon },
+	{ "hilbert", en_KESShapeHilbert },
+	{ "sierpinski", en_KESShapeSierpinski },
+	{ "gosper", en_KESShapeGosper },
+	{ "tree", en_KESShapeTree },
+	{ "fern", en_KESShapeFern },
+	{ "cassini", en_KESShapeCassini },
+	{ "metaballs", en_KESShapeMetaballs },
+	{ "contours", en_KESShapeContours },
+};
+
+/** The shape kesShape is given: its name, out of KesShapeName's member or as it is written. */
+bool ShapeName(IScriptRequestData* data, std::string& name)
 {
 	ScriptData given;
-	PMString text;
-	if (data->ExtractRequestData(id, given) != kSuccess || given.IsEmpty())
-		return false;
-	KESEnumWords::AsWord(given, table);
-	if (given.GetPMString(text) != kSuccess)
-		return false;
-	out = text.GetUTF8String();
-	return true;
+	ScriptID member;		// (its number too, as COM gives it: KESEnumWords::MemberOf)
+	if (data->ExtractRequestData(p_KESShapeName, given) != kSuccess || given.GetEnumeration(&member) != kSuccess)
+		return Text(data, p_KESShapeName, name);
+	return KESEnumWords::Table(kShapeWords, sizeof(kShapeWords)).TranslateFromScriptID(name, member) != kFalse;
 }
 
 /** How many points of the item's own one unit of the formula is, across and down, for a curve `fw` by `fh` in a box `w` by
@@ -946,7 +989,7 @@ ErrorCode KESFormulaPath::Plot(const ScriptID& methodID, IScriptRequestData* dat
 	if (methodID.Get() == e_KESShape)
 	{
 		std::string name, values;
-		if (!TextOrMember(data, p_KESShapeName, KESEnumWords::kShapeName, name))
+		if (!ShapeName(data, name))
 		{
 			why = "give the shape - KesShapeName.ROSE, or its name: \"rose\", \"spirograph\", \"heart\"; app.kesShapes lists them all";
 			return kInvalidParameterError;
@@ -2796,11 +2839,6 @@ ErrorCode KESFormulaPath::ShowNow(const ScriptID& methodID, IScriptRequestData* 
 	out.SetInt32(static_cast<int32>(waited + 0.5));
 	data->AppendReturnData(script, methodID, out);
 	return kSuccess;
-}
-
-void KESFormulaPath::ReadItemPaths(const UIDRef& item, KESCurveMath::Paths& out)
-{
-	ReadPaths(item, out);
 }
 
 ErrorCode KESFormulaPath::WriteItemPaths(const UIDRef& item, const KESCurveMath::Paths& paths, std::string& why)

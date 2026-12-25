@@ -19,8 +19,5 @@ kid-tables = { path = "../kid-tables" }
 kid-repeat = { path = "../kid-repeat" }
 kid-plugcfg = { path = "../kid-plugcfg" }
 kid-spatial = { path = "../kid-spatial" }
-kid-xpath = { path = "../kid-xpath" }
 kid-aki = { path = "../kid-aki" }
 kid-glyphs = { path = "../kid-glyphs" }
-kid-idml = { path = "../kid-idml" }
-kid-rng = { path = "../kid-rng" }

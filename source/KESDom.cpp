@@ -2421,7 +2421,7 @@ bool DescribeAdditions(IScriptInfoManager* info,
 	static const struct { const char* fName; const char* fTool; } kAlsoATool[] = {
 		{ "kesXPath", "xpath" }, { "kesQuery", "sql" }, { "kesMissingGlyphs", "proof" }, { "kesMissingMarkGlyphs", "proof" },
 		{ "kesSpellingErrors", "proof" }, { "kesKeepsViolation", "proof" }, { "kesHyphenationViolation", "proof" },
-		{ "kesDuplicateItems", "proof" }, { "kesGraphicFonts", "proof" }, { "kesMissingFonts", "proof" }, { "kesPlugInsWithData", "proof" }, { "kesOutOfDate", "proof" },
+		{ "kesDuplicateItems", "proof" }, { "kesShortBleeds", "proof" }, { "kesTaskStories", "task_diff" }, { "kesTaskLooks", "task_diff" }, { "kesGraphicFonts", "proof" }, { "kesMissingFonts", "proof" }, { "kesPlugInsWithData", "proof" }, { "kesOutOfDate", "proof" },
 		{ "kesExportWebP", "document action=export" },
 		{ "kesExportTIFF", "document action=export" }, { "kesExportSVG", "document action=export" } };
 	const auto toolFor = [](const std::string& name) -> const char*

@@ -30,11 +30,10 @@
 #include "IKESUiReader.h"		// UiByPlugIn - the menu items and panels, read by the UI half
 #include "KESClassNames.h"		// a persistent boss's name (a Release InDesign gives none)
 #include "KESDiag.h"				// the test build's switch plugcfg-path
-#include "KESEnumWords.h"		// KesPlugInKind's members
 #include "KESID.h"
 #include "KESPlugInManager.h"
 #include "KESRust.h"				// the answers of rust/kid-plugcfg and kid-tables
-#include "KESScriptingDefs.h"
+#include "KESScriptingDefs.h"	// KesPlugInKind's members
 #include "kid/kid_plugcfg.h"
 #include "kid/kid_tables.h"
 
@@ -246,14 +245,14 @@ std::wstring AppFolder()
 
 enum class Kind { kRequired, kAdobe, kOther, kThis };
 
-const char* KindWord(Kind k)
+ScriptID KindMember(Kind k)
 {
 	switch (k)
 	{
-		case Kind::kRequired: return "required";
-		case Kind::kAdobe: return "adobe";
-		case Kind::kOther: return "other";
-		default: return "this";
+		case Kind::kRequired: return en_KESPlugInKindRequired;
+		case Kind::kAdobe: return en_KESPlugInKindAdobe;
+		case Kind::kOther: return en_KESPlugInKindOther;
+		default: return en_KESPlugInKindThis;
 	}
 }
 
@@ -646,7 +645,7 @@ void KESPlugInManager::List(ScriptData& out)
 		ScriptListData one;
 		one.push_back(Str(e.fName));
 		one.push_back(Str(e.fPath));
-		one.push_back(KESEnumWords::EnumOf(KESEnumWords::kPlugInKind, KindWord(e.fKind)));
+		one.push_back(ScriptData(KindMember(e.fKind)));
 		one.push_back(Truth(e.fNextStart));
 		one.push_back(Truth(e.fLoaded));
 		one.push_back(Str(Summary(e, (e.fID != kInvalidPlugin && r != roles.end()) ? &r->second : nullptr, uiRead)));

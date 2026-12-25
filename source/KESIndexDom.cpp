@@ -10,7 +10,6 @@
 
 #include "KESIndexDom.h"
 #include "KESIndex.h"
-#include "KESXPath.h"				// Find - document.kesXPath
 #include "GUID.h"						// DECLARE_GUID - what KESScriptingDefs.h's CLSIDs need first
 #include "KESID.h"
 #include "KESScriptingDefs.h"		// p_KESQuerySql ...
@@ -33,13 +32,11 @@
 #include "Utils.h"
 
 #include <climits>
-#include <cstdio>						// sscanf_s - kid_xpath_found's words
 #include <vector>
 
 namespace
 {
 	const size_t kMaxRows = 20000;
-	const int kXPathSeconds = 20;		///< document.kesXPath's time, in seconds
 
 	std::string U8(PMString s)
 	{
@@ -158,43 +155,6 @@ namespace
 		return true;
 	}
 
-	/** A node kid_xpath_found named - "t story start end", "o id", "-" - as what a script gets: a Text for a stretch of a story,
-		the object itself by its id, NothingEnum.NOTHING for a node no object stands for. A story or an object gone, or a stretch
-		past its story's end (the document moved since it was read): false, why said. */
-	bool Thing(IScriptRequestData* data, IDataBase* db, const std::string& named, ScriptData& out, std::string& why)
-	{
-		out.SetEnumeration(ScriptID(en_Nothing));
-		unsigned long id = 0;
-		long start = 0, end = 0;
-		if (named.size() > 2 && named[0] == 't' && ::sscanf_s(named.c_str() + 2, "%lu %ld %ld", &id, &start, &end) == 3)
-		{
-			const UID story(static_cast<uint32>(id));
-			why = "story " + std::to_string(id) + " moved while the expression ran - ask again";
-			if (!db->IsValidUID(story))
-				return false;
-			InterfacePtr<ITextModel> model(db, story, UseDefaultIID());
-			if (model == nil || start < 0 || start > end || end > model->TotalLength())
-				return false;
-			why.clear();
-			InterfacePtr<IScript> text(Utils<ITextScriptUtils>()->QueryTextObject(data->GetRequestContext(), model, RangeData(start, end), ScriptID(c_Text)));
-			if (text != nil)
-				out.SetObject(text);
-			return true;
-		}
-		if (named.size() > 2 && named[0] == 'o' && ::sscanf_s(named.c_str() + 2, "%lu", &id) == 1)
-		{
-			const UID uid(static_cast<uint32>(id));
-			if (!db->IsValidUID(uid))
-			{
-				why = "object " + std::to_string(id) + " is gone - ask again";
-				return false;
-			}
-			InterfacePtr<IScript> object(UIDRef(db, uid), UseDefaultIID());
-			if (object != nil)
-				out.SetObject(object);
-		}
-		return true;
-	}
 }
 
 
@@ -328,61 +288,5 @@ ErrorCode KESIndexDom::IndexTable(const ScriptID& methodID, IScriptRequestData* 
 	return kSuccess;
 }
 
-ErrorCode KESIndexDom::XPath(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why)
-{
-	InterfacePtr<IDocument> doc(::GetUIDRef(script), UseDefaultIID());
-	if (doc == nil)
-	{
-		why = "kesXPath is a document's - app.activeDocument.kesXPath(\"//paragraph[@style = 'Heading 1']\")";
-		return kFailure;
-	}
-	std::string expression;
-	if (!TextOf(data, ScriptID(p_KESXPathExpression), expression) || expression.empty())
-	{
-		why = "give the expression - doc.kesXPath(\"//paragraph[@style = 'Heading 1']\"); the tree: document > spread > page > item > image; story > paragraph > span > run";
-		return kFailure;
-	}
-	KESXPath::Found found;
-	if (!KESXPath::Find(doc, expression, kXPathSeconds, kMaxRows, found, why))
-		return kFailure;
-	if (found.fPlaceless > 0)
-	{
-		why = std::to_string(found.fPlaceless) + " of the nodes the expression finds are none of the document's things (the document node"
-			+ " itself: /) - ask for its things: //paragraph, //item";
-		return kFailure;
-	}
-	// NOTHING COMES BACK CUT SHORT: a script that changes what it was handed would change part of what it asked for.
-	if (found.fNodes > found.fTargets.size())
-	{
-		why = "the expression finds " + std::to_string(found.fNodes) + " nodes; at most " + std::to_string(kMaxRows)
-			+ " come back to a script - narrow it, or take them in parts: (//paragraph)[position() = 1 to 20000]";
-		return kFailure;
-	}
-	if (found.fValueCount > found.fValues.size())
-	{
-		why = "the expression gives " + std::to_string(found.fValueCount) + " values; a script gets at most "
-			+ std::to_string(found.fValues.size()) + " - ask for the nodes (they come back as the document's objects) and read what you need of them";
-		return kFailure;
-	}
-	IDataBase* const db = ::GetDataBase(doc);
-	ScriptListData list;
-	for (size_t i = 0; i < found.fTargets.size(); ++i)
-	{
-		ScriptData one;
-		if (!Thing(data, db, found.fTargets[i], one, why))
-			return kFailure;
-		list.push_back(one);
-	}
-	for (size_t i = 0; i < found.fValues.size(); ++i)
-	{
-		ScriptData one;
-		one.SetPMString(Words(found.fValues[i]));
-		list.push_back(one);
-	}
-	ScriptData out;
-	out.SetList(list);
-	data->AppendReturnData(script, methodID, out);
-	return kSuccess;
-}
 
 // End, KESIndexDom.cpp.

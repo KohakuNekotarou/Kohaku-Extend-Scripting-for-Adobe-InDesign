@@ -14,18 +14,31 @@
 #include "IAttrReport.h"			// what QueryAttributeAt hands back, and what describes an attribute
 #include "IAttributeStrand.h"	// GetStyleUID - which paragraph style a run carries
 #include "IComposeScanner.h"		// the way to an attribute's value at a position
+#include "IHyperlinkSource.h"		// a source's name
+#include "IHyperlinkTable.h"		// every source of a document
+#include "IHyperlinkTextSourceData.h"	// the story and the range a source stands on
 #include "IDocument.h"			// GetDocWorkSpace - where the character style set lives (NoCharacterStyle)
 #include "IStyleGroupManager.h"	// GetRootStyleUID - the "[None]" character style
 #include "IItemStrand.h"		// what a text position OWNS - the way to a table from its anchor
 #include "IObjectModel.h"		// GetIDName - tier two, when an attribute says nothing about itself
 #include "IRubyStrand.h"		// IRubyAttrStrand - the file is IRubyStrand.h, the class is not
 #include "IStyleInfo.h"			// and its name
+#include "ITextAttrBreakBeforeMode.h"	// where a page, column or frame break sends the text after it
 #include "ITADataPosition.h"		// ITextAttrDataPosition - what a page number marker shows (2026-10-13)
 #include "ITableFrame.h"		// GetModelRef - the anchor's frame knows its model
 #include "ITableModel.h"		// GetTotalCols / IsAnchor / GetCellSpan
 #include "ITextAttrBoolean.h"	// kTAMojiRubyBoss - mono against group
+#include "ITextAttrInt16.h"		// NumberHeld
+#include "ITextAttrInt32.h"		// NumberHeld
 #include "ITextAttrWideString.h"	// kTARubyStringBoss - the reading itself
 #include "ITextModel.h"
+#include "ITextRangeNode.h"		// where a source's range stands
+#include "ITextStoryThread.h"		// a cell's text
+#include "ITextStoryThreadDict.h"	// a table's, a footnote's, a note's texts and where it is anchored
+#include "ITextStoryThreadDictHier.h"	// every one of them in a story
+#include "IXMLReferenceData.h"		// MarkerAt - whether an element's end stands at a place
+#include "IXMLUtils.h"
+#include "IXRefInfoData.h"			// a cross-reference's source, told from a hyperlink's
 
 // General includes:
 #include "AttributeBossList.h"	// the overrides on one run, and the way through them
@@ -36,6 +49,7 @@
 #include "TextID.h"				// IID_ICHARSTYLEGROUPMANAGER
 #include "TextIterator.h"
 #include "UIDRef.h"
+#include "Utils.h"
 #include "WideString.h"
 #include "ConditionalTextID.h"		// kHiddenTextBoss - OwnedName
 #include "HyperlinkID.h"			// kHyperlinkTextDestinationMarkerBoss - OwnedName
@@ -44,6 +58,12 @@
 
 // Project includes:
 #include "KESTextRead.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <utility>
 
 namespace
 {
@@ -73,6 +93,25 @@ enum RubyFilter
 	kWithoutRubyCore,	///< a run of text: not the reading, the flag nor mono/group - the ruby pass compares those
 	kWithoutAnyRuby		///< a run of control markers alone (a footnote's reference): InDesign's own ruby, none of it the user's
 };
+
+/** An attribute's number, when it holds a whole one or a flag; empty when it holds something else.
+	ONLY FOR ONE THAT DESCRIBES NOTHING OF ITSELF (measured over every attribute that holds one: the stylistic sets, kenten's character
+	 set, ruby's flag and three old mojikumi switches - a probe). Two runs are told apart by these
+	 words, so without the number stylistic set 2 changed for set 4 read as no change at all. */
+std::string NumberHeld(const AttributeBossList* list, int32 n)
+{
+	char buf[24] = "";
+	InterfacePtr<const ITextAttrInt32> wide((const ITextAttrInt32*)list->QueryBossN(n, IID_ITEXTATTRINT32));
+	InterfacePtr<const ITextAttrInt16> narrow((const ITextAttrInt16*)list->QueryBossN(n, IID_ITEXTATTRINT16));
+	InterfacePtr<const ITextAttrBoolean> flag((const ITextAttrBoolean*)list->QueryBossN(n, IID_ITEXTATTRBOOLEAN));
+	if (wide != nil)
+		::sprintf(buf, ": %d", (int)wide->Get());
+	else if (narrow != nil)
+		::sprintf(buf, ": %d", (int)narrow->Get());
+	else if (flag != nil)
+		::sprintf(buf, ": %s", flag->GetFlag() ? "on" : "off");
+	return buf;
+}
 
 /** Any ruby attribute (CJKID.h: kTARubyOTProBoss .. kTARubyOutlineBoss, and the three auto tate-chu-yoko ones). */
 bool IsRubyAttribute(const ClassID& cls)
@@ -129,7 +168,9 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 		{
 			// Tier two: what the object model calls this boss.
 			InterfacePtr<IObjectModel> om(GetExecutionContextSession(), IID_IOBJECTMODEL);
-			const char* const name = (om != nil) ? om->GetIDName(kClassIDSpace, cls.Get()) : nil;
+			const char* const name = cls == kStylisticSetsOTFBoss ? "OT stylistic sets"
+				: cls == kTAKentenCharacterSetBoss ? "Kenten character set"
+				: (om != nil) ? om->GetIDName(kClassIDSpace, cls.Get()) : nil;
 			if (name != nil)
 				piece.Append(name);
 			else
@@ -139,6 +180,7 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 				::sprintf(buf, "attr 0x%x", (unsigned int)cls.Get());
 				piece.Append(buf);
 			}
+			piece.Append(NumberHeld(list, n).c_str());
 		}
 
 		// NOT TRANSLATED AGAIN. The attribute already handed back the user's language; looking
@@ -177,8 +219,7 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 }	// anonymous namespace
 
 
-/* WholeCodePoints (KIDMCPRevert's CodePointsOf until 2026-10-12, moved here so that the text form's gate reads the
-   same count the range is mapped in)
+/* WholeCodePoints
 */
 void KESTextRead::WholeCodePoints(ITextModel* model, std::vector<int32>& into)
 {

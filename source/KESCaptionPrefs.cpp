@@ -10,7 +10,7 @@
 //
 //      app.kesCaptionPreferences / document.kesCaptionPreferences     (the application's defaults, or that document's)
 //          .kesCaptionAlignment          "Below", "Above", "Left", "Right"
-//          .kesFrameOffset               a number, in the document's vertical unit - finite, no farther than 1e15 points
+//          .kesFrameOffset               a length, in the script's units (or "5mm") - finite, no farther than 1e15 points
 //          .kesCaptionParagraphStyleID   a paragraph style's id (one where the preferences live), or 0 for none
 //          .kesCaptionLayerName          a string
 //          .kesGroupCaptionWithImage     a boolean
@@ -35,14 +35,10 @@
 #include "ILinkCaptionPrefs.h"
 #include "ILinkInfoProvider.h"
 #include "ILinksUIPanelPrefs.h"
-#include "IMeasurementSystem.h"
 #include "IScript.h"
 #include "IScriptRequestData.h"
 #include "IScriptUtils.h"
-#include "ISession.h"
 #include "IStyleInfo.h"
-#include "IUnitOfMeasure.h"
-#include "IUnitOfMeasureSettings.h"
 
 // General includes:
 #include "CmdUtils.h"
@@ -126,17 +122,6 @@ ErrorCode EditCaptionPrefs(const IScriptRequestData* data, const IScript* prefsS
 	edit(carried);
 	command->SetItemList(UIDList(::GetUIDRef(prefs)));
 	return CmdUtils::ProcessCommand(command);
-}
-
-/** The vertical unit of the document or the defaults the preferences belong to. Caller owns the reference; nil means points. */
-IUnitOfMeasure* QueryUnit(const IScriptRequestData* data, const IScript* prefsScript)
-{
-	InterfacePtr<IUnitOfMeasureSettings> settings(static_cast<IUnitOfMeasureSettings*>(PrefsAccess::QueryPreferences(data, prefsScript, IID_IUNITOFMEASURESETTINGS)));
-	InterfacePtr<IMeasurementSystem> system(GetExecutionContextSession(), UseDefaultIID());
-	if (settings == nil || system == nil)
-		return nil;
-	const int32 location = system->Location(settings->GetYUnitOfMeasure());
-	return (location >= 0) ? system->QueryUnitOfMeasure(location) : nil;
 }
 
 const char* AlignmentWord(ILinkCaptionPrefs::CaptionAlignment alignment)
@@ -289,14 +274,8 @@ private:
 		switch (property.Get())
 		{
 			case p_KESFrameOffset:
-			{
-				InterfacePtr<IUnitOfMeasure> unit(QueryUnit(data, script));
-				const PMReal points = prefs->GetFrameOffset();
-				// Rounded at 1e-10 (2026-11-03: 1 mm written read back as 1.00000000000001 - the unit's round trip, not a value).
-				const PMReal inUnit = (unit != nil) ? unit->PointsToUnits(points) : points;
-				value = ScriptData(::Round(inUnit * 10000000000.0) / 10000000000.0);
+				value.SetUnit(prefs->GetFrameOffset(), ScriptData::kYCoordinate, script, data->GetRequestContext());
 				break;
-			}
 			case p_KESCaptionParagraphStyleID:
 				value.SetInt32(prefs->GetCaptionParagraphStyleUID().Get());
 				break;
@@ -327,14 +306,12 @@ private:
 		{
 			case p_KESFrameOffset:
 			{
-				PMReal number(0.0);
-				if (value.GetPMReal(&number) != kSuccess)
-					return kFailure;
-				InterfacePtr<IUnitOfMeasure> unit(QueryUnit(data, script));
-				const PMReal points = (unit != nil) ? unit->UnitsToPoints(number) : number;
-				// Only what a caption can be made from (findings F-12): not NaN, not an infinity, not farther than the farthest.
-				if (!std::isfinite(::ToDouble(number)) || !std::isfinite(::ToDouble(points)) || std::fabs(::ToDouble(points)) > kFarthestOffsetPoints)
-					return Refuse("kesFrameOffset takes a number no farther than 1e15 points - not NaN, not an infinity");
+				PMReal points(0.0);
+				// Only what a caption can be made from (findings F-12): not NaN, not an infinity (GetUnit lets one through), not
+				// farther than the farthest.
+				if (value.GetUnit(&points, ScriptData::kYCoordinate, script, data->GetRequestContext()) != kSuccess
+					|| !std::isfinite(::ToDouble(points)) || std::fabs(::ToDouble(points)) > kFarthestOffsetPoints)
+					return Refuse("kesFrameOffset takes a length - a number in the script's units, or a measurement such as \"5mm\" - no farther than 1e15 points: not NaN, not an infinity");
 				return EditCaptionPrefs(data, script, [points](ILinkCaptionPrefs* p) { p->SetFrameOffset(points); });
 			}
 			case p_KESCaptionParagraphStyleID:

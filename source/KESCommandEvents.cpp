@@ -28,7 +28,6 @@
 #include "IUIDData.h"				// ... and the object its own data names
 #include "IScript.h"
 #include "IScriptEventTarget.h"
-#include "IScriptMutationData.h"	// InitMutationEventCallback - the event is InDesign's own MutationEvent
 #include "IScriptRequestData.h"
 #include "ISubject.h"
 #include "ICommandProcessor.h"		// the command processor's subject - where an undo and a redo are told (2026-11-16)
@@ -50,7 +49,6 @@
 #include "GenericID.h"				// kNewObjectStyleCmdBoss / kObjectStyleBoss - a new object style (Made)
 #include "ScriptingID.h"			// e_AddEventListener / p_EventType / p_Handler
 #include "TextID.h"					// IID_INEWLYCREATEDSTYLE - a new paragraph or character style (Made)
-#include "CmdUtils.h"				// ProcessScheduledCmds - what a listener asked for, done before the next event
 #include "KESRepeatControl.h"	// NoteCommandEnded - a style a person applied, for the recent actions (2026-11-17)
 #include "CommandID.h"				// IID_ICOMMANDMGR, kBeforeDoMessageBoss, kAfterDoMessageBoss
 #include "CreateObject.h"			// ::CreateObject - the timer
@@ -65,7 +63,6 @@
 #include "UIDList.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <map>
 #include <set>
 #include <vector>
@@ -73,7 +70,8 @@
 // Project includes:
 #include "KESCmdNames.h"			// a command boss's name by its ClassID
 #include "KESCommandEvents.h"
-#include "KESCaller.h"			// DispatchScope - a dispatch counted as a call is; MainThreadDepth; HistoryChanged
+#include "KESCaller.h"			// MainThreadDepth; HistoryChanged
+#include "KESDispatch.h"
 #include "KESHistorySeal.h"		// a document's undo history read, and which one a step's undo or redo moved
 #include "KESID.h"
 #include "KESModalsShared.h"		// DialogHoldsUser - AtTheTop
@@ -219,15 +217,6 @@ PMString AsPM(const std::string& s)
 	return text;
 }
 
-std::string ClassName(uint32 classID)
-{
-	if (const char* const name = KESCmdNames::Find(classID))
-		return name;
-	char hex[16];
-	std::snprintf(hex, sizeof(hex), "0x%x", static_cast<unsigned>(classID));
-	return hex;
-}
-
 bool IsWatched(const std::string& name)
 {
 	std::map<std::string, std::vector<Registrant> >::const_iterator it = name.empty() ? gWatched.end() : gWatched.find(name);
@@ -242,7 +231,7 @@ bool IsWatched(const std::string& name)
    (an undo step's command has a name for the undo menu - ICommand.h). */
 bool WouldTell(ICommand* cmd, bool outer, std::string& cls, std::string& named, std::vector<std::string>* toldFor = nil)
 {
-	cls = ClassName(::GetClass(cmd).Get());
+	cls = KESCmdNames::Word(::GetClass(cmd).Get());
 	PMString name;
 	cmd->GetName(&name);
 	named = U8(name);
@@ -688,7 +677,7 @@ uint32 Fired(void* /*refPtr*/)
 	}
 	catch (...)
 	{
-		gDispatching = false;
+		gTelling = nil;		// the command it points at went with Dispatch
 	}
 	return IIdleTask::kEndOfTime;
 }
@@ -853,10 +842,7 @@ void Dispatch()
 	for (std::map<IDataBase*, DocState>::const_iterator it = gDocs.begin(); it != gDocs.end(); ++it)
 		if (!it->second.fPending.empty())
 			dbs.push_back(std::make_pair(it->first, it->second.fSerial));
-	// COUNTED AS A CALL IS (KESCaller::DispatchScope - 2026-11-09, InDesign shut down without it): a listener that throws has
-	//  InDesign show its warning inside this dispatch, and a call run inside that dialog closed a document under the event.
-	KESCaller::DispatchScope scope("a kesAfterCommand listener");
-	gDispatching = true;
+	KESDispatch::Pass pass("a kesAfterCommand listener", gDispatching);
 	for (size_t d = 0; d < dbs.size(); ++d)
 	{
 		DocState* st = StateOf(dbs[d].first, dbs[d].second);
@@ -877,40 +863,18 @@ void Dispatch()
 			st->fToldAny = true;
 			InterfacePtr<IScript> script(db, db->GetRootUID(), UseDefaultIID());
 			InterfacePtr<IScriptEventTarget> target(script, UseDefaultIID());
-			if (target == nil)
+			// Nobody listening on the document or the application: no event is made.
+			if (!KESDispatch::Listened(target, "kesAfterCommand", true))
 				continue;
-			// Nobody listening on the document or the application: no event is made (the type is the name addEventListener takes).
-			PMString type("kesAfterCommand");
-			type.SetTranslatable(kFalse);
-			if (!target->WillTriggerEventListeners(type, kTrue))
-				continue;
-			const ErrorCode before = ErrorUtils::PMGetGlobalErrorCode();
-			ScriptID prop(p_KESLastCommand);
 			// The command told now, for the jobs' functors InDesign calls in this dispatch (CallJob) - kept in st->fLast, which a
 			// listener that closes the document takes away: the copy here lives until the next.
 			const Told telling = now[i];
 			gTelling = &telling;
-			target->DispatchScriptEvent(kKESAfterCommandEventScriptElement, &IScriptMutationData::InitMutationEventCallback, &prop);
+			KESDispatch::Tell(target, kKESAfterCommandEventScriptElement, p_KESLastCommand);
 			gTelling = nil;
-			// NOTHING A LISTENER LEFT STANDS: DispatchScriptEvent says a cancel or an error only through the global error code
-			//  (IScriptEventTarget.h), and one left set rolls back the next command sequence.
-			if (ErrorUtils::PMGetGlobalErrorCode() != before)
-				ErrorUtils::PMSetGlobalErrorCode(before);
-			// WHAT THE LISTENER ASKED FOR IS DONE BEFORE THE NEXT EVENT (2026-11-09, measured): InDesign puts off a close a listener asks
-			//  of another document until the event is over - the document stayed open and in the list, and was told its waiting events
-			//  after it; under the listener's own alert it stood half-closed (no window, still listed: the state a call's reading of
-			//  the open documents died on at 23:14). Run here, between two events, the close ends - its kBeforeCloseDoc lets the
-			//  document go (Forget) and nothing more is told of it. Only with no error set: a command run under a set global error
-			//  ends in a protective shutdown (CmdUtils.h - KIDMCPPdfShot clears it first for the same reason).
-			if (before == kSuccess && ErrorUtils::PMGetGlobalErrorCode() == kSuccess)
-			{
-				CmdUtils::ProcessScheduledCmds();
-				if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess)
-					ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-			}
+			KESDispatch::Settle();		// a document closed here is let go (Forget), and nothing more is told of it
 		}
 	}
-	gDispatching = false;
 	// What came in while the listeners ran is not theirs (not recorded); anything recorded before is told next time.
 }
 

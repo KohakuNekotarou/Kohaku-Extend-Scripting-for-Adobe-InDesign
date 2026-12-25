@@ -75,10 +75,4 @@ const char* KESWriteGate::OtherWayToTake()
 	return (g != nullptr) ? g->OtherWayToTake() : nil;
 }
 
-const char* KESWriteGate::OtherWayToLetGo()
-{
-	IKESWriteGate* const g = Gate();
-	return (g != nullptr) ? g->OtherWayToLetGo() : nil;
-}
-
 // End, KESWriteGate.cpp.

@@ -18,15 +18,19 @@
 #include "IDocumentList.h"
 #include "IFrameList.h"				// a story an edit left damaged
 #include "IFrameListComposer.h"
+#include "IScript.h"				// a text variable's instance, asked what it shows
 #include "ISession.h"
 #include "IStoryList.h"
 #include "ITextModel.h"
+#include "IUIDIterator.h"
 #include "IWaxStrand.h"
-#include "TextID.h"					// kFrameListBoss
+#include "TextID.h"					// kFrameListBoss, kCalculatedTextVariableBoss
 
 #include "KESValuesToolShared.h"
 #include "KESWriteGate.h"		// OtherWayToTake - the caller's own way to take a start, in a refusal
 
+#include <cstdlib>
+#include <cstring>
 #include <map>
 #include <vector>
 

@@ -11,16 +11,66 @@
 // Interface includes:
 #include "IActiveContext.h"		// GetContextDocument - the active document, as verify picks one
 #include "IApplication.h"
+#include "IDataBase.h"
 #include "IDocument.h"
 #include "IDocumentList.h"
 #include "ISession.h"
 
 // General includes:
+#include "FileUtils.h"			// SysFileToPMString
+#include "PersistUtils.h"		// GetDataBase
 #include "PMString.h"
 #include <sstream>
 
 // Project includes:
 #include "KESDocumentChoice.h"
+
+namespace
+{
+
+/** Where its file is - what tells two documents of one name apart. */
+std::string FileOf(const IDocument* doc)
+{
+	const IDataBase* const db = ::GetDataBase(doc);
+	const IDFile* const file = (db != nil) ? db->GetSysFile() : nil;
+	return (file != nil) ? " - " + FileUtils::SysFileToPMString(*file).GetUTF8String() : std::string(" - never saved");
+}
+
+/** The open document wanted names - by the whole of its name, or by part of it - among the ones somebody opened, or among the hidden
+	ones InDesign opens for a placed .indd (their undo is partial).
+	@param several OUT the ones that match, a line each, when more than one does. @return nil then, and when none does. */
+IDocument* Named(IDocumentList* documents, const std::string& wanted, bool whole, bool ofAPlacedFile, std::string& several)
+{
+	IDocument* found = nil;
+	int32 matching = 0;
+	std::ostringstream list;
+	const int32 count = documents->GetDocCount();
+	for (int32 i = 0; i < count; ++i)
+	{
+		IDocument* const candidate = documents->GetNthDoc(i);
+		if (candidate == nil || (candidate->GetUndoSupport() != IDocument::kFullUndoSupport) != ofAPlacedFile)
+			continue;
+
+		PMString name;
+		candidate->GetName(name);
+		name.SetTranslatable(kFalse);
+		const std::string utf8 = name.GetUTF8String();
+		if (whole ? utf8 != wanted : utf8.find(wanted) == std::string::npos)
+			continue;
+		if (matching++ == 0)
+			found = candidate;
+		list << "\n  " << (i + 1) << ". " << utf8 << FileOf(candidate);
+	}
+	if (matching > 1)
+	{
+		several = list.str();
+		return nil;
+	}
+	return found;
+}
+
+}	// namespace
+
 
 /** Finds the document the caller meant, or explains why it cannot.
 
@@ -71,48 +121,23 @@ IDocument* KESDocumentChoice::Choose(const std::string& wanted, std::string& why
 		//  used to be taken in silence, so document="report" photographed report-old.indd as readily
 		//  as report.indd - and twodoc, which asks the same question here, could compare the wrong
 		//  pair. A whole-name match still wins over partial ones.
-		IDocument* exact = nil;
-		IDocument* partial = nil;
-		int32 exactCount = 0, partialCount = 0;
-		std::ostringstream exactList, partialList;
-		for (int32 i = 0; i < count; ++i)
-		{
-			IDocument* candidate = documents->GetNthDoc(i);
-			if (candidate == nil)
-				continue;
-
-			PMString name;
-			candidate->GetName(name);
-			name.SetTranslatable(kFalse);
-			const std::string utf8 = name.GetUTF8String();
-			if (utf8 == wanted)
+		// AND THE HIDDEN DOCUMENT OF A PLACED .indd IS ASKED LAST: it has the name of its file, so with that file
+		//  open too the name matched two and was refused.
+		for (const bool whole : { true, false })
+			for (const bool ofAPlacedFile : { false, true })
 			{
-				if (exactCount++ == 0)
-					exact = candidate;
-				exactList << "\n  " << (i + 1) << ". " << utf8;
+				std::string several;
+				IDocument* const named = Named(documents, wanted, whole, ofAPlacedFile, several);
+				if (named != nil)
+					return named;
+				if (!several.empty())
+				{
+					why = "\"" + wanted + "\" matches more than one open document, so this will not pick one - "
+						  "pass document= with the number from this list:" + several;
+					return nil;
+				}
 			}
-			else if (utf8.find(wanted) != std::string::npos)
-			{
-				if (partialCount++ == 0)
-					partial = candidate;
-				partialList << "\n  " << (i + 1) << ". " << utf8;
-			}
-		}
-
-		if (exactCount == 1)
-			return exact;
-		if (exactCount == 0 && partialCount == 1)
-			return partial;
-
-		if (exactCount == 0 && partialCount == 0)
-		{
-			why = "no open document matches \"" + wanted + "\"";
-			return nil;
-		}
-
-		why = "\"" + wanted + "\" matches more than one open document, so this will not pick one - "
-			  "pass document= with the number from this list:"
-			  + (exactCount > 1 ? exactList.str() : partialList.str());
+		why = "no open document matches \"" + wanted + "\"";
 		return nil;
 	}
 

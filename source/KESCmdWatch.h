@@ -259,6 +259,10 @@ namespace KESCmdWatch
 			 named no database - and a reader takes it as any. Compared, never followed. */
 		std::map<std::string, std::vector<IDataBase*> >	fDbsOf;
 
+		/** "u139" -> each of those databases with fByObject's words for its own commands alone, when more than one named it: KeepOnly
+			puts the asked one's in fByObject. Compared, never followed. */
+		std::map<std::string, std::vector<std::pair<IDataBase*, std::string> > >	fByObjectIn;
+
 		/** The objects that HAD a page but were not page items: class -> how many.
 
 			KEPT BECAUSE THE FIRST VERSION OF THIS ROUTE MANUFACTURED PAGES, AND ONLY A COUNT
@@ -323,6 +327,7 @@ namespace KESCmdWatch
 		{
 			uint32		fClass;
 			std::string	fName;		///< InDesign's own name for it, else its boss's; empty when neither has one
+			const char*	fBoss;		///< its boss's name (KESCmdNames); nil for one its table does not hold
 			int			fCount;
 		};
 		std::vector<Kind>	fKinds;
@@ -406,10 +411,9 @@ namespace KESCmdWatch
 
 	/** QUIET (2026-10-12, verify V2 plan 3): while one is open, a command is counted as seen and nothing else - not
 		remembered, not noted as our own work, and no database's generation advances. For work of this plug-in's own
-		that changes no document's content and is not the script's: the task-start store copying a document's items
-		into its private scrap (KESTaskStore::Take - the route a build without the clone takes since the hybrid of
-		2026-10-12; the clone runs no command). Without it every script that took a task start reported a
-		database "that is not an open document" (the scrap) and broke verify's kept state for nothing.
+		that changes no document's content and is not the script's: a kept copy going into its private scrap (KESKeep).
+		Without it the script is reported to have changed a database "that is not an open document" (the scrap), and
+		verify's kept state is broken for nothing.
 		SHORT, MAIN THREAD - and it silences every thread while it is open. Nests (a depth, like OwnWork). */
 	class Quiet
 	{
@@ -440,9 +444,9 @@ namespace KESCmdWatch
 	KES_API void ClearOwnTouched();
 
 	/** How many commands have named this database since it was first seen (or since its close cleared it) -
-		every command, whoever ran it (2026-10-12, verify V2). KIDMCPInxCache's seal: a document's last known
-		state is reused only while this has not moved. 0 for a database never named. A command without an item
-		list does not move it - which is why the cache has a second seal, the undo history (KESHistorySeal). */
+		every command, whoever ran it (2026-10-12, verify V2). A seal: what is known of a document is
+		true only while this has not moved. 0 for a database never named. A command without an item
+		list does not move it - which is why there is a second seal, the undo history (KESHistorySeal). */
 	KES_API uint64 Generation(IDataBase* db);
 
 	/** Generation of the APPLICATION's defaults - the session workspace's database, which find/change settings, text

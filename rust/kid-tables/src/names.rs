@@ -81,8 +81,9 @@ mod tests {
         assert_eq!(class_by_name(b"kSessionBos"), 0);
         assert_eq!(class_name(0), None);
         assert_eq!(cmd_name(0x50f5b), Some(c"kInvertItemCmdBoss"));
+        assert_eq!(cmd_name(0x1e20a), Some(c"kSetFlexAttributesCmdBoss")); // InDesign 21's own
         assert_eq!(cmd_name(u32::MAX), None);
-        assert_eq!((CLASS_NAMES.len(), CMD_NAMES.len()), (3991, 1963));
+        assert_eq!((CLASS_NAMES.len(), CMD_NAMES.len()), (3991, 2122));
     }
 
     #[test]

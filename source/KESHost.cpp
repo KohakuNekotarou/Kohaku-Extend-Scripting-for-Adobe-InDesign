@@ -20,11 +20,8 @@ namespace
 
 bool KESHost::Attach(IKESHost* host)
 {
-	if (host == nullptr || gStage >= kStopBegins)
+	if (gHost.load() != nullptr || gStage >= kStopBegins)
 		return false;
-	IKESHost* const attached = gHost.load();
-	if (attached != nullptr)
-		return attached == host;
 	gHost.store(host);
 	if (gStage == kStarted)
 		host->At(kStarted);

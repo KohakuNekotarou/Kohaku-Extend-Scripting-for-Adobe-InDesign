@@ -422,12 +422,6 @@ bool KESItemSize::RulersZero(const UIDRef& item, PMPoint& zero, std::string& why
 	const PMRect box = shape->GetPathBoundingBox();
 	PMPoint point(box.Left(), box.Top());
 	::InnerToPasteboardMatrix(shape).Transform(&point);
-	return RulersZeroAt(item, point, zero, why);
-}
-
-
-bool KESItemSize::RulersZeroAt(const UIDRef& item, const PMPoint& point, PMPoint& zero, std::string& why)
-{
 	InterfacePtr<ISpread> spread(item.GetDataBase(), SpreadOf(item), UseDefaultIID());
 	Utils<ITransformUpdateUtils> rulers;
 	if (spread == nil || !rulers.Exists())

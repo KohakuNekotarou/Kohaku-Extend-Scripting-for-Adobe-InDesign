@@ -128,12 +128,11 @@ public:
 		}
 		if (font == nil || font->GetFontStatus() != IPMFont::kFontInstalled)
 			value.SetEnumeration(ScriptID(en_Nothing));
-		else if (method.Get() == e_KESGlyphsOf)
-			KESGlyphRuns::GlyphsOf(font, characters, value);
 		else
 		{
 			std::string why;
-			if (!KESGlyphRuns::GlyphAccess(font, glyph, value, why))
+			if (!((method.Get() == e_KESGlyphsOf) ? KESGlyphRuns::GlyphsOf(font, characters, value, why)
+				: KESGlyphRuns::GlyphAccess(font, glyph, value, why)))
 			{
 				// In words, as the scripting provider refuses (built with SetUTF8String: a literal would be taken for a string key).
 				PMString text;

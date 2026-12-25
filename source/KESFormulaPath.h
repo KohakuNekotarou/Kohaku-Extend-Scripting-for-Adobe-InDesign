@@ -152,9 +152,8 @@ namespace KESFormulaPath
 		script's unit - `perUnit` points each, asked once for them all with PointsPerUnit - and what comes with a unit of
 		its own ("12mm") is asked for itself. false when it is no length, or no number. */
 	bool Points(const ScriptData& value, double perUnit, int unitType, IScriptRequestData* data, IScript* script, double& points);
-	/** (2026-11-15, for KESPutItems - an outlined line of text falling apart) An item's paths in its own frame, and paths
-		written to it: the formula doors' own reading and writing (kSetSplineFramePointsCmdBoss, inside the caller's sequence). */
-	void ReadItemPaths(const UIDRef& item, KESCurveMath::Paths& out);
+	/** (for KESSvgPlace) Paths, in an item's own frame, written to it: the formula doors' own writing
+		(kSetSplineFramePointsCmdBoss, inside the caller's sequence). */
 	ErrorCode WriteItemPaths(const UIDRef& item, const KESCurveMath::Paths& paths, std::string& why);
 	/** (2026-11-16, for KESSvgPlace - a shape of one path made by IPathUtils::CreateSpline alone) A knot as the point
 		WriteItemPaths writes for it: its kind read from its handles - a line's point, a smooth point, a corner. */

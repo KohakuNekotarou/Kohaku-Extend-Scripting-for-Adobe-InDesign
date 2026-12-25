@@ -5,14 +5,13 @@
 //  Kohaku Extend Scripting for Adobe InDesign (KES) - a document's undo history, reduced to a seal (2026-10-12, verify V2) - and the
 //  application's own (2026-10-13, ReadApplication).
 //
-//  WHY: KIDMCPInxCache keeps each document's last known state and reuses it as the next call's "before" only while
+//  WHY: what is known of a document from one call to the next (the values read around a call) is true only while
 //   nobody has changed the document since. Commands are counted by the resident interceptor (KESCmdWatch::
 //   Generation) - but UNDO AND REDO DO NOT PASS THE INTERCEPTOR, so a
-//   person's Ctrl+Z between two calls would leave a stale "before" in place and the next answer would blame the
-//   undo on the script. The undo history moves on exactly those: the step counts and the top step's name
+//   person's Ctrl+Z between two calls would go unseen. The undo history moves on exactly those: the step counts and the top step's name
 //   (measured in V1 #5 - menu Undo took the count 2 -> 1 and redo 0 -> 1, Redo put both back).
 //  NOT ENOUGH ON ITS OWN: an undo followed by a new action of the same name leaves the same counts and names
-//   (V1 #5) - the command generation catches that one. The two seals together are the cache's validity.
+//   (V1 #5) - the command generation catches that one. It takes the two seals together.
 //
 //========================================================================================
 
@@ -46,11 +45,9 @@ namespace KESHistorySeal
 	KES_API Seal Read(IDocument* doc);
 
 	/** Whether `doc`'s history, read now, is still the one sealed in `kept` - Same(kept, Read(doc)), the kept seal FIRST.
-		WHY A FUNCTION OF ITS OWN (2026-10-28, RF1): both kept "before" states - KIDMCPInxCache's and KIDMCPDocSettings' -
-		 called Same(Read(doc), kept), the two seals swapped, so a history the low-memory purge had only pruned read as
-		 "more undo steps: something was done", and the next call re-exported the whole document (32-43 s for a story with
-		 2,000 tracked changes). Same's own tests passed throughout (a test program) - the order was the callers'.
-		 Here the order cannot be swapped: the history now is read inside. Suite cache measures it. */
+		WHY A FUNCTION OF ITS OWN (2026-10-28, RF1): called Same(Read(doc), kept), the two seals swapped, a history the
+		 low-memory purge had only pruned reads as "more undo steps: something was done". Here the order cannot be swapped:
+		 the history now is read inside. */
 	KES_API bool Unchanged(const Seal& kept, IDocument* doc);
 
 	/** Reads the seal of the APPLICATION's own undo history - the one app.undo() and app.redo() work on (2026-10-13).

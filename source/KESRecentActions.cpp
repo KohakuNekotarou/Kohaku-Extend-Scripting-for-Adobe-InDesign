@@ -13,19 +13,14 @@
 #include "IIdleTask.h"				// kEndOfTime - what a one-shot callback MUST return
 #include "IScript.h"
 #include "IScriptEventTarget.h"
-#include "IScriptMutationData.h"	// InitMutationEventCallback - the event is InDesign's own MutationEvent
 #include "IScriptRequestData.h"
-#include "IScriptUtils.h"			// QueryApplicationScript - the event's target
 #include "ISession.h"
 
 // General includes:
-#include "CmdUtils.h"				// ProcessScheduledCmds - what a listener asked for, done before the next event
 #include "CreateObject.h"			// ::CreateObject - the timer
-#include "ErrorUtils.h"
 #include "ScriptData.h"
 #include "ScriptingID.h"			// kInvalidParameterError
 #include "ShuksanID.h"				// kCallbackTimerBoss, IID_ICALLBACKTIMER
-#include "Utils.h"
 #include <string>
 #include <vector>
 
@@ -33,7 +28,7 @@
 #include "IKESRepeatControl.h"	// IsOn - the switch's kept state
 #include "IKESUiReader.h"		// RecentActions / RepeatRecentAction / WatchActions - the recording is the UI half's
 #include "KESCommandEvents.h"	// AtTheTop / Quitting - the command event's, shared
-#include "KESCaller.h"			// DispatchScope - a dispatch counted as a call is
+#include "KESDispatch.h"
 #include "KESID.h"
 #include "KESRecentActions.h"
 #include "KESScriptingDefs.h"
@@ -45,26 +40,12 @@ bool				gDispatching = false;	///< a listener of the event may be running
 ICallbackTimer*		gTimer = nil;
 const uint32		kLaterMs = 150;			///< not at the top yet: looked at again this much later
 
-PMString EventType()
-{
-	PMString type("kesAfterRecentActionsChange");
-	type.SetTranslatable(kFalse);
-	return type;
-}
-
-/** The application's scripting object as an event target; nil when there is none. */
-IScriptEventTarget* QueryTarget()
-{
-	Utils<IScriptUtils> utils;
-	InterfacePtr<IScript> application(utils.Exists() ? utils->QueryApplicationScript() : nil);
-	InterfacePtr<IScriptEventTarget> target(application, UseDefaultIID());
-	return target.forget();
-}
+const char* const	kEventName = "kesAfterRecentActionsChange";	///< what addEventListener takes
 
 bool Listened()
 {
-	InterfacePtr<IScriptEventTarget> target(QueryTarget());
-	return target != nil && target->WillTriggerEventListeners(EventType(), kFalse) != kFalse;
+	InterfacePtr<IScriptEventTarget> target(KESDispatch::QueryApplicationTarget());
+	return KESDispatch::Listened(target, kEventName, false);
 }
 
 ScriptData Words(const std::string& utf8)
@@ -84,30 +65,13 @@ void Dispatch()
 	if (!gWanted)
 		return;
 	gWanted = false;
-	InterfacePtr<IScriptEventTarget> target(QueryTarget());
+	InterfacePtr<IScriptEventTarget> target(KESDispatch::QueryApplicationTarget());
 	// Nobody listening any more (taken off since the change): nothing told.
-	if (target == nil || !target->WillTriggerEventListeners(EventType(), kFalse))
+	if (!KESDispatch::Listened(target, kEventName, false))
 		return;
-	// COUNTED AS A CALL IS (KESCaller::DispatchScope - the command event's reason): a listener that throws has InDesign show
-	//  its warning inside this dispatch, and a call run inside that dialog must not close a document under the event.
-	KESCaller::DispatchScope scope("a kesAfterRecentActionsChange listener");
-	gDispatching = true;
-	const ErrorCode before = ErrorUtils::PMGetGlobalErrorCode();
-	ScriptID prop(p_KESRecentActions);
-	target->DispatchScriptEvent(kKESAfterRecentActionsChangeEventScriptElement, &IScriptMutationData::InitMutationEventCallback,
-								&prop);
-	// NOTHING A LISTENER LEFT STANDS: DispatchScriptEvent says a cancel or an error only through the global error code, and one
-	//  left set rolls back the next command sequence.
-	if (ErrorUtils::PMGetGlobalErrorCode() != before)
-		ErrorUtils::PMSetGlobalErrorCode(before);
-	// WHAT THE LISTENER ASKED FOR IS DONE BEFORE THE NEXT EVENT - only with no error set.
-	if (before == kSuccess && ErrorUtils::PMGetGlobalErrorCode() == kSuccess)
-	{
-		CmdUtils::ProcessScheduledCmds();
-		if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess)
-			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-	}
-	gDispatching = false;
+	KESDispatch::Pass pass("a kesAfterRecentActionsChange listener", gDispatching);
+	KESDispatch::Tell(target, kKESAfterRecentActionsChangeEventScriptElement, p_KESRecentActions);
+	KESDispatch::Settle();
 	// A change the listener made (kesRepeatAction called from it) is told once more, at the next idle.
 	if (gWanted)
 		Book(0);
@@ -136,7 +100,7 @@ uint32 Fired(void* /*refPtr*/)
 	}
 	catch (...)
 	{
-		gDispatching = false;
+		// An exception out of here would travel up through InDesign's idle tasks.
 	}
 	return IIdleTask::kEndOfTime;
 }

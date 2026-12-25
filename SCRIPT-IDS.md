@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-454 codes in version 0.4.0: 400 registered; 3 registered under an earlier name, to be applied for again with the new one; 45 not
+456 codes in version 0.4.2: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 49 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -54,6 +54,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
 | `eKEV` | Method | kes validate file | Application | Not registered yet |  |
 | `eKEa` | Method | kes add recent files | Application | Not registered yet |  |
+| `eKEb` | Method | kes short bleeds | Document, Spread, MasterSpread | Not registered yet |  |
 | `eKEc` | Event | kes after double click | Application | Not registered yet |  |
 | `eKEd` | Method | kes duplicate items | Document, Spread, MasterSpread | Registered (2026-12-11) |  |
 | `eKEh` | Method | kes with views held | Application | Registered (2026-12-11) |  |
@@ -81,11 +82,13 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKIF` | Method | kes glyphs of | Font | Not registered yet |  |
 | `eKIG` | Method | kes glyph access | Font | Not registered yet |  |
 | `eKIH` | Method | kes hyphenate | Language, VendorLanguage | Registered (2026-12-11) |  |
+| `eKIL` | Method | kes task looks | Document | Not registered yet |  |
 | `eKIP` | Method | kes export web p | Spread, MasterSpread, Page, PageItem | Registered (2026-12-11) |  |
 | `eKIS` | Method | kes outline stroke | PageItem | Registered (2026-12-11) |  |
 | `eKIT` | Method | kes export t i f f | Spread, MasterSpread, Page, PageItem | Registered (2026-12-11) |  |
 | `eKIV` | Method | kes idml value | Application | Registered (2026-12-11) |  |
 | `eKIW` | Method | kes set idml value | Application | Registered (2026-12-11) |  |
+| `eKIY` | Method | kes task stories | Document | Not registered yet |  |
 | `eKIa` | Method | kes antonyms | Language, VendorLanguage | Registered (2026-12-11) |  |
 | `eKIc` | Method | kes is word correct | Language, VendorLanguage | Registered (2026-12-11) |  |
 | `eKId` | Method | kes duplicate | Row, Column | Registered (2026-12-11) |  |
@@ -121,7 +124,6 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKVd` | Method | kes draw part | PageItem | Registered (2026-12-11) |  |
 | `eKVe` | Method | kes style each | Text, Story | Registered (2026-12-11) |  |
 | `eKVf` | Method | kes record end | Application | Registered (2026-12-11) |  |
-| `eKVg` | Method | kes fall | Application | Registered (2026-12-11) |  |
 | `eKVi` | Method | kes put each | Application | Registered (2026-12-11) |  |
 | `eKVl` | Method | kes colors at | PageItem | Registered (2026-12-11) |  |
 | `eKVm` | Method | kes morph | PageItem | Registered (2026-12-11) |  |
@@ -314,6 +316,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKEv` | Property | kes import alert harmless | Application | Not registered yet |  |
 | `pKEw` | Property | kes last click | Application | Not registered yet |  |
 | `pKEx` | Parameter | kes expression | kes x path | Registered (2026-12-11) |  |
+| `pKEy` | Parameter | kes pages | kesTaskLooks | Not registered yet |  |
 | `pKFG` | Property | kes graphic fonts | Document | Registered (2026-12-11) |  |
 | `pKFL` | Property | kes plug in list | Application | Registered (2026-12-11) |  |
 | `pKFN` | Parameter | kes plug in | kes plug in details | Registered (2026-12-11) |  |
@@ -443,7 +446,6 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKMv` | Parameter | kes key | kes key down | Registered (2026-12-11) |  |
 | `pKMw` | Property | kes parent text frame | Cell, Row | Registered (2026-12-11) |  |
 | `pKMx` | Property | kes x height | Font | Registered (2026-12-11) |  |
-| `pKMz` | Parameter | kes seconds | kmcp mark, kes fall | Registered (2026-12-11) |  |
 | `pKVa` | Parameter | kes morph from | kes morph | Registered (2026-12-11) |  |
 | `pKVb` | Parameter | kes morph to | kes morph | Registered (2026-12-11) |  |
 | `pKVc` | Parameter | kes scale | kes plot, kes shape | Registered (2026-12-11) |  |

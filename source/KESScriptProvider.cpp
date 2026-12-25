@@ -63,6 +63,7 @@
 #include "KESPdfDom.h"			// app.kesPDFPageCount / kesPDFPageBoxes / kesPDFSourcePages / kesInflate
 #include "KESShortcutsDom.h"		// the Keyboard Shortcuts dialog's work - menuAction.kesShortcuts, app.kesAllShortcuts ...
 #include "KESLayoutWindowsDom.h"	// layoutWindow.kesSplit, document.kesLayoutWindow(n)
+#include "KESShortBleed.h"		// document.kesShortBleeds
 #include "KESSpatial.h"			// document / pageItem.kesOverlappingItems, kesNearestItems, kesItemsLeaving, kesDuplicateItems
 #include "KESGeometry.h"			// pageItem.kesContains / kesOverlaps - hit tests and geometry without drawing
 #include "KESMasterOverride.h"		// pageItem.kesOverride(page) - a master item overridden where InDesign's own UI puts it
@@ -107,12 +108,11 @@
 #include "KESAppWindow.h"		// app.kesWindowBounds / kesWindowState / kesRememberWindowPlace - InDesign's own window (2026-12-11)
 #include "KESRecentActions.h"	// app.kesWatchActions / kesRecentActions / kesRepeatAction - the person's recent actions (2026-12-13)
 #include "KESImportProblems.h"	// app.kesImportProblems / kesImportAlert / kesCheckFile - what InDesign skipped reading an IDML or a snippet (2026-12-17)
-#include "KESValidateFile.h"	// app.kesValidateFile - a file checked against InDesign's own IDML schema, not opened (2026-12-23)
 #include "KESPlugInManager.h"	// app.kesPlugInList / kesPlugInDetails (2026-11-25)
 #include "KESSvgExport.h"		// pageItem.kesExportSVG (2026-11-10)
 #include "KESSvgPlace.h"		// page.kesPlaceSVG (2026-11-16)
 #include "KESSmoothPath.h"		// pageItem.kesSmoothPath (2026-11-10)
-#include "KESPutItems.h"			// app.kesPutEach / app.kesFall (2026-11-15)
+#include "KESPutItems.h"			// app.kesPutEach (2026-11-15)
 #include "KESFormulaPath.h"		// pageItem.kesPlot / kesShape / kesDrawPart / kesPointsAlong, app.kesShowNow / kesShapes (2026-11-12)
 #include "KESFormulaText.h"		// text.kesStyleEach (2026-11-12)
 #include "KESAki.h"				// text.kesAki (2026-12-11)
@@ -1155,13 +1155,11 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		return Thrown(result, why);
 	}
 
-	if (methodID.Get() == e_KESPutEach || methodID.Get() == e_KESFall)
+	if (methodID.Get() == e_KESPutEach)
 	{
-		// app.kesPutEach(items, places) / app.kesFall(items, formula, seconds) (2026-11-15 - KESPutItems); what is refused
-		// is thrown in words.
+		// app.kesPutEach(items, places) (2026-11-15 - KESPutItems); what is refused is thrown in words.
 		std::string why;
-		const ErrorCode result = (methodID.Get() == e_KESPutEach) ? KESPutItems::PutEach(methodID, data, script, why)
-								 : KESPutItems::Fall(methodID, data, script, why);
+		const ErrorCode result = KESPutItems::PutEach(methodID, data, script, why);
 		return Thrown(result, why);
 	}
 
@@ -1191,17 +1189,16 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		return Thrown(result, why);
 	}
 
-	if (methodID.Get() == e_KESQuery || methodID.Get() == e_KESIndexTable || methodID.Get() == e_KESXPath)
+	if (methodID.Get() == e_KESQuery || methodID.Get() == e_KESIndexTable)
 	{
 		// document.kesQuery(sql[, parameters]) / kesIndexTable(table[, objects][, columns]) (2026-11-17 - KESIndex: the
-		// document's numbers as SQL tables) / kesXPath(expression) (2026-12-09 - its tables asked in XPath, as the tool xpath
-		// does); what is refused is thrown in words.
+		// document's numbers as SQL tables); what is refused is thrown in words.
 		std::string why;
-		const ErrorCode result = (methodID.Get() == e_KESQuery)		? KESIndexDom::Query(methodID, data, script, why)
-							   : (methodID.Get() == e_KESIndexTable) ? KESIndexDom::IndexTable(methodID, data, script, why)
-																		: KESIndexDom::XPath(methodID, data, script, why);
+		const ErrorCode result = (methodID.Get() == e_KESQuery) ? KESIndexDom::Query(methodID, data, script, why)
+																: KESIndexDom::IndexTable(methodID, data, script, why);
 		return Thrown(result, why);
 	}
+
 
 	if (methodID.Get() == e_KESOnCommand)
 	{
@@ -1323,14 +1320,6 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		return Thrown(result, why);
 	}
 
-	if (methodID.Get() == e_KESValidateFile)
-	{
-		// app.kesValidateFile(file) (2026-12-23 - KESValidateFile): the file held against InDesign's own schema, not opened; the
-		//  faults returned, each with its place.
-		std::string why;
-		const ErrorCode result = KESValidateFile::Validate(data, script, why);
-		return Thrown(result, why);
-	}
 
 	if (methodID.Get() == e_KESRepeatAction)
 	{
@@ -1372,7 +1361,7 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 	}
 
 	if (methodID.Get() == e_KESOverlappingItems || methodID.Get() == e_KESNearestItems || methodID.Get() == e_KESItemsLeaving
-		|| methodID.Get() == e_KESDuplicateItems)
+		|| methodID.Get() == e_KESDuplicateItems || methodID.Get() == e_KESShortBleeds)
 	{
 		// Where page items stand, asked of many at once (2026-11-28 - KESSpatial); what is refused is thrown in words.
 		std::string why;
@@ -1383,6 +1372,8 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 			result = KESSpatial::NearestItems(methodID, data, script, why);
 		else if (methodID.Get() == e_KESItemsLeaving)
 			result = KESSpatial::ItemsLeaving(methodID, data, script, why);
+		else if (methodID.Get() == e_KESShortBleeds)
+			result = KESShortBleed::Find(methodID, data, script, why);
 		else
 			result = KESSpatial::DuplicateItems(methodID, data, script, why);
 		if (result != kSuccess)

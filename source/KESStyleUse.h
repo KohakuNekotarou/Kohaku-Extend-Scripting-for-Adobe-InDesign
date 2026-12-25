@@ -27,6 +27,8 @@
 
 #include <string>
 
+#include "KESDoor.h"			// KES_API
+
 class IDataBase;
 class IScript;
 class IScriptRequestData;
@@ -37,6 +39,11 @@ namespace KESStyleUse
 	/** Paragraphs a paragraph style is applied to, or characters a character style is, in its document's text. An application
 		default style (app.paragraphStyles) is applied to no text: 0. @return false, with why, when style is neither. */
 	bool Count(const UIDRef& style, int32& count, std::string& why);
+
+	/** What a change of this paragraph or character style reaches, in words: how much text has it, and the styles based on it,
+		however deep, each with its own - "on 36 paragraphs; based on it, so changed with it where they do not say otherwise:
+		"Child" (12)". "" for a style of another kind, or one nothing uses and nothing is based on. */
+	KES_API std::string Reach(const UIDRef& style);
 
 	/** kesUseCount - read-only. */
 	ErrorCode Get(IScriptRequestData* data, IScript* script, const ScriptID& propID, std::string& why);

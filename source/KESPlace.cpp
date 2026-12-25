@@ -6,9 +6,6 @@
 //
 //  THE ARITHMETIC IS THE RUST PART'S (rust/kid-formula, its place; 2026-11-24): this file hands every question on
 //   through rust/include/kid/kid_draw.h.
-//   ONE THING IS READ DIFFERENTLY SINCE: a label's numbers (Unpack) are a sign, digits with or without a point, and an
-//   exponent - nothing else. The C++ before left them to the C++ library's stream, which also read a number written in
-//   sixteens (0x1p3); Pack never writes one.
 //
 //========================================================================================
 
@@ -16,7 +13,6 @@
 
 #include "KESPlace.h"
 
-#include "KESRustPaths.h"
 #include "kid/kid_draw.h"
 
 namespace
@@ -58,62 +54,6 @@ double KESPlace::TurnOf(const Matrix& m)
 {
 	const Six six(m);
 	return ::kid_place_turn_of(six.numbers);
-}
-
-std::vector<size_t> KESPlace::Pieces(const KESCurveMath::Paths& paths)
-{
-	KESRust::PathLists given(paths);
-	KESRust::Answer answer(::kid_place_pieces(given.Get()));
-	std::vector<size_t> out;
-	out.reserve(answer.Ints());
-	while (answer.IntsLeft() > 0)
-		out.push_back(static_cast<size_t>(answer.NextInt()));
-	// (An answer that is none - a fault of the Rust part - is every path a piece of its own: a caller walks this by path.)
-	if (out.size() != paths.size())
-	{
-		out.resize(paths.size());
-		for (size_t i = 0; i < out.size(); ++i)
-			out[i] = i;
-	}
-	return out;
-}
-
-bool KESPlace::MovePiece(KESCurveMath::Paths& paths, const std::vector<size_t>& pieceOf, size_t piece, const Matrix& innerToPasteboard,
-							double homeX, double homeY, double x, double y, double turn)
-{
-	KESRust::PathLists given(paths);
-	const Six six(innerToPasteboard);
-	KESRust::Answer answer(::kid_place_move_piece(given.Get(), pieceOf.empty() ? nullptr : &pieceOf[0], pieceOf.size(), piece, six.numbers,
-													 homeX, homeY, x, y, turn));
-	if (!answer.Ok())
-		return false;
-	KESCurveMath::Paths moved;
-	KESRust::TakePaths(answer, moved);
-	if (moved.size() != paths.size())
-		return false;
-	paths.swap(moved);
-	return true;
-}
-
-std::string KESPlace::Pack(const Matrix& m)
-{
-	const Six six(m);
-	KESRust::Answer answer(::kid_place_pack(six.numbers));
-	return answer.Text(0);
-}
-
-bool KESPlace::Unpack(const std::string& text, Matrix& out)
-{
-	KESRust::Answer answer(::kid_place_unpack(KESRust::Bytes(text), text.size()));
-	if (!answer.Ok() || answer.Reals() < 6)
-		return false;
-	out.a = answer.NextReal();
-	out.b = answer.NextReal();
-	out.c = answer.NextReal();
-	out.d = answer.NextReal();
-	out.tx = answer.NextReal();
-	out.ty = answer.NextReal();
-	return true;
 }
 
 // End, KESPlace.cpp.

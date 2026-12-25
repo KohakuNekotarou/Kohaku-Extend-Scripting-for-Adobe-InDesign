@@ -40,18 +40,18 @@
 #include "PersistUtils.h"				// ::GetUIDRef
 #include "PMPathPoint.h"
 #include "ScriptData.h"
+#include "ScriptingDefs.h"				// en_MiterEndJoin ... - EndJoin's members
 #include "SplineID.h"					// kSplineItemBoss, kSetSplineFramePointsCmdBoss
 #include "TransformUtils.h"				// InnerToPasteboardMatrix
 #include "UIDList.h"
 #include "Utils.h"
 
-#include "KESEnumWords.h"			// AsWord - EndJoin's members as the joins' words
+#include "KESEnumWords.h"			// MemberOf - EndJoin's member, or its word
 #include "KESItemSize.h"			// ComposeAnchor - an anchored item's text composed before its place is read
 #include "KESOffsetPath.h"
 #include "KESScriptingDefs.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -790,6 +790,14 @@ namespace
 				open.push_back(p);
 		}
 	}
+
+	// kesOffsetPath's joins.
+	const KESEnumWords::Word kJoinWords[] = {
+		{ "miter", en_MiterEndJoin },
+		{ "mitre", en_MiterEndJoin },
+		{ "round", en_RoundEndJoin },
+		{ "bevel", en_BevelEndJoin },
+	};
 }	// anonymous namespace
 
 
@@ -841,23 +849,14 @@ ErrorCode KESOffsetPath::Offset(IScriptRequestData* data, IScript* script, std::
 	PMReal miter = look.miter;
 	if (data->ExtractRequestData(p_KESOffsetJoins, given) == kSuccess)
 	{
-		KESEnumWords::AsWord(given, KESEnumWords::kEndJoin);		// EndJoin's member, or the word as before
-		PMString text;
-		std::string word;
-		if (given.GetPMString(text) == kSuccess)
-			word = text.GetUTF8String().c_str();
-		for (size_t i = 0; i < word.size(); ++i)
-			word[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(word[i])));
-		if (word == "miter" || word == "mitre")
-			join = kPMMiterJoin;
-		else if (word == "round")
-			join = kPMRoundJoin;
-		else if (word == "bevel")
-			join = kPMBevelJoin;
-		else
+		switch (KESEnumWords::MemberOf(given, kJoinWords).Get())
 		{
-			why = "joins is EndJoin.MITER_END_JOIN, ROUND_END_JOIN or BEVEL_END_JOIN - or \"miter\", \"round\" or \"bevel\" (left out: the item's own end join)";
-			return kInvalidParameterError;
+			case en_MiterEndJoin:	join = kPMMiterJoin; break;
+			case en_RoundEndJoin:	join = kPMRoundJoin; break;
+			case en_BevelEndJoin:	join = kPMBevelJoin; break;
+			default:
+				why = "joins is EndJoin.MITER_END_JOIN, ROUND_END_JOIN or BEVEL_END_JOIN - or \"miter\", \"round\" or \"bevel\" (left out: the item's own end join)";
+				return kInvalidParameterError;
 		}
 	}
 	if (data->ExtractRequestData(p_KESOffsetMiterLimit, given) == kSuccess)

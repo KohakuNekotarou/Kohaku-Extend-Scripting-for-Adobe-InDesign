@@ -12,13 +12,17 @@
 #include "IScript.h"
 #include "IScriptRequestData.h"
 #include "IStoryList.h"				// every text model of the document, framed or not
-#include "IStyleInfo.h"				// GetStyleType - a paragraph style or a character style
+#include "IStyleGroupHierarchy.h"	// GetDescendents - every style of the set
+#include "IStyleGroupManager.h"		// GetRootHierarchy
+#include "IStyleInfo.h"				// GetStyleType - a paragraph style or a character style; GetBasedOn
+#include "IDocument.h"				// GetDocWorkSpace
 #include "ITextModel.h"
 #include "PersistUtils.h"			// ::GetUIDRef
 #include "ScriptData.h"
 #include "TextChar.h"				// kTextChar_ZeroSpaceNoBreak - an XML element's marker
 #include "TextID.h"					// kParaAttrStrandBoss / kCharAttrStrandBoss
 #include "TextIterator.h"
+#include "UIDList.h"
 #include "textstoryaccesstypes.h"	// kUserAccessible
 
 #include "KESStyleUse.h"
@@ -26,6 +30,8 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <set>
+#include <vector>
 
 namespace
 {
@@ -193,6 +199,72 @@ bool KESStyleUse::Count(const UIDRef& style, int32& count, std::string& why)
 	const std::map<UID, int32>::const_iterator found = counts.find(style.GetUID());
 	count = (found != counts.end()) ? found->second : 0;
 	return true;
+}
+
+
+/** "36 paragraphs", "1 character". */
+static std::string Counted(int32 count, bool paragraphs)
+{
+	return std::to_string(count) + (paragraphs ? " paragraph" : " character") + (count == 1 ? "" : "s");
+}
+
+/* Reach
+*/
+std::string KESStyleUse::Reach(const UIDRef& style)
+{
+	int32 own = 0;
+	std::string why;
+	if (!Count(style, own, why))
+		return std::string();
+	IDataBase* const db = style.GetDataBase();
+	InterfacePtr<IStyleInfo> info(style, UseDefaultIID());
+	const bool paragraphs = info->GetStyleType() == IStyleInfo::kParagraphStyle;
+
+	// The styles based on it, a pass a generation: a child may stand before its parent in the set.
+	std::set<UID> family;
+	family.insert(style.GetUID());
+	std::vector<UID> followers;
+	InterfacePtr<IDocument> doc(db, db->GetRootUID(), UseDefaultIID());
+	InterfacePtr<IStyleGroupManager> manager(doc != nil ? doc->GetDocWorkSpace() : UIDRef(),
+											 paragraphs ? IID_IPARASTYLEGROUPMANAGER : IID_ICHARSTYLEGROUPMANAGER);
+	IStyleGroupHierarchy* const root = (manager != nil) ? manager->GetRootHierarchy() : nil;
+	UIDList all(db);
+	if (root != nil)
+		root->GetDescendents(&all, IID_ISTYLEINFO);
+	bool grew = true;
+	while (grew)
+	{
+		grew = false;
+		for (int32 i = 0; i < all.Length(); ++i)
+		{
+			if (family.find(all[i]) != family.end())
+				continue;
+			InterfacePtr<IStyleInfo> other(db, all[i], UseDefaultIID());
+			if (other == nil || family.find(other->GetBasedOn()) == family.end())
+				continue;
+			family.insert(all[i]);
+			followers.push_back(all[i]);
+			grew = true;
+		}
+	}
+	if (own == 0 && followers.empty())
+		return std::string();
+
+	std::string out = "on " + Counted(own, paragraphs);
+	const size_t kNamed = 6;
+	for (size_t i = 0; i < followers.size() && i < kNamed; ++i)
+	{
+		InterfacePtr<IStyleInfo> other(db, followers[i], UseDefaultIID());
+		PMString name(other != nil ? other->GetName() : PMString());
+		name.SetTranslatable(kFalse);
+		int32 has = 0;
+		Count(UIDRef(db, followers[i]), has, why);
+		out += (i == 0 ? "; based on it, so changed with it where they do not say otherwise: \"" : ", \"") + name.GetUTF8String() + "\" ("
+			   + (i == 0 ? Counted(has, paragraphs) : std::to_string(has)) + ")";
+	}
+	if (followers.size() > kNamed)
+		out += " and " + std::to_string(followers.size() - kNamed) + " more";
+	return out;
 }
 
 

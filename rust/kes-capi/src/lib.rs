@@ -22,14 +22,12 @@ pub mod curve;
 pub mod draw;
 pub mod formula;
 pub mod glyphs;
-pub mod idml;
 pub mod index;
 pub mod plugcfg;
 pub mod repeat;
 pub mod spatial;
 pub mod svg;
 pub mod tables;
-pub mod xpath;
 
 /// What a question came to. One of the payloads is filled on a "yes"; `why` on a "no".
 #[derive(Default)]

@@ -77,6 +77,7 @@ DECLARE_PMID(kActionIDSpace, kKESUIAboutActionID, kKESPrefix + 128)
 #define kKESUIAboutMenuPosition		kSDKDefAlphabeticPosition
 #define kKESUIAboutMenuKey			kKESStringPrefix "kKESUIAboutMenuKey"
 #define kKESUIAboutBoxKey			kKESStringPrefix "kKESUIAboutBoxKey"
+#define kKESUIAboutSiteButtonKey	kKESStringPrefix "kKESUIAboutSiteButtonKey"		// "Website", the box's second button
 
 // Data format version numbers for the PluginVersion resource
 #define kKESUIFirstMajorFormatNumber  RezLong(1)

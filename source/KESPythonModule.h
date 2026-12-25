@@ -2008,9 +2008,9 @@ def _helper_reaches(text):
         if isinstance(called, ast.Name):
             if called.id in taken or (called.id == 'open' and _helper_opens_to_write(node, 1)):
                 found.add('writes')
+        elif isinstance(called, ast.Attribute):
 )KESPY",
-R"KESPY(        elif isinstance(called, ast.Attribute):
-            owner = called.value.id if isinstance(called.value, ast.Name) else ''
+R"KESPY(            owner = called.value.id if isinstance(called.value, ast.Name) else ''
             if ((owner == 'os' and called.attr in _HELPER_OS) or owner == 'shutil' or called.attr in _HELPER_WRITERS
                     or (called.attr == 'open' and _helper_opens_to_write(node, 1 if owner in _HELPER_OPENERS else 0))):
                 found.add('writes')

@@ -32,9 +32,11 @@ namespace KESXRefState
 {
 	/** kesOutOfDate (true when update() would change it - InDesign's own verdict on the text, the Hyperlinks panel's warning, a
 		missing destination - and a page or chapter number the source shows that the destination's would replace: InDesign notices a
-		moved page only when idle), kesDestinationState ("ok", "missing", "hiddenLayer", "hiddenCondition", "hiddenItem",
+		moved page only when idle; not a mark InDesign keeps on a reference into another open document that update() would write
+		just as it reads), kesDestinationState ("ok", "missing", "hiddenLayer", "hiddenCondition", "hiddenItem",
 		"masterPage", "pasteboard", "overset", "deleted", "note", "otherLocation") or kesUpdatedContents (the text update() would
-		write, its page and chapter numbers as they would read; empty for a destination in another document) - read-only. */
+		write, its page and chapter numbers as they would read; empty for a destination in another document that is not open) -
+		read-only. */
 	ErrorCode Get(IScriptRequestData* data, IScript* script, const ScriptID& propID, std::string& why);
 }
 

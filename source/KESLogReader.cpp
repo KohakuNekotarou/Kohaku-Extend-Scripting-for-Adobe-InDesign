@@ -1,6 +1,6 @@
 ﻿//========================================================================================
 //
-//  KESLogReader.cpp - IKESLogReader on kSessionBoss: the UI half's dialog reading the command log (KESLog.h).
+//  KESLogReader.cpp - IKESLogReader on kSessionBoss: how the log dialog reads the command log (KESLog.h).
 //
 //========================================================================================
 
@@ -23,7 +23,7 @@ public:
 	KESLogReader(IPMUnknown* boss) : CPMUnknown<IKESLogReader>(boss) {}
 
 	virtual uint64 Lines(uint64 generation, std::vector<std::string>& texts, std::vector<int32>& kinds, std::vector<int32>& flags,
-						 std::vector<std::string>& scripts, uint64& firstSeq)
+						 std::vector<std::string>& scripts, uint64& firstSeq) override
 	{
 		try
 		{
@@ -40,22 +40,22 @@ public:
 		}
 	}
 
-	virtual int32 Held()
+	virtual int32 Held() override
 	{
 		return KESLog::Held();
 	}
 
-	virtual void Clear()
+	virtual void Clear() override
 	{
 		KESLog::Clear();
 	}
 
-	virtual void KeepAnswers(bool16 on)
+	virtual void KeepAnswers(bool16 on) override
 	{
 		KESLog::KeepAnswers(on == kTrue);
 	}
 
-	virtual void RunLine(const std::string& python)
+	virtual void RunLine(const std::string& python) override
 	{
 		try
 		{
@@ -66,17 +66,18 @@ public:
 				return;
 			}
 			// Through the language's runner: InDesign sees a script running, and the names a line makes are kept for the next
-			// (with a host they are the ones run_python's scripts keep, and the Stop window stands over a long line).
+			// (beside Kohaku MCP for Adobe InDesign they are the ones its run_python scripts keep, and its Stop window stands over a
+			// long line).
 			const KESPythonLang::Ran ran = KESPythonLang::RunText(python, nullptr, std::string(), false, false, "input");
 			std::string text = ran.out.note + ran.out.printed;		// (the runner's own words - modules read again - lead)
-			const std::string last = !ran.ran ? ("not run: " + ran.why)
-									 : (!ran.out.error.empty() ? ran.out.error : (ran.out.hasValue ? ran.out.value : std::string()));
-			if (!last.empty())
-			{
-				if (!text.empty() && text[text.size() - 1] != '\n')
-					text += "\n";
-				text += last;
-			}
+			if (!text.empty() && text.back() != '\n')
+				text += "\n";
+			if (!ran.ran)
+				text += "not run: " + ran.why;
+			else if (!ran.out.error.empty())
+				text += ran.out.error;
+			else if (ran.out.hasValue)
+				text += ran.out.value;
 			KESLog::AddOutput(head, text);
 		}
 		catch (...)
@@ -85,7 +86,7 @@ public:
 		}
 	}
 
-	virtual bool16 Copy(const std::string& utf8, std::string& why)
+	virtual bool16 Copy(const std::string& utf8, std::string& why) override
 	{
 		return KESClipboard::ScriptSetText(utf8, why) ? kTrue : kFalse;
 	}

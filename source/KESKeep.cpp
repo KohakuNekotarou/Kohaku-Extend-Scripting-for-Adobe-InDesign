@@ -510,7 +510,7 @@ namespace
 			return false;
 		}
 
-		// OUR OWN HOUSEKEEPING, NOT A SCRIPT'S WORK (KESTaskStore::Take, measured): the copy's commands are not recorded.
+		// OUR OWN HOUSEKEEPING, NOT A SCRIPT'S WORK (measured): the copy's commands are not recorded.
 		KESCmdWatch::Quiet quietCommands;
 		KESOwnWork::Housekeeping housekeeping;
 		KESOwnWork::OwnCopy ownCopy;		// into the store - a thread's frame is copied with the text's paste commands

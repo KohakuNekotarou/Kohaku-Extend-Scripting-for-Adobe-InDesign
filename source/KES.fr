@@ -10,7 +10,6 @@
 #include "VCPlugInHeaders.h"
 
 // General includes:
-#include "LocaleIndex.h"
 #include "PMLocaleIds.h"
 #include "ObjectModelTypes.fh"
 #include "ShuksanID.h"			// IID_ISTARTUPSHUTDOWN / kCMainThreadStartupShutdownProviderImpl
@@ -20,11 +19,11 @@
 #include "ScriptingID.h"		// kBaseScriptProviderBoss / kCoreScriptManagerBoss / IID_ISCRIPTPROVIDER
 #include "CommandID.h"			// IID_ICOMMANDINTERCEPTOR - the watcher boss below holds it
 #include "DocFrameworkID.h"		// kDocumentObjectScriptElement - Caption Setup is a document's too
-#include "AppFrameworkID.h"		// kApplicationObjectScriptElement - the object app.kmcpPipe is added to
+#include "AppFrameworkID.h"		// kApplicationObjectScriptElement - the object app.kes... is added to; kUndoModeEnumScriptElement, kScriptLanguageEnumScriptElement
 #include "TextScriptID.h"		// kCharacterObjectScriptElement - the object the ruby properties hang on
-#include "TextID.h"				// kGlobalTextAdornmentServiceImpl / IID_IGLOBALTEXTADORNMENT - the mark tool's text adornment
-#include "GenericID.h"			// IID_IADORNMENTSHAPE - the mark tool's page item adornment
-#include "DocumentID.h"			// kDocBoss - the Blue Pencil's undo interface is added to it (IID_IINTDATA / kIntDataImpl come from CommandID.h above)
+#include "TextID.h"				// kTextFocusBoss / IID_ITEXTFOCUS - a pin's text focus; kTextPostProcessService / IID_ITEXTEDITPOSTPROCESS - the edits' recorder
+#include "GenericID.h"			// kImageObjectScriptElement, kGroupObjectScriptElement, kPDFObjectScriptElement, kObjectStylesObjectScriptElement ... - the objects kes names go on
+#include "DocumentID.h"			// kDocBoss - the edits' and the commands' observers are added to it
 #include "LinksID.h"			// IID_ILINKCAPTIONPREFS / kLinkCaptionPrefsImpl - the Caption Setup command
 #include "FontMgrID.h"			// kFontObjectScriptElement - a font's measures go on it
 #include "INXCoreID.h"			// kINXScriptManagerBoss - the Contexts of the resource that keeps them out of IDML
@@ -36,18 +35,17 @@
 #include "AssignmentID.h"		// kAssignmentObjectScriptElement - kesAddContent
 #include "TOCID.h"				// kTOCStyleObjectScriptElement - tocStyle.kesStories
 #include "PDFID.h"				// kAnnotationObjectScriptElement - the DOM's PDFComment (pdfComment.kesText)
-#include "XPID.h"				// IID_IADORNMENTFLATTENERUSAGE - how the marks' adornment declares transparency for an export
 #include "LayerID.h"			// kLayerObjectScriptElement - app.kesPutBack's layer
 #include "HyperlinkID.h"		// kHyperlinkObjectScriptElement - hyperlink.kesAltText; kXRefSourceObjectScriptElement - its state
-#include "LinguisticID.h"		// kLanguageObjectScriptElement / kVendorLanguageObjectScriptElement - a language's words (2026-11-07)
+#include "LinguisticID.h"		// kLanguageObjectScriptElement / kVendorLanguageObjectScriptElement - a language's words
 #include "CelStyID.h"			// kCellStyleObjectScriptElement - cellStyle.kesShortcut
 #include "ActionID.h"			// kMenuActionObjectScriptElement - menuAction.kesShortcuts
 #include "MasterPageID.h"		// kMasterSpreadObjectScriptElement - masterSpread.kesUsesTransparency
 #include "SplineID.h"			// kPathPointObjectScriptElement - pathPoint.kesSelected
 #include "PNGFilterID.h"		// kPNGExportPreferenceObjectScriptElement - the names kesExportTIFF's options carry; kPNGExportColorSpaceEnumScriptElement
-#include "PrintID.h"			// kEPSExColorSpaceEnumScriptElement - the colour space kesExportTIFF takes (2026-11-16)
-#include "IndexingID.h"		// kPageReferenceObjectScriptElement - text.kesPageReferences (2026-12-11)
-#include "EPSID.h"				// kSVGObjectScriptElement - a placed SVG, what kesConvertToPaths is on (2026-11-16)
+#include "PrintID.h"			// kEPSExColorSpaceEnumScriptElement - the colour space kesExportTIFF takes
+#include "IndexingID.h"		// kPageReferenceObjectScriptElement - text.kesPageReferences
+#include "EPSID.h"				// kSVGObjectScriptElement - a placed SVG, what kesConvertToPaths is on
 #include "IconPNGDefs.h"		// kHIDPIIconOffset / kHIDPIIconOffset150 - the sizes of the .py icon
 
 // Project includes:
@@ -68,7 +66,7 @@ resource PluginVersion (kSDKDefPluginVersionResourceID)
 	kKESCurrentMajorFormatNumber, kKESCurrentMinorFormatNumber,
 	{ kInDesignProduct },
 	{ kWildFS },
-	// ***** THIS LINE IS WHY THERE ARE TWO PLUG-INS. ***** A plug-in declares one or the other,
+	// THIS LINE IS WHY THERE ARE TWO PLUG-INS. A plug-in declares one or the other,
 	// never both (PlugInModel_UIAttributes.h), and this field is what decides whether the plug-in
 	// is available to work that runs on background threads. Everything declared in THIS file must
 	// therefore be reachable without the UI.
@@ -95,14 +93,11 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 
 	/** Startup and shutdown for this half (KESStartupShutdown.cpp).
 
-		kCMainThreadStartupShutdownProviderImpl, not kLazyStartupShutdownProviderImpl. A
-		 startup/shutdown boss in a model plug-in is called on the startup and shutdown of every
-		 BACKGROUND thread as well (guide vol1-07, "Threading and startup/shutdown services"),
-		 which for a Shutdown() that stops a listening thread would mean stopping it the first
-		 time any background work finishes. Saying "main thread only" here is how the SDK offers
-		 to solve that; a guard inside Shutdown() would risk skipping the real shutdown too.
-		 Adobe's own DiagnosticLog uses this same line (DiagLogClass.fr), and so does another plug-in's
-		 model half.
+		kCMainThreadStartupShutdownProviderImpl, not kLazyStartupShutdownProviderImpl: a startup/shutdown boss in a model
+		plug-in is called on the startup and shutdown of every BACKGROUND thread as well (guide vol1-07, "Threading and
+		startup/shutdown services"), and a Shutdown() run there would let go, at the first background task's end, of what the
+		whole session uses. A guard inside Shutdown() would risk skipping the real shutdown too. Adobe's own DiagnosticLog names
+		the same provider (DiagLogClass.fr).
 	*/
 	Class
 	{
@@ -115,7 +110,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 
 
-	// Caption Setup in the DOM (2026-11-01, KESCaptionPrefs.cpp).
+	// Caption Setup in the DOM (KESCaptionPrefs.cpp).
 	Class
 	{
 		kKESCaptionPrefsProviderBoss,
@@ -150,7 +145,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 			IID_ILINKCAPTIONPREFS,	kLinkCaptionPrefsImpl,
 		}
 	},
-	// A date text variable's Japanese era calendar (2026-11-03, dateVariablePreference.kesEmperorDate - KESDomGaps.cpp): the item list holds
+	// A date text variable's Japanese era calendar (dateVariablePreference.kesEmperorDate - KESDomGaps.cpp): the item list holds
 	// the variable (kTextVariableDataBoss), IBoolData the flag.
 	Class
 	{
@@ -162,7 +157,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	// A placed Photoshop file's applied layer comp: the image in the item list, the comp's id in IIntData (2026-11-08, KESLayerComps.cpp).
+	// A placed Photoshop file's applied layer comp: the image in the item list, the comp's id in IIntData (KESLayerComps.cpp).
 	Class
 	{
 		kKESSetLayerCompCmdBoss,
@@ -174,7 +169,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 
 	// A text on a path's brackets: the item in the item list, where the text begins and where it ends - lengths along the item's
-	// path - in IPMPointData's x and y (2026-11-12, KESFormulaPath.cpp).
+	// path - in IPMPointData's x and y (KESFormulaPath.cpp).
 	Class
 	{
 		kKESSetPathTextEndsCmdBoss,
@@ -185,18 +180,17 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	// Python, one of InDesign's scripting languages (2026-11-13, KESPythonLang.cpp). A language is a script manager: a boss
+	// Python, one of InDesign's scripting languages (KESPythonLang.cpp). A language is a script manager: a boss
 	// that subclasses kCoreScriptManagerBoss and aggregates kScriptManagerServiceImpl (CScriptManager.cpp says so) - InDesign
 	// then lists it among its script managers and asks its runner for every file of the Scripts panel (CanHandleFile). The
 	// language's one engine and its runner are on the same boss.
 	// IID_ISCRIPTPREFERENCES: CScriptEngine::GetRequestContext takes the DOM's version and the locale from the engine's own
-	// script preferences - without them the context is version 0.0 and the DOM has nothing in it for this language (measured
-	// 2026-11-13). Every engine boss of InDesign's carries the interface.
+	// script preferences - without them the context is version 0.0 and the DOM has nothing in it for this language (measured).
+	// Every engine boss of InDesign's carries the interface.
 	// IID_ISIGNALMGR: ScriptRunning (CScriptRunner.h) signals kBeforeRunScriptSignalResponderService and
 	// kAfterRunScriptSignalResponderService through the signal manager of the runner's own boss - with none there a script
 	// of this language begins and ends unannounced, to this plug-in's own responders and to everybody else's. The boss of
-	// each of InDesign's runners carries one (asked of the running application 2026-11-14: ExtendScript's, UXP's and the
-	// Windows scripting one have it; this one had not).
+	// each of InDesign's runners carries one (asked of the running application: ExtendScript's, UXP's, the Windows scripting one's).
 	Class
 	{
 		kKESPythonMgrBoss,
@@ -211,10 +205,10 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	// A function of a Python script's, as InDesign holds one (2026-11-14, KESPythonLang.cpp): the value a script hands where
+	// A function of a Python script's, as InDesign holds one (KESPythonLang.cpp): the value a script hands where
 	// InDesign takes a function - an event's listener. Each of InDesign's languages has a boss for this with IScriptCoreFunctor
 	// on it (kJavaScriptFunctorBoss, kVisualBasicFunctorBoss ...): the functor carries the context of the engine the function
-	// is of, by which InDesign finds the runner that calls it back (measured 2026-11-14: a function given to
+	// is of, by which InDesign finds the runner that calls it back (measured: a function given to
 	// addEventListener was called through this language's runner when the event happened). Beside it the function's number
 	// in the Python module's own table (IIntData) - what the runner calls it by.
 	Class
@@ -227,7 +221,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	// A kesOnCommand job as InDesign holds its listener's function (2026-11-16, KESCommandEvents.cpp): the listener InDesign's
+	// A kesOnCommand job as InDesign holds its listener's function (KESCommandEvents.cpp): the listener InDesign's
 	// own addEventListener makes is given THIS as its function. Its context is the Python language's engine's, so InDesign calls
 	// that language's runner - this plug-in's - which hands it to KESCommandEvents::CallJob: the person's function (of any
 	// language) is called through its own runner only for the commands the job named. Beside it the job's number (IIntData).
@@ -252,15 +246,11 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** Serves what this half publishes to scripting, through the Provider blocks below that name it - Kohaku MCP for Adobe InDesign's own
-		names apart (its kKIDMCPMcpScriptProviderBoss).
+	/** Serves what this half publishes to scripting, through the Provider blocks below that name it.
 
-		kBaseScriptProviderBoss, NOT kInvalidClass. A boss that names no parent still gets
-		 created - and then never gets asked to do anything, because what the parent supplies is
-		 the machinery that dispatches the work.
-		 ADOBE NAMES THIS PARENT TOO - snippetrunner/SnipRun.fr:465 and :522,
-		 scriptingcomms, snapshot, persistentlist, paneltreeview, printselection, hyphenator,
-		 transparencyeffect, xdocbookworkflow, inxerrorlogging.
+		kBaseScriptProviderBoss, NOT kInvalidClass: a boss that names no parent is still created - and then never asked to do
+		anything, because what the parent supplies is the machinery that dispatches the work.
+		Adobe's own providers name this parent too (SnipRun.fr, scriptingcomms, snapshot ...).
 	*/
 	Class
 	{
@@ -272,9 +262,8 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 
 
-	/** Repeat Last Action's model half (2026-11-17): Show Last Action on Menu Bar's kept state, whether a tool call is running,
-		and the last style a person applied - asked by the UI half with CreateObject2, like the input switch above
-		(IKESRepeatControl.h). */
+	/** The recent actions' model half: whether they are watched (app.kesWatchActions, kept), whether a call of this plug-in's is
+		running, and the last style a person applied - asked by the UI half with CreateObject2 (IKESRepeatControl.h). */
 	Class
 	{
 		kKESRepeatControlBoss,
@@ -285,7 +274,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 
 
-	/** The click events' door for the UI half (2026-12-11, KESClickEvents.cpp - IKESClickControl): the UI's watcher hands a
+	/** The click events' door for the UI half (KESClickEvents.cpp - IKESClickControl): the UI's watcher hands a
 		person's double click and middle click on the layout here, and this half tells the script.
 	*/
 	Class
@@ -297,7 +286,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** What InDesign skipped reading an IDML or a snippet (2026-12-17, KESImportProblems.cpp): the INX manager's error handler,
+	/** What InDesign skipped reading an IDML or a snippet (KESImportProblems.cpp): the INX manager's error handler,
 		made by the creator installed at startup, as the official sample's kSDKINXErrorHandlerBoss is (inxerrorlogging).
 	*/
 	Class
@@ -309,6 +298,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
+
 	/** On the session: one of each for the application's life. A model plug-in adding to a core boss is the allowed direction
 		(guide vol1-06); what the rules forbid is a model plug-in naming a UI plug-in's implementation.
 	*/
@@ -317,13 +307,13 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		kSessionBoss,
 		kInvalidClass,
 		{
-			// kesAfterCommand's undo and redo (2026-11-16, KESCommandEvents.cpp) and kesAfterTextChange's (2026-12-13): REGULAR on
+			// kesAfterCommand's undo and redo (KESCommandEvents.cpp) and kesAfterTextChange's: REGULAR on
 			// the command processor's subject under IID_ICMDHISTORY from the first document to shutdown - the session lives as long
-			// as that subject (measured with a test plug-in's docnotify observer: each undone step ends in kUndoHistoryItemMessage, each redone
-			// one in kRedoHistoryItemMessage).
+			// as that subject (measured: each undone step ends in kUndoHistoryItemMessage, each redone one in
+			// kRedoHistoryItemMessage).
 			IID_IKESHISTORYOBSERVER,	kKESHistoryObserverImpl,
 			// The command log, read by the UI half's log window (IKESLogReader.h): one log for the application, so on the
-			// session - where the window of Kohaku MCP for Adobe InDesign finds it (2026-12-13).
+			// session - where the window of Kohaku MCP for Adobe InDesign finds it.
 			IID_IKESLOGREADER,		kKESLogReaderImpl,
 		}
 	},
@@ -334,18 +324,18 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		kDocBoss,
 		kInvalidClass,
 		{
-			// kesAfterTextChange (2026-11-03, KESTextEvents.cpp): LAZY on the document's subject - the only notification an
-			// undo and a redo send - attached at run time when the document opens, under an IID of our own (another plug-in's shape).
+			// kesAfterTextChange (KESTextEvents.cpp): LAZY on the document's subject - the only notification an
+			// undo and a redo send - attached at run time when the document opens, under an IID of our own.
 			IID_IKESTEXTEVENTSOBSERVER,	kKESTextEventsObserverImpl,
-			// kesAfterCommand (2026-11-09, KESCommandEvents.cpp): REGULAR on the document's subject under IID_ICOMMANDMGR - the
-			// CommandMgr's Before and After Do of every command come there and nowhere lazy (measured with a test plug-in's docnotify).
+			// kesAfterCommand (KESCommandEvents.cpp): REGULAR on the document's subject under IID_ICOMMANDMGR - the
+			// CommandMgr's Before and After Do of every command come there and nowhere lazy (measured).
 			IID_IKESCOMMANDEVENTSOBSERVER,	kKESCommandEventsObserverImpl,
 		}
 	},
 
-	/** The text edits as they are made (2026-11-03, KESTextEvents.cpp): a post-process service of the text commands -
+	/** The text edits as they are made (KESTextEvents.cpp): a post-process service of the text commands -
 		InDesign's own kSmartQuotesBoss shape (the stock provider kTextPostProcessService, which answers
-		kEditCmdPostProcessService), measured by a test plug-in on 2026-10-07: typing, a script, a paste and find/change all come; an
+		kEditCmdPostProcessService), measured: typing, a script, a paste and find/change all come; an
 		undo and a redo do not. It only records where and how much, on the main thread. */
 	Class
 	{
@@ -357,10 +347,10 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** The command watcher - see KESCmdWatch.h for what it answers and why it is off by default.
+	/** The command watcher - see KESCmdWatch.h for what it answers and why it records only when asked.
 
-		kInvalidClass once more: we create this by name and hand the interface straight to
-		 ICommandProcessor::InstallInterceptor. Nothing looks it up, so it inherits nothing.
+		kInvalidClass: it is created by name and handed straight to ICommandProcessor::InstallInterceptor. Nothing looks it
+		up, so it inherits nothing.
 	*/
 	Class
 	{
@@ -371,14 +361,11 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** The document watcher - see KESDocWatch.h. It answers the question the two instruments
-		above are structurally blind to: a snippet diff compares the inside of ONE document, and a
-		command interceptor runs BEFORE each command so it cannot name what that command is about
-		to create. A document coming into being is neither.
+	/** The document watcher - see KESDocWatch.h. It hears of a document coming into being, which the command watcher cannot: an
+		interceptor runs BEFORE each command, so it cannot name what that command is about to create.
 
-		kInvalidClass again, and here it is what the SDK's own sample does: docwatch declares
-		 kDocWchResponderServiceBoss with no parent and the same two interfaces. A responder boss
-		 is reached through the signal manager, which asks for IID_IRESPONDER by name.
+		kInvalidClass, as the SDK's sample docwatch declares its kDocWchResponderServiceBoss, with the same two interfaces: a
+		responder boss is reached through the signal manager, which asks for IID_IRESPONDER by name.
 
 		BOTH INTERFACES OR NEITHER. The provider names which signals this boss answers and the
 		 responder answers them; a boss with only one of them registers for nothing, or registers
@@ -395,11 +382,9 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 
 
-
-	/** A text_focus mark's text focus (KESTextFocus.h, 2026-10-28): kTextFocusBoss with IID_ITEXTFOCUS replaced and
-		nothing else - the shape of InDesign's own selection and walker foci, and of other plug-ins' code,
-		whose implementation this one copies. Made by ITextFocusManager::NewFocus(range,
-		kKESTextFocusBoss) - KESTextFoci.cpp. Never persisted: a focus lives in memory. */
+	/** A pin's text focus (text.kesPin - KESTextFocus.h): kTextFocusBoss with IID_ITEXTFOCUS replaced and nothing else - the
+		shape of InDesign's own selection and walker foci. Made by ITextFocusManager::NewFocus(range, kKESTextFocusBoss) -
+		KESTextFoci.cpp. Never persisted: a focus lives in memory. */
 	Class
 	{
 		kKESTextFocusBoss,
@@ -409,8 +394,8 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** A keep store (KESKeep.h, 2026-10-28): the task-start store's shape - a data exchange controller whose scrap
-		database holds one kept copy, created by name (CreateObject2), never registered with the clipboard or a drag. */
+	/** A kept copy's store (app.kesKeep - KESKeep.h): a data exchange controller whose scrap database holds one copy, created by
+		name (CreateObject2), never registered with the clipboard or a drag. */
 	Class
 	{
 		kKESKeepStoreBoss,
@@ -434,39 +419,35 @@ resource FactoryList (kSDKDefFactoryListResourceID)
 };
 
 /*
- * Scripting definition: what this half publishes to ExtendScript, VBScript and AppleScript.
+ * Scripting definition: what this half publishes to InDesign's scripting languages.
  *
- * A PROPERTY TAKES FOUR ENTRIES, NOT TWO, and the two easy ones are not the two that matter:
- * the ScriptID (KESScriptingDefs.h), the element ID (KESID.h), the Property definition below, and
- * the Property line inside the Provider block below that. Leave out the last and everything
- * still compiles, links and loads - and `app.kmcpPipe` is `undefined`.
+ * A PROPERTY TAKES FIVE ENTRIES, and nothing complains of the last two left out:
+ *   its ScriptID (KESScriptingDefs.h), its element ID (KESID.h), the Property definition below;
+ *   its line inside a Provider block below that - without it everything compiles, links and loads, and a script reads undefined;
+ *   its line in the resource for IDML at the end of this file, when the object it is on goes into an IDML - without it the value
+ *   is written into every IDML a person exports.
+ * A method takes the first four.
  *
- * Object{}, not Parent{}: Object names an EXISTING scripting object to add members to, while
- * Parent hangs a NEW object underneath one - with Parent the property never appears on app at
- * all (BPI.fr:603-612 is the form, and BPI.fr:580 the
- * Parent shape, for a new object).
+ * Object{}, not Parent{}: Object names an EXISTING scripting object to add members to, while Parent hangs a NEW object
+ * underneath one - with Parent the property never appears on app at all (BPI.fr:603-612 is the form, BPI.fr:580 the Parent
+ * shape).
  */
 resource VersionedScriptElementInfo(1)
 {
 	//Contexts
 	{
-		// kCS2: the version field is the DOM version an element STARTS being published at, so an
-		// older value publishes to more callers, not fewer - measured in another plug-in on 2026-08-18, where
-		// kCS5 really did hide its properties from a script that had set
-		// app.scriptPreferences.version to 6.0. There is nothing to be gained by starting later here.
+		// kCS2: the version field is the DOM version an element STARTS being published at, so an older value publishes to more
+		// callers, not fewer (measured: kCS5 hides a name from a script that has set app.scriptPreferences.version to 6.0).
 		//
-		// kWildFS rather than kInDesignAllLanguagesFS: this resource holds properties only. The
-		// narrower value exists for resources that register a toolbox entry, since a toolbox is
-		// an InDesign-only thing (Snap.fr:2089) - and the same sample uses kWildFS for its
-		// resource that does not (Snap.fr:1795). It makes no difference to what loads here in
-		// any case: this plug-in's PluginVersion names { kInDesignProduct } alone.
+		// kWildFS: kInDesignAllLanguagesFS is for a resource that registers a toolbox entry - Snap.fr has one of each. It makes no
+		// difference to what loads here: this plug-in's PluginVersion names { kInDesignProduct } alone.
 		kCS2ScriptVersion, kCoreScriptManagerBoss, kWildFS, k_Wild,
 	}
 	//Elements
 	{
 
 
-		// app.kesTrial(job) (2026-11-02) - a script's way to TRY changes and leave no trace:
+		// app.kesTrial(job) - a script's way to TRY changes and leave no trace:
 		// the job runs for real inside an abortable step, then the step is thrown away (KESTrial::RunForScript). A
 		// script alone can only undo() after, which leaves a redo and the modified flag behind.
 		Method
@@ -484,9 +465,9 @@ resource VersionedScriptElementInfo(1)
 				kRequired,
 			}
 		}
-		// app.kesWithViewsHeld(job, undoName) (2026-11-28) - the layout windows told not to draw while a function runs, and drawn
-		// once after it (the UI half: IKESUiReader::HoldLayoutViews - WM_SETREDRAW, as another plug-in keeps InDesign's colour search off the
-		// screen). (2026-12-02) put back where they were looking, and the function one undo step - all of it back when it throws.
+		// app.kesWithViewsHeld(job, undoName) - the layout windows told not to draw while a function runs, and drawn once after it
+		// where they were looking (the UI half: IKESUiReader::HoldLayoutViews - WM_SETREDRAW). The function is one undo step, all of
+		// it back when it throws.
 		Method
 		{
 			kKESWithViewsHeldMethodScriptElement,
@@ -508,7 +489,7 @@ resource VersionedScriptElementInfo(1)
 			kKESDoPythonMethodScriptElement,
 			e_KESDoPython,
 			"kes do python",					// name -> app.kesDoPython("len(app.documents)")
-			"Runs a Python script from a script of another language, as app.doScript runs one of InDesign's own languages - its arguments are app.doScript's without the language: app.kesDoPython(script, withArguments, undoMode, undoName). The script is its text or its file (a File whose name ends in .py). It is a program of its own, with app, the enumerations and the module indesign as every Python script here has them, and what it is handed it reads as the list arguments. Returns what the script's last line gave when that line is an expression: a number (a whole number past 32 bits as a real), a string, true or false, a list (an array, lists inside it too), a date, a file, an enumerator, an object of InDesign's (a page item made in Python comes back as that page item), a dict whose keys are properties' names - and anything else as the text Python shows for it (its repr()); nothing for None, or for a last line that is no expression. Undo is app.doScript's: UndoModes.SCRIPT_REQUEST (each change a step - the default), ENTIRE_SCRIPT or FAST_ENTIRE_SCRIPT (one step, named undoName), AUTO_UNDO. A script that fails throws here, with the last line of Python's error and the script's line, and what it changed before it failed is taken back - in every undo mode, with no step left in the undo history, as a failing script run by app.doScript is. No alert is raised. While it runs a document it closes is closed only when this call has returned, and no idle task runs. Refused in words: no Python beside the plug-in (the folder KohakuExtendScripting-python), a script that is neither a string nor a .py File, and a call made while a Python script is running already - Python here runs one script at a time, so a Python script cannot run ExtendScript that runs Python. InDesign's own app.doScript(script, ScriptLanguage.KES_PYTHON, withArguments, undoMode, undoName) runs Python too (0.2.2), with app.doScript's undo modes. Without this plug-in it is undefined.",
+			"Runs a Python script from a script of another language, as app.doScript runs one of InDesign's own languages - its arguments are app.doScript's without the language: app.kesDoPython(script, withArguments, undoMode, undoName). The script is its text or its file (a File whose name ends in .py). It is a program of its own, with app, the enumerations and the module indesign as every Python script here has them, and what it is handed it reads as the list arguments. Returns what the script's last line gave when that line is an expression: a number (a whole number past 32 bits as a real), a string, true or false, a list (an array, lists inside it too), a date, a file, an enumerator, an object of InDesign's (a page item made in Python comes back as that page item), a dict whose keys are properties' names - and anything else as the text Python shows for it (its repr()); nothing for None, or for a last line that is no expression. Undo is app.doScript's: UndoModes.SCRIPT_REQUEST (each change a step - the default), ENTIRE_SCRIPT or FAST_ENTIRE_SCRIPT (one step, named undoName), AUTO_UNDO. A script that fails throws here, with the last line of Python's error and the script's line, and what it changed before it failed is taken back - in every undo mode, with no step left in the undo history, as a failing script run by app.doScript is. No alert is raised. While it runs a document it closes is closed only when this call has returned, and no idle task runs. Refused in words: no Python beside the plug-in (the folder KohakuExtendScripting-python), a script that is neither a string nor a .py File, and a call made while a Python script is running already - Python here runs one script at a time, so a Python script cannot run ExtendScript that runs Python. InDesign's own app.doScript(script, ScriptLanguage.KES_PYTHON, withArguments, undoMode, undoName) runs Python too, with app.doScript's undo modes. Without this plug-in it is undefined.",
 			AnyType, "what the script's last line gave, when that line is an expression",
 			{
 				p_KESDoPythonScript, "kes script", "The Python script: its text, or its file (a File whose name ends in .py).", VariableType { FileType, StringType }, kRequired,
@@ -518,8 +499,8 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
-		// app.kesShowCommandLog() (2026-12-13): the command log's window opened from a script. The window is the MCP side's, asked
-		// for through the host (KESCaller::ShowCommandLog - 2026-12-22); with no host the call throws and says so.
+		// app.kesShowCommandLog(): the command log's window opened from a script. The window is the MCP side's, asked
+		// for through the host (KESCaller::ShowCommandLog); with no host the call throws and says so.
 		Method
 		{
 			kKESShowCommandLogMethodScriptElement,
@@ -532,9 +513,8 @@ resource VersionedScriptElementInfo(1)
 		}
 
 
-		// app.kesKeyDown(key) and app.kesPointer (2026-11-03): the keys and the mouse as they are
-		// NOW. ScriptUI.environment.keyboardState holds the keys as they were when the script began (measured 2026-11-02), and no
-		// script reads the pointer at all (KESDomGaps.cpp).
+		// app.kesKeyDown(key) and app.kesPointer: the keys and the mouse as they are NOW. ScriptUI.environment.keyboardState holds
+		// the keys as they were when the script began (measured), and no script reads the pointer at all (KESDomGaps.cpp).
 		Method
 		{
 			kKESKeyDownMethodScriptElement,
@@ -546,10 +526,9 @@ resource VersionedScriptElementInfo(1)
 				p_KESKeyName, "kes key", "shift, ctrl, alt, escape, space, enter, tab, backspace, delete, insert, home, end, pageup, pagedown, left, right, up, down, capslock, f1 to f24, a letter, a digit, leftbutton, rightbutton or middlebutton (the mouse's, as the person has them).", StringType, kRequired,
 			}
 		}
-		// app.kesSendSelection() (2026-11-06): a
-		// script that changes the selection and reads a panel in the same run read the selection before - InDesign sends a
-		// selection's change to what follows it only at idle (the Links panel, measured; KIDMCP's own answers waited ~1 s for the
-		// Transform panel). The UI half sends it now (IKESUiReader::SendSelection - ISelectionManager::BroadcastQueuedMessages).
+		// app.kesSendSelection(): a script that changes the selection and reads a panel in the same run reads the selection before -
+		// InDesign sends a selection's change to what follows it only at idle (measured on the Links panel). The UI half sends it
+		// now (IKESUiReader::SendSelection - ISelectionManager::BroadcastQueuedMessages).
 		Method
 		{
 			kKESSendSelectionMethodScriptElement,
@@ -560,9 +539,9 @@ resource VersionedScriptElementInfo(1)
 			{
 			}
 		}
-		// app.kesClipboardText (2026-11-06): ExtendScript has no
+		// app.kesClipboardText: ExtendScript has no
 		// clipboard of its own (copy and paste of a selection only), and UXP's navigator.clipboard never answered from a script
-		// (measured: getContent and readText, 10 s). KESClipboard reads and sets it - the owner asked first, half a second.
+		// (measured: getContent and readText, 10 s). KESClipboard reads and sets it.
 		Property
 		{
 			kKESClipboardTextPropertyScriptElement,
@@ -573,7 +552,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// app.kesDefaultsSize (2026-11-24): the size of the file InDesign Defaults. A bloated one is the known cause of the
+		// app.kesDefaultsSize: the size of the file InDesign Defaults. A bloated one is the known cause of the
 		// "Continue without undo?" alert, and a script could not ask: InDesign holds the file, so File.length answers -1.
 		Property
 		{
@@ -585,10 +564,9 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// app.kesPDFPageCount(file) (2026-11-03): a
-		// script can ask for page N of a PDF and nothing more - InDesign places page 1 instead of a page the file does not have,
-		// silently - so a count meant placing page after page. Since 2026-11-12 the count is read from the file's own structure
-		// (KESPdfRead - no importer, no sheet); a file it cannot follow to the end is refused, not counted another way.
+		// app.kesPDFPageCount(file): a script can ask for page N of a PDF and nothing more - InDesign places page 1 instead of a page
+		// the file does not have, silently. The count is read from the file's own structure (KESPdfRead - no importer, no sheet); a
+		// file it cannot follow to the end is refused, not counted another way.
 		Method
 		{
 			kKESPDFPageCountMethodScriptElement,
@@ -600,7 +578,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESPDFFile, "kes file", "The PDF: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
 			}
 		}
-		// app.kesInflate(file, to[, at][, length]) (2026-11-12): the inflate KESPdfRead reads a PDF's cross-reference with, given
+		// app.kesInflate(file, to[, at][, length]): the inflate KESPdfRead reads a PDF's cross-reference with, given
 		// to scripts - ExtendScript has none, and what a PDF, a PNG and many another file hold compressed is a zlib stream.
 		Method
 		{
@@ -612,11 +590,11 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESPDFFile, "kes file", "The file that holds the stream: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
 				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. It is replaced if it is there; its folder must be there.", VariableType { FileType, StringType }, kRequired,
-				p_KESInflateAt, "kes at", "The byte of the file the stream begins at; 0, the default, is the file's first.", Int32MinMaxType(0, 2147483647), kOptional,
+				p_KESInflateAt, "kes at", "The byte of the file the stream begins at; 0, the default, is the file's first.", Int32MinMaxDefaultType(0, 2147483647, 0), kOptional,
 				p_KESInflateLength, "kes length", "How many bytes of the file may belong to the stream. Left out: all that follow at.", Int32MinMaxType(1, 2147483647), kOptional,
 			}
 		}
-		// app.kesPDFPageBoxes(file, page) / kesPDFSourcePages(file) (2026-11-12): what KESPdfRead finds on the way to a page -
+		// app.kesPDFPageBoxes(file, page) / kesPDFSourcePages(file): what KESPdfRead finds on the way to a page -
 		// its boxes, and what InDesign wrote into a PDF it exported about the pages it came from. A script could learn a box only by
 		// placing the page with each crop in turn, and the page ids not at all.
 		Method
@@ -642,8 +620,8 @@ resource VersionedScriptElementInfo(1)
 				p_KESPDFFile, "kes file", "The PDF: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
 			}
 		}
-		// app.kesIdmlValue / kesSetIdmlValue (2026-11-09, the second net): what
-		// InDesign keeps and an IDML carries, by its IDML name, through InDesign's own IDML export and import DOM (KESIdmlValue).
+		// app.kesIdmlValue / kesSetIdmlValue: what InDesign keeps, an IDML carries and the DOM has no name for, by its IDML name,
+		// through InDesign's own IDML export and import DOM (KESIdmlValue).
 		Method
 		{
 			kKESIdmlValueMethodScriptElement,
@@ -675,53 +653,50 @@ resource VersionedScriptElementInfo(1)
 			p_KESPointer,
 			"kes pointer",
 			"Where the mouse pointer is now on InDesign's layout: [page, x, y, item] - the page under it (over the pasteboard, the nearest page of that spread), x and y from that page's top-left in the script's units - app.scriptPreferences.measurementUnit, or the document's rulers, as geometricBounds is read - and the frontmost page item there, the innermost (null for none; .parent goes up). An empty array when the pointer is over anything else - a panel, a ruler, another application. page.bounds[1] + x and page.bounds[0] + y are the point in the document's coordinates; layoutWindow.kesItemAt takes the answer as it is. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), RealType, ObjectType( kPageItemObjectScriptElement ) },
+			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), UnitType, ObjectType( kPageItemObjectScriptElement ) },
 			{}
 			kNoAttributeClass,
 		}
 
-		// THE CLICK EVENTS' VALUE (2026-12-11 - KESClickEvents)
+		// THE CLICK EVENTS' VALUE (KESClickEvents)
 		Property
 		{
 			kKESLastClickPropertyScriptElement,
 			p_KESLastClick,
 			"kes last click",
 			"The last click kesAfterDoubleClick or kesAfterMiddleClick told: [page, x, y, item, how, keys] - the page under the point when the click was made (over the pasteboard, the nearest page of that spread), x and y from that page's top-left in the script's units as app.kesPointer has them, the frontmost page item there, the innermost - an image in its frame, an item in its group: .parent climbs (null for none; a locked item is not taken - layoutWindow.kesItemAt(app.kesLastClick, true) takes it), how - 'double' or 'middle' - and keys - 'shift', 'ctrl' and 'alt' as held, joined by '+' ('' for none). Where it was WHEN CLICKED: a double click with the Hand tool has scrolled the view before a listener is told. A page or an item deleted since is null. An empty array before the first click told, and once its document has closed. layoutWindow.kesItemAt, pageItem.kesContains and page.kesInksAt take it as it is. Read-only. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), RealType, ObjectType( kPageItemObjectScriptElement ), StringType },
+			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), UnitType, ObjectType( kPageItemObjectScriptElement ), StringType },
 			{}
 			kNoAttributeClass,
 		}
 
-		// TAKES RUBY OFF THE TEXT IT IS CALLED ON - ALL THIRTY ATTRIBUTES, not the three a reading is made of
-		// (a method of every text object since 2026-10-05 - the Provider for kTextObjectScriptElement below).
+		// TAKES RUBY OFF THE TEXT IT IS CALLED ON - ALL THIRTY ATTRIBUTES, not the three a reading is made of (a method of every
+		// text object - the Provider for kTextObjectScriptElement below).
 		//
-		// PUBLISHED BECAUSE A SCRIPT CANNOT DO IT. The DOM can WRITE an override and never REMOVE
-		// one, so rubyFlag=false; rubyString="" leaves rubyType (and any ruby font, size, colour or
-		// offset a person set by hand) sitting on the text - measured 2026-09-03, both halves.
-		// ClearOverridesCmd is C++ only, which is what makes this worth a method rather than a
-		// snippet somebody pastes.
-		// An earlier Kohaku plug-in published the same thing (ClearRubyAttribute).
+		// PUBLISHED BECAUSE A SCRIPT CANNOT DO IT. The DOM can WRITE an override and never REMOVE one, so rubyFlag=false;
+		// rubyString="" leaves rubyType (and any ruby font, size, colour or offset a person set by hand) on the text (measured, both
+		// halves). ClearOverridesCmd is C++ only.
 		Method
 		{
 			kKESClearRubyMethodScriptElement,
 			e_KESClearRuby,
-			"kes clear ruby",					// name -> text.kesClearRuby() - on any text object (2026-10-05)
+			"kes clear ruby",					// name -> text.kesClearRuby() - on any text object
 			"Removes every ruby attribute from this text - all thirty, so nothing is left behind that the scripting DOM cannot reach. Call it on any text: app.selection[0] when text is selected, or a character, word, line or paragraph. Returns how many characters were cleared, or why none were.",
 			StringType, "what was cleared, or the refusal",
 			{
 			}
 		}
 
-		// PUTS IN A GLYPH THAT HAS NO CHARACTER OF ITS OWN (2026-11-02, another plug-in's M9 proposal), as the Glyphs panel does: the special
-		//  glyph's place holder (U+FFFD for a Roman font, U+001A for another) with the glyph on it in its attribute
-		//  (kTextAttrSpecialGlyphBoss) - SnpInsertGlyph's OPTION 5. PUBLISHED BECAUSE A SCRIPT CANNOT DO IT: changeGlyph turned
-		//  Minion Pro's glyph 277 into the character fi and refused the rest ("invalid glyph substitution"), and the DOM drops a bare
-		//  U+FFFD from contents (both measured in another plug-in's M9 round). One undo step.
+		// PUTS IN A GLYPH THAT HAS NO CHARACTER OF ITS OWN, as the Glyphs panel does: the special glyph's place holder (U+FFFD for a
+		//  Roman font, U+001A for another) with the glyph on it in its attribute (kTextAttrSpecialGlyphBoss) - SnpInsertGlyph's
+		//  OPTION 5. PUBLISHED BECAUSE A SCRIPT CANNOT DO IT: changeGlyph turned Minion Pro's glyph 277 into the character fi and
+		//  refused the rest ("invalid glyph substitution"), and the DOM drops a bare U+FFFD from contents (both measured). One undo
+		//  step.
 		Method
 		{
 			kKESInsertGlyphMethodScriptElement,
 			e_KESInsertGlyph,
-			"kes insert glyph",				// name -> text.kesInsertGlyph(glyph) - on any text object (2026-11-02)
+			"kes insert glyph",				// name -> text.kesInsertGlyph(glyph) - on any text object
 			"Puts in, before this text (an insertion point: there), the glyph of this ID of the font applied there - one with no character of its own too, as the Glyphs panel does: a U+FFFD (U+001A for a non-Roman font) that draws the glyph. One undo step. Returns what was put in; when nothing could be (a glyph ID past the font's last, a place InDesign refuses it, text locked against editing - story.kesLocked or InCopy's lock), it throws, saying why.",
 			StringType, "what was put in",
 			{
@@ -760,7 +735,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// CAPTION SETUP (2026-11-01, KESCaptionPrefs.cpp - after the plug-in KohakuExtendScriptCaptionPrefs, on app and on a document): the DOM has none.
+		// CAPTION SETUP (KESCaptionPrefs.cpp), on app and on a document: the DOM has none.
 		Provider
 		{
 			kKESCaptionPrefsProviderBoss,
@@ -830,8 +805,8 @@ resource VersionedScriptElementInfo(1)
 			kKESFrameOffsetPropertyScriptElement,
 			p_KESFrameOffset,
 			"kes frame offset",
-			"The offset of the caption from the image, in the vertical unit. A number that is not finite, or farther than 1e15 points either way, is refused.",
-			RealType,
+			"The offset of the caption from the image, in the script's units (app.scriptPreferences.measurementUnit, or the vertical ruler's; a string such as \"5mm\" too). A number that is not finite, or farther than 1e15 points either way, is refused.",
+			UnitType,
 			{}
 			kNoAttributeClass,
 		}
@@ -979,7 +954,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESDoPythonMethodScriptElement },
 				Method{ kKESShowCommandLogMethodScriptElement },
 				Property{ kKESPointerPropertyScriptElement, kReadOnly },
-				Property{ kKESLastClickPropertyScriptElement, kReadOnly },	// 2026-12-11 - the click events
+				Property{ kKESLastClickPropertyScriptElement, kReadOnly },	// The click events
 				Method{ kKESKeyDownMethodScriptElement },
 				Method{ kKESSendSelectionMethodScriptElement },
 				Property{ kKESClipboardTextPropertyScriptElement, kReadWrite },
@@ -1006,33 +981,30 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESRecordEndMethodScriptElement },
 				Method{ kKESWorkOutMethodScriptElement },
 				Method{ kKESPutEachMethodScriptElement },
-				Method{ kKESFallMethodScriptElement },
 				Property{ kKESShapesPropertyScriptElement, kReadOnly },
-				// 2026-12-11 - the list behind File > Open Recent (KESRecentFiles)
+				// The list behind File > Open Recent (KESRecentFiles)
 				Property{ kKESRecentFilesPropertyScriptElement, kReadOnly },
 				Method{ kKESAddRecentFilesMethodScriptElement },
 				Method{ kKESRemoveRecentFilesMethodScriptElement },
-				// 2026-12-11 - InDesign's own window (KESAppWindow)
+				// InDesign's own window (KESAppWindow)
 				Property{ kKESWindowBoundsPropertyScriptElement, kReadWrite },
 				Property{ kKESWindowStatePropertyScriptElement, kReadWrite },
 				Property{ kKESRememberWindowPlacePropertyScriptElement, kReadWrite },
-				// 2026-12-13 - the person's recent actions (KESRecentActions)
+				// The person's recent actions (KESRecentActions)
 				Property{ kKESWatchActionsPropertyScriptElement, kReadWrite },
 				Property{ kKESRecentActionsPropertyScriptElement, kReadOnly },
 				Method{ kKESRepeatActionMethodScriptElement },
-				// 2026-12-17 - what InDesign skipped reading an IDML or a snippet (KESImportProblems)
+				// What InDesign skipped reading an IDML or a snippet (KESImportProblems)
 				Property{ kKESImportProblemsPropertyScriptElement, kReadOnly },
 				Property{ kKESImportAlertPropertyScriptElement, kReadWrite },
 				Method{ kKESCheckFileMethodScriptElement },
-				// 2026-12-23 - a file checked against InDesign's own schema (KESValidateFile)
-				Method{ kKESValidateFileMethodScriptElement },
-				// 2026-12-18 - what is harmless, kept and said when asked for (KESImportProblems)
+				// What is harmless, kept and said when asked for (KESImportProblems)
 				Property{ kKESImportMessagesPropertyScriptElement, kReadOnly },
 				Property{ kKESImportAlertHarmlessPropertyScriptElement, kReadWrite },
 			}
 		}
 
-		// document.save() - InDesign's own element, handled here (2026-12-20, KESTrial::RefusesSaveCall): refused while a trial's
+		// document.save() - InDesign's own element, handled here (KESTrial::RefusesSaveCall): refused while a trial's
 		//  or a read's step is open (a document never saved raises the Save As dialog before any command the step could refuse);
 		//  otherwise InDesign's own provider answers as ever.
 		Provider
@@ -1044,12 +1016,9 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
-		// THE FIRST TIME THIS PLUG-IN PUTS ANYTHING ON AN OBJECT OTHER THAN app, and the reason
-		// is what the two answer about: ONE CHARACTER. "Is there ruby here" and "what does it sit
-		// on" are asked while walking text, so they belong where the walk is rather than on a
-		// global that would have to be told which character is meant.
-		// A SECOND Provider BLOCK NAMING THE SAME BOSS - the shape an earlier Kohaku plug-in
-		//  used for exactly this pair.
+		// ON Character, because the two answer about ONE CHARACTER: "is there ruby here" and "what does it sit on" are asked while
+		// walking text, so they belong where the walk is rather than on app, which would have to be told which character is meant.
+		// A second Provider block naming the same boss.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1059,7 +1028,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESRubyBasePropertyScriptElement, kReadOnly },
 			}
 		}
-		// A character's glyph as composed and the font it is drawn in (2026-11-08 - KESCharacterGlyph).
+		// A character's glyph as composed and the font it is drawn in (KESCharacterGlyph).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1090,10 +1059,9 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// kesClearRuby ON EVERY TEXT OBJECT (2026-10-05 - proposal P: declared on app since 2026-09-03 and never
-		// handled). It clears the range of the object it is called on, read through ITextScriptUtils - the text,
-		// character, word, line, paragraph and insertion point all reach it through kTextObjectScriptElement, as
-		// basictextadornment's BscTA.fr says of its own property. "The current selection" is app.selection[0].
+		// kesClearRuby and kesInsertGlyph ON EVERY TEXT OBJECT: each acts on the object it is called on - the text, character, word,
+		// line, paragraph and insertion point all reach it through kTextObjectScriptElement, as basictextadornment's BscTA.fr says of
+		// its own property.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1104,7 +1072,7 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
-		// WHERE A TABLE'S CELL OR ROW STANDS (2026-11-02, KESTableWhere.cpp: the DOM gives a page item
+		// WHERE A TABLE'S CELL OR ROW STANDS (KESTableWhere.cpp: the DOM gives a page item
 		// its parentPage and a text its parentTextFrames, and a Cell and a Row neither). One block per object, naming the same
 		// boss, as the ruby pair above does.
 		Provider
@@ -1117,8 +1085,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESGeometricBoundsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A cell's box as geometricBounds gives a rectangle's (2026-11-05, KESTableWhere::RulerBox - a script
-		// duplicates the frame and turns the cell into a graphic cell to measure it).
+		// A cell's box as geometricBounds gives a rectangle's (KESTableWhere::RulerBox).
 		Property
 		{
 			kKESGeometricBoundsPropertyScriptElement,
@@ -1129,7 +1096,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// WHERE A TEXT'S CARET STANDS (2026-11-06 - KESCaret.cpp): on every text object, as
+		// WHERE A TEXT'S CARET STANDS (KESCaret.cpp): on every text object, as
 		// kesInsertGlyph - an insertion point, a character, any text (its start). Read-only.
 		Property
 		{
@@ -1137,7 +1104,7 @@ resource VersionedScriptElementInfo(1)
 			p_KESCaret,
 			"kes caret",
 			"The X and Y the Info panel shows with the caret placed here (Window > Info): [container, x, y] - the DOM's own point (horizontalOffset, baseline) in the axes of what holds the text, as it was before it was rotated or scaled, from the top-left of where it is laid out: the column of a text frame, inside the frame's insets (in a second column, from that column's left); a table cell's text area, inside the cell's insets; the path a text runs on, from the path's top-left. The container is that frame, cell or path. In vertical text the axes turn with the lines: x runs down the line from the top, y across from the right. In the script's units (app.scriptPreferences.measurementUnit, or the document's rulers). At a longer text, its start. null where the text is overset. Read-only; composes the story to answer, as horizontalOffset does. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ ObjectType( kPageItemObjectScriptElement ), ObjectType( kCellObjectScriptElement ), RealType },
+			VariableArrayType( kVariableLength ){ ObjectType( kPageItemObjectScriptElement ), ObjectType( kCellObjectScriptElement ), UnitType },
 			{}
 			kNoAttributeClass,
 		}
@@ -1147,7 +1114,7 @@ resource VersionedScriptElementInfo(1)
 			p_KESCaretLine,
 			"kes caret line",
 			"The caret InDesign draws before this text (at an insertion point, there; at a longer text, before its first character): [page, x1, y1, x2, y2], its two ends from that page's top-left in the script's units - the form app.kesPointer gives a point in, so [page, x1, y1] goes to layoutWindow.kesItemAt or pageItem.kesContains as it is; page.bounds[1] + x and page.bounds[0] + y are the document's coordinates. The page under the caret; on the pasteboard, the nearest page of its spread. Upright in horizontal text, lying across the line in vertical text, turned with a rotated frame or a path - what a script cannot read (an insertion point's ascent and descent are 0). null where the text is overset. Read-only; composes the story to answer. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), RealType },
+			VariableArrayType( kVariableLength ){ ObjectType( kPageObjectScriptElement ), UnitType },
 			{}
 			kNoAttributeClass,
 		}
@@ -1201,8 +1168,8 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// WHAT THE DOM CANNOT DO AND THE USER INTERFACE CAN (2026-11-02, KESDomGaps.cpp - the capability catalogue's measured
-		// list): a QR code's kind, contents and colour; the book in front in the Book panel and its selected chapters; where a panel is; page items into an InCopy assignment.
+		// WHAT THE DOM CANNOT DO AND A PANEL OR A DIALOG CAN (KESDomGaps.cpp): a QR code's kind, contents and colour; the book in
+		// front in the Book panel and its selected chapters; where a panel is; page items into an InCopy assignment.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1211,17 +1178,17 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESQRCodeTypePropertyScriptElement, kReadOnly },
 				Property{ kKESQRCodeContentsPropertyScriptElement, kReadWrite },
 				Property{ kKESQRCodeColorPropertyScriptElement, kReadWrite },
-				// hit tests and geometry without drawing (2026-11-06 - KESGeometry)
+				// hit tests and geometry without drawing (KESGeometry)
 				Method{ kKESContainsMethodScriptElement },
 				Method{ kKESOverlapsMethodScriptElement },
-				// where page items stand, asked of many at once (2026-11-28 - KESSpatial)
+				// where page items stand, asked of many at once (KESSpatial)
 				Method{ kKESOverlappingItemsMethodScriptElement },
 				Method{ kKESNearestItemsMethodScriptElement },
-				// a master item overridden where InDesign's own UI puts it (2026-11-07 - KESMasterOverride)
+				// a master item overridden where InDesign's own UI puts it (KESMasterOverride)
 				Method{ kKESOverrideMethodScriptElement },
-				// an existing item moved into a group, onto a layer or into an empty frame (2026-12-11 - KESMoveInto)
+				// an existing item moved into a group, onto a layer or into an empty frame (KESMoveInto)
 				Method{ kKESMoveIntoMethodScriptElement },
-				// An item's outline offset and its stroke outlined, which InDesign has neither of (2026-11-08 - KESOffsetPath)
+				// a path offset, and a stroke made an outline: InDesign has neither (KESOffsetPath)
 				Method{ kKESOffsetPathMethodScriptElement },
 				Method{ kKESOutlineStrokeMethodScriptElement },
 			}
@@ -1249,8 +1216,8 @@ resource VersionedScriptElementInfo(1)
 			{
 			}
 		}
-		// The runs a paragraph's nested, nested line and GREP styles format (2026-11-08 - KESRunInStyles), and what of a text's
-		// formatting is its own (2026-11-08 - KESOverrides).
+		// The runs a paragraph's nested, nested line and GREP styles format (KESRunInStyles), and what of a text's
+		// formatting is its own (KESOverrides).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1262,7 +1229,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESOverridesPropertyScriptElement, kReadOnly },
 			}
 		}
-		// What of a table's and a cell's settings is its own (2026-12-21 - KESOverrides): the Table Styles and Cell Styles panels' "+".
+		// What of a table's and a cell's settings is its own (KESOverrides): the Table Styles and Cell Styles panels' "+".
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1314,9 +1281,8 @@ resource VersionedScriptElementInfo(1)
 				p_KESMoveIntoTarget, "kes into", "Where to: a group, a layer, or an empty rectangle, oval or polygon - on this item's spread.", VariableType{ ObjectType( kPageItemObjectScriptElement ), ObjectType( kLayerObjectScriptElement ) }, kRequired,
 			}
 		}
-		// THE CAPABILITY CATALOGUE'S PICKS OF 2026-11-07 (the ones a script user would want - measured with
-		//  a probe before they were written). Four-character
-		//  codes in the third band, I.
+		// More of what the DOM does not reach: the warnings a person turned off shown again (KESDomGaps), a story's lock
+		// (KESStoryLock), a cross-reference's state (KESXRefState), a placed PDF's facts (KESItemFacts).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1335,7 +1301,7 @@ resource VersionedScriptElementInfo(1)
 			{
 			}
 		}
-		// A story set vertically (2026-11-12 - KESStoryVertical): InDesign's own story orientation, on a Story in every
+		// A story set vertically (KESStoryVertical): InDesign's own story orientation, on a Story in every
 		// language version; written through InDesign's IDML import DOM.
 		Provider
 		{
@@ -1388,7 +1354,7 @@ resource VersionedScriptElementInfo(1)
 			kKESOutOfDatePropertyScriptElement,
 			p_KESOutOfDate,
 			"kes out of date",					// name -> crossReferenceSource.kesOutOfDate
-			"Whether this cross-reference is out of date - update() would change it: its destination's text changed (InDesign's own verdict, the one its Hyperlinks panel warns of), its page or chapter number would read otherwise now (compared here: InDesign itself notices a moved page only when idle), or its destination is missing. A destination on a hidden layer is out of date only when a number would change (kesDestinationState says it is hidden). Read without updating it: update() changes the document, this does not (no undo step, and a saved document stays unmodified). kesUpdatedContents says what update() would write. Without this plug-in it is undefined.",
+			"Whether this cross-reference is out of date - update() would change it: its destination's text changed (InDesign's own verdict, the one its Hyperlinks panel warns of), its page or chapter number would read otherwise now (compared here: InDesign itself notices a moved page only when idle), or its destination is missing. For a destination in another document the numbers are compared while that document is open; with it closed the answer is InDesign's own verdict. A destination on a hidden layer is out of date only when a number would change (kesDestinationState says it is hidden). Read without updating it: update() changes the document, this does not (no undo step, and a saved document stays unmodified). kesUpdatedContents says what update() would write. Without this plug-in it is undefined.",
 			BoolType,
 			{}
 			kNoAttributeClass,
@@ -1408,7 +1374,7 @@ resource VersionedScriptElementInfo(1)
 			kKESUpdatedContentsPropertyScriptElement,
 			p_KESUpdatedContents,
 			"kes updated contents",			// name -> crossReferenceSource.kesUpdatedContents
-			"The text update() would write, read without updating: the format's building blocks filled from the destination, its page and chapter numbers as they would read (sourceText.contents holds a special character where a page number stands). Text variables and anchored objects of a format are left out. Empty when the destination is missing, and for a destination in another document (InDesign's way to it there is not safe to take while that document is closed). Without this plug-in it is undefined.",
+			"The text update() would write, read without updating: the format's building blocks filled from the destination, its page and chapter numbers as they would read (sourceText.contents holds a special character where a page number stands). Text variables and anchored objects of a format are left out. Empty when the destination is missing, and for a destination in another document that is not open. Without this plug-in it is undefined.",
 			StringType,
 			{}
 			kNoAttributeClass,
@@ -1442,10 +1408,9 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// (2026-11-18) The fonts placed graphics name but do not carry, as Find Font lists them - IDocumentFontUsage
-		// (KESItemFacts). Measured the same day: InDesign records a font a placed PDF or EPS names without carrying it, and none for a
-		// PDF it made or an EPS with its fonts embedded - the first wording was
-		// wider than that.
+		// The fonts placed graphics name but do not carry, as Find Font lists them - IDocumentFontUsage (KESItemFacts). InDesign
+		// records a font a placed PDF or EPS names without carrying it, and none for a PDF it made or an EPS with its fonts embedded
+		// (measured).
 		Property
 		{
 			kKESGraphicFontsPropertyScriptElement,
@@ -1464,8 +1429,8 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESGraphicFontsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// The document's missing fonts as Find Font lists them (2026-12-18, a tryout: proof and sql said none while a style named
-		// Myriad Pro Semibold, where only its Regular is installed - document.fonts listed Myriad Pro Regular in its place).
+		// The document's missing fonts as Find Font lists them: document.fonts lists another face of the family in a missing one's
+		// place (measured: Myriad Pro Regular for a style naming Semibold, where only Regular is installed).
 		Property
 		{
 			kKESMissingFontsPropertyScriptElement,
@@ -1484,8 +1449,8 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESMissingFontsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// An unsaved document's name (2026-11-07: the demos' documents named after each demo) - kSetDocNameCmdBoss, which
-		// IDocument.h names for third parties; document.name is read-only to a script.
+		// An unsaved document's name - kSetDocNameCmdBoss, which IDocument.h names for third parties; document.name is read-only to a
+		// script.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1504,7 +1469,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// THE DOCUMENT INDEX (2026-11-17, KESIndex): the document's numbers as SQL tables in memory - a statement, its rows.
+		// THE DOCUMENT INDEX (KESIndex): the document's numbers as SQL tables in memory - a statement, its rows.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1512,11 +1477,11 @@ resource VersionedScriptElementInfo(1)
 				Object{ kDocumentObjectScriptElement },
 				Method{ kKESQueryMethodScriptElement },
 				Method{ kKESIndexTableMethodScriptElement },
-				Method{ kKESXPathMethodScriptElement },
-				// where page items stand, asked of many at once (2026-11-28 - KESSpatial)
+				// where page items stand, asked of many at once (KESSpatial)
 				Method{ kKESOverlappingItemsMethodScriptElement },
 				Method{ kKESItemsLeavingMethodScriptElement },
 				Method{ kKESDuplicateItemsMethodScriptElement },
+				Method{ kKESShortBleedsMethodScriptElement },
 			}
 		}
 		Method
@@ -1544,19 +1509,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESIndexColumns, "kes columns", "Its columns: paths - [\"id\", \"contents\", \"row=parentRow.index\"].", VariableType{ StringType, StringArrayType( kVariableLength ) }, kOptional,
 			}
 		}
-		Method
-		{
-			kKESXPathMethodScriptElement,
-			e_KESXPath,
-			"kes x path",						// name -> doc.kesXPath("//paragraph[@style = 'Heading 1'][following-sibling::paragraph[1]/@style = 'Heading 1']")
-			"Asks this document an XPath 3.1 expression over the document's tree (spread > page > item > image, pasteboard; story > paragraph > span > run; styles by untranslated path) and returns what it finds as the document's objects, each once, in the order the expression gives them: a paragraph (without its return), a span, a run or a text node as a Text; a story, a spread, a page, a page item or an image as itself; a pasteboard as its spread. Then the values it gives (numbers, strings, booleans) as strings. An attribute comes back as its element - its value: ! string(), as //paragraph[1]/@style ! string(). Change them back to front: a Text stands where it starts, and an edit before it moves it. At most 20000 objects and 16 values (more is refused with the count - narrow it, or take them in parts with position()). The tables it reads are read again first when the document changed; it stops after 20 s. It only reads. Without this plug-in there is no such method.",
-			VariableArrayType( kVariableLength ){ ObjectType( kAnyObjectScriptElement ), StringType, EnumType( kNothingEnumScriptElement ) }, "the objects found, then the values",
-			{
-				p_KESXPathExpression, "kes expression", "The expression - //paragraph[@page = '2'][@style = 'Heading 1'].", StringType, kRequired,
-			}
-		}
-		// How much of its document's text a style is applied to (2026-11-07 - unused paragraph styles deleted in
-		// one go, in a book too - KESStyleUse).
+		// How much of its document's text a style is applied to - 0 for an unused one (KESStyleUse).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1576,8 +1529,8 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// THE INFO PANEL'S COUNTS, OF A DOCUMENT OR OF A STORY (2026-11-07 -
-		// KESWordCount): ITextUtils::GetWordCountInfo, measured field for field against the Info panel before it was written.
+		// THE INFO PANEL'S COUNTS, OF A DOCUMENT OR OF A STORY (KESWordCount): ITextUtils::GetWordCountInfo, the same as the Info
+		// panel field for field (measured).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1616,8 +1569,8 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// A PLACED PHOTOSHOP FILE'S LAYER COMPS (2026-11-08 -
-		// KESLayerComps): Object Layer Options' Layer Comp, which the DOM has not (one layer at a time is all a script has).
+		// A PLACED PHOTOSHOP FILE'S LAYER COMPS (KESLayerComps): Object Layer Options' Layer Comp, which the DOM has not (one layer at
+		// a time is all a script has).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1778,8 +1731,8 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESPixelHashGridMethodScriptElement },
 			}
 		}
-		// The page's layout grid (2026-11-09 - KESLayoutGrid): what IDML's Page carries as UseMasterGrid and GridStartingPoint and
-		// the scripting DOM has no name for (the second net's #4, and the capability catalogue's B-256).
+		// The page's layout grid (KESLayoutGrid): what IDML's Page carries as UseMasterGrid and GridStartingPoint and the scripting
+		// DOM has no name for.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1809,7 +1762,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// Whether what prints uses transparency - a spread, a page, a page item (2026-11-08 - KESTransparency).
+		// Whether what prints uses transparency - a spread, a page, a page item (KESTransparency).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1831,10 +1784,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// A page, a spread or a page item written to an image file (2026-11-10 - KESImageExport): exportFile has no TIFF.
-		// The options are a record of the PNG export preferences' own type, so their names are InDesign's.
-		// (A parent spread is its own object in the DOM, not a Spread: named beside it.)
-		// PAGE ITEMS AS AN SVG FILE, AND A PATH SMOOTHED (2026-11-10, KESSvgExport.cpp / KESSmoothPath.cpp).
+		// PAGE ITEMS AS AN SVG FILE, AND A PATH SMOOTHED (KESSvgExport.cpp / KESSmoothPath.cpp).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1854,8 +1804,8 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. Its folder must be there.", VariableType { FileType, StringType }, kRequired,
 				p_KESSvgWith, "kes with", "Other page items to write into the same file: one, or an array - app.selection, say (the item itself may be among them). They stand on the same spread as the item: one of another spread is refused.", VariableType{ ObjectType( kPageItemObjectScriptElement ), ObjectArrayType( kPageItemObjectScriptElement, kVariableLength ) }, kOptional,
-				p_KESSvgFlatten, "kes flatten", "true: flattened, as InDesign's SVG exporter writes when left to itself - a stroke becomes a filled outline and transparency is worked out into plain shapes and pictures. false (when left out): a stroke stays a stroke and an opacity an opacity.", BoolType, kOptional,
-				p_KESSvgOutlineText, "kes outline text", "true: the text is written as the shapes of its glyphs - no text and no font in the file, so it looks the same in every reader (InDesign among them, placing the file). The document is left as it was: nothing in its undo history, not modified. Each text frame among the items, inside their groups and anchored in their text is outlined where it stands, and its own fill and stroke, a table's lines and what is anchored in the text are written as they are. Not written: what InDesign draws in the text's own colour without its being a glyph of the story - an underline, a strikethrough, a paragraph rule, an automatic bullet or number - and text on a path stays text. Refused inside app.kesTrial. false (when left out): text is text.", BoolType, kOptional,
+				p_KESSvgFlatten, "kes flatten", "true: flattened, as InDesign's SVG exporter writes when left to itself - a stroke becomes a filled outline and transparency is worked out into plain shapes and pictures. false (when left out): a stroke stays a stroke and an opacity an opacity.", BoolDefaultType( kFalse ), kOptional,
+				p_KESSvgOutlineText, "kes outline text", "true: the text is written as the shapes of its glyphs - no text and no font in the file, so it looks the same in every reader (InDesign among them, placing the file). The document is left as it was: nothing in its undo history, not modified. Each text frame among the items, inside their groups and anchored in their text is outlined where it stands, and its own fill and stroke, a table's lines and what is anchored in the text are written as they are. Not written: what InDesign draws in the text's own colour without its being a glyph of the story - an underline, a strikethrough, a paragraph rule, an automatic bullet or number - and text on a path stays text. Refused inside app.kesTrial. false (when left out): text is text.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -1866,14 +1816,14 @@ resource VersionedScriptElementInfo(1)
 			"Fits a smooth curve through the item's path and puts it in the path's place - the Pencil tool's curve fitting, for a path that is already there: a jagged line of many points becomes a curve of few. The path begins and ends where it did, and a closed path stays closed; one undo step, Smooth Path. An item of several paths (a compound path), a path of fewer than three points, of no length or too long to fit at once (more than 100,000 points when read every 10 pt), and a locked item - itself, its layer or what it stands in - are refused. Without this plug-in it is undefined.",
 			Int32Type, "the number of points the path has afterwards",
 			{
-				p_KESSmoothFidelity, "kes fidelity", "How far the curve may stray from the points, in points of the path's own (a scaled item's are scaled with it); 2.5 when left out. The smaller, the closer the fit and the more points are left.", RealType, kOptional,
-				p_KESSmoothCorners, "kes corner angle", "0 to 180 degrees; 180 when left out. The larger, the more of the path's sharp turns stay corners; a small angle rounds them all into one curve (measured on a zigzag: at 90 and above every corner stayed, at 60 and below none did).", RealType, kOptional,
-				p_KESSmoothSmoothing, "kes smoothing", "0 to 200; 50 when left out, 0 turns smoothing off. As InDesign's curve fitting counts it: 0 to 40 smooths a great deal, 40 to 80 moderately, above 80 a little.", RealType, kOptional,
-				p_KESSmoothNoise, "kes noise level", "0 to 12 passes of the noise filter before the fit; 4 when left out, 0 turns it off. More passes take out more of a hand's tremble - and, past a point, the corners too.", RealType, kOptional,
+				p_KESSmoothFidelity, "kes fidelity", "How far the curve may stray from the points, in points of the path's own (a scaled item's are scaled with it); 2.5 when left out. The smaller, the closer the fit and the more points are left.", RealDefaultType( 2.5 ), kOptional,
+				p_KESSmoothCorners, "kes corner angle", "0 to 180 degrees; 180 when left out. The larger, the more of the path's sharp turns stay corners; a small angle rounds them all into one curve (measured on a zigzag: at 90 and above every corner stayed, at 60 and below none did).", RealDefaultType( 180 ), kOptional,
+				p_KESSmoothSmoothing, "kes smoothing", "0 to 200; 50 when left out, 0 turns smoothing off. As InDesign's curve fitting counts it: 0 to 40 smooths a great deal, 40 to 80 moderately, above 80 a little.", RealDefaultType( 50 ), kOptional,
+				p_KESSmoothNoise, "kes noise level", "0 to 12 passes of the noise filter before the fit; 4 when left out, 0 turns it off. More passes take out more of a hand's tremble - and, past a point, the corners too.", RealDefaultType( 4 ), kOptional,
 			}
 		}
 
-		// PATHS OUT OF ARITHMETIC (2026-11-12 - KESFormulaPath): a formula's curve as an item's path, a named shape's, the
+		// PATHS OUT OF ARITHMETIC (KESFormulaPath): a formula's curve as an item's path, a named shape's, the
 		//  part of a path between two fractions of its length, places evenly apart along it - and, on app, a window drawn in the
 		//  middle of a script. Methods only (and one property of app's): nothing of these is written into a document's IDML.
 		Provider
@@ -1902,12 +1852,12 @@ resource VersionedScriptElementInfo(1)
 			Int32Type, "the number of points the paths have afterwards",
 			{
 				p_KESTurnAngles, "kes angles", "[spin, tip, roll] in degrees: spin round the upright axis (90: edge-on), tip round the level axis (the top goes away from the eye), roll in the shape's own plane, counterclockwise as the eye sees it - one, two or three numbers, or the spin alone.", VariableType { RealType, RealArrayType( kVariableLength ) }, kRequired,
-				p_KESTurnScale, "kes zoom", "How many times as large the shape is seen: 1 when left out; below 0 it is turned through its middle as well.", RealType, kOptional,
+				p_KESTurnScale, "kes zoom", "How many times as large the shape is seen: 1 when left out; below 0 it is turned through its middle as well.", RealDefaultType( 1 ), kOptional,
 				p_KESRoundOf, "kes of", "Another page item of this document whose shape is turned and given to this item, where it stands. Left out: the item's own flat shape.", ObjectType( kPageItemObjectScriptElement ), kOptional,
-				p_KESTurnDistance, "kes distance", "How far the eye is from the shape's middle, in the script's units (a string such as \"300mm\" too): what is nearer is seen larger. 0 when left out: from endlessly far.", UnitType, kOptional,
+				p_KESTurnDistance, "kes distance", "How far the eye is from the shape's middle, in the script's units (a string such as \"300mm\" too): what is nearer is seen larger. 0 when left out: from endlessly far.", UnitDefaultType( 0 ), kOptional,
 			}
 		}
-		// group.kesSolid (2026-11-16, KESFormulaPath::Solid): a group's own path items take a solid's parts - so on Group alone.
+		// group.kesSolid (KESFormulaPath::Solid): a group's own path items take a solid's parts - so on Group alone.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -1927,14 +1877,14 @@ resource VersionedScriptElementInfo(1)
 				p_KESRoundOf, "kes of", "The page item whose shape is made solid - letters made into outlines, a polygon - standing outside the group. It is left as it is.", ObjectType( kPageItemObjectScriptElement ), kRequired,
 				p_KESSolidThickness, "kes thickness", "How far the shape is pushed back, in the script's units (a string such as \"5mm\" too): 0 or more, half before its plane and half behind.", UnitType, kRequired,
 				p_KESTurnAngles, "kes angles", "[spin, tip, roll] in degrees, as kesTurn's: spin round the upright axis, tip round the level axis (the top goes away from the eye), roll in the shape's own plane - one, two or three numbers, or the spin alone.", VariableType { RealType, RealArrayType( kVariableLength ) }, kRequired,
-				p_KESTurnScale, "kes zoom", "How many times as large the solid is seen: 1 when left out.", RealType, kOptional,
-				p_KESTurnDistance, "kes distance", "How far the eye is from the shape's middle, in the script's units (a string such as \"300mm\" too): what is nearer is seen larger. 0 when left out: from endlessly far.", UnitType, kOptional,
+				p_KESTurnScale, "kes zoom", "How many times as large the solid is seen: 1 when left out.", RealDefaultType( 1 ), kOptional,
+				p_KESTurnDistance, "kes distance", "How far the eye is from the shape's middle, in the script's units (a string such as \"300mm\" too): what is nearer is seen larger. 0 when left out: from endlessly far.", UnitDefaultType( 0 ), kOptional,
 				p_KESSolidSides, "kes sides", "The walls' colour: a Swatch of this document, or its name. Left out: the shape's stroke colour - its fill's when it has none.", VariableType { ObjectType( kSwatchObjectScriptElement ), StringType }, kOptional,
 				p_KESSolidLight, "kes light", "Where the light comes from: [x, y, z] - x to the right, y up, z toward the eye; only the way counts, not the length ([1, 1, 1]: from the upper right, before the page). Left out: [-0.45, 0.55, 0.7], from the upper left.", RealArrayType( kVariableLength ), kOptional,
 				p_KESSolidTints, "kes tints", "The walls' tints in percent: [with no light, facing the light] - in steps about 5 apart, both ends exact; either may be the larger. Left out: [100, 30].", RealArrayType( kVariableLength ), kOptional,
 			}
 		}
-		// page.kesPlaceSVG (2026-11-16 evening, KESSvgPlace::Place): an SVG drawn as InDesign's own paths - InDesign itself
+		// page.kesPlaceSVG (KESSvgPlace::Place): an SVG drawn as InDesign's own paths - InDesign itself
 		//  places an SVG as a picture and has no way to make it paths.
 		Provider
 		{
@@ -1956,7 +1906,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESSvgOrigin, "kes origin", "Where the SVG's top-left goes: [x, y] as the rulers give it, in the script's units (strings such as \"20mm\" too). The page's top-left when left out.", UnitArrayType( 2 ), kOptional,
 			}
 		}
-		// svg.kesConvertToPaths (2026-11-16 evening, KESSvgPlace::Convert): a placed SVG replaced by its paths where it stands.
+		// svg.kesConvertToPaths (KESSvgPlace::Convert): a placed SVG replaced by its paths where it stands.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2022,8 +1972,8 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESPlotFormula, "kes formula", "The formula, as a string.", StringType, kRequired,
 				p_KESPlotScale, "kes scale", "How long one unit of the formula is, in the script's units (a string such as \"10mm\" too): the curve is drawn at that size with the formula's 0, 0 in the middle of the box, and is not fitted - so a curve that grows from call to call is seen to grow. Left out: fitted into the box.", UnitType, kOptional,
-				p_KESPlotStretch, "kes stretch", "true: the curve fills the box both ways, wider or taller than the formula draws it. false (when left out): its proportions are kept.", BoolType, kOptional,
-				p_KESPlotBack, "kes back", "A curve in space's far part - the places behind its own upright axis - in another colour: false (when left out) off, the whole curve in the item; true on, drawn by a second path item just behind the item, in its stroke colour at 35%; a tint from 0 to 100; a Swatch of the document, or its name; or a gradient by depth in steps, [the farthest tint, steps] - [20, 8]: eight bands of depth, each farther one an item of its own a step lighter (InDesign has no gradient along a stroke). The back items are made by the first plot that asks for them, used again by the plots after (true keeps the look given them) and taken away when the back is off. Refused for an item with text on its path, and for one anchored in text or inside a frame (a second item cannot be put behind it there); a back item that is locked is refused as a locked item is.", VariableType { BoolType, RealType, RealArrayType( kVariableLength ), ObjectType( kSwatchObjectScriptElement ), StringType }, kOptional,
+				p_KESPlotStretch, "kes stretch", "true: the curve fills the box both ways, wider or taller than the formula draws it. false (when left out): its proportions are kept.", BoolDefaultType( kFalse ), kOptional,
+				p_KESPlotBack, "kes back", "A curve in space's far part - the places behind its own upright axis - in another colour: false (when left out) off, the whole curve in the item; true on, drawn by a second path item just behind the item, in its stroke colour at 35%; a tint from 0 to 100; a Swatch of the document, or its name; or a gradient by depth in steps, [the farthest tint, steps] - [20, 8]: eight bands of depth, each farther one an item of its own a step lighter (InDesign has no gradient along a stroke). The back items are made by the first plot that asks for them, used again by the plots after (true keeps the look given them) and taken away when the back is off. Refused for an item with text on its path, and for one anchored in text or inside a frame (a second item cannot be put behind it there); a back item that is locked is refused as a locked item is.", VariableDefaultType BoolValue( kFalse ), { BoolType, RealType, RealArrayType( kVariableLength ), ObjectType( kSwatchObjectScriptElement ), StringType }, kOptional,
 			}
 		}
 		Method
@@ -2037,8 +1987,8 @@ resource VersionedScriptElementInfo(1)
 				p_KESShapeName, "kes shape name", "The shape: a KesShapeName member (KesShapeName.ROSE), or its name as app.kesShapes gives it - capitals do not matter.", VariableType{ EnumType( kKESShapeNameEnumScriptElement ), StringType }, kRequired,
 				p_KESShapeValues, "kes values", "The values to change, name = value parted by ; or a comma - \"n = 7; d = 2\". Left out: the values app.kesShapes shows.", StringType, kOptional,
 				p_KESPlotScale, "kes scale", "How long one unit of the formula is, in the script's units (a string such as \"10mm\" too): the shape is drawn at that size with the formula's 0, 0 in the middle of the box, and is not fitted. Left out: fitted into the box.", UnitType, kOptional,
-				p_KESPlotStretch, "kes stretch", "true: the shape fills the box both ways. false (when left out): its proportions are kept.", BoolType, kOptional,
-				p_KESPlotBack, "kes back", "A shape in space's far part (helix's far halves) in another colour - kesPlot's back: false (when left out) off; true on, at 35% of the item's stroke colour; a tint from 0 to 100; a Swatch, or its name; or [the farthest tint, steps] for a gradient by depth.", VariableType { BoolType, RealType, RealArrayType( kVariableLength ), ObjectType( kSwatchObjectScriptElement ), StringType }, kOptional,
+				p_KESPlotStretch, "kes stretch", "true: the shape fills the box both ways. false (when left out): its proportions are kept.", BoolDefaultType( kFalse ), kOptional,
+				p_KESPlotBack, "kes back", "A shape in space's far part (helix's far halves) in another colour - kesPlot's back: false (when left out) off; true on, at 35% of the item's stroke colour; a tint from 0 to 100; a Swatch, or its name; or [the farthest tint, steps] for a gradient by depth.", VariableDefaultType BoolValue( kFalse ), { BoolType, RealType, RealArrayType( kVariableLength ), ObjectType( kSwatchObjectScriptElement ), StringType }, kOptional,
 			}
 		}
 		Method
@@ -2051,7 +2001,7 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESPartFrom, "kes part from", "Where the part begins: a fraction of the whole path's length, 0 to 1.", RealType, kRequired,
 				p_KESPartTo, "kes part to", "Where the part ends: a fraction of the whole path's length, 0 to 1.", RealType, kRequired,
-				p_KESPartTogether, "kes together", "true: each path of the item gives its own part between the two fractions, all at once. false (when left out): the paths are one line, drawn path after path.", BoolType, kOptional,
+				p_KESPartTogether, "kes together", "true: each path of the item gives its own part between the two fractions, all at once. false (when left out): the paths are one line, drawn path after path.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -2073,7 +2023,7 @@ resource VersionedScriptElementInfo(1)
 			"Draws the front layout window now, in the middle of a script - composed first, so text just changed stands as it will. A script's changes are otherwise not seen until it ends. With milliseconds it first waits until that long has gone by since it last drew: called once in every turn of a loop, the loop runs at that pace whatever each turn's own work takes (40 is 25 pictures a second) - what a screen recording of something moving needs: a path drawn little by little (kesDrawPart), a shape changing with a number (kesPlot, kesShape), text typed a letter at a time. InDesign answers nothing while it waits, so keep a frame short. Returns the milliseconds it waited. Refused when no layout window is in front. Without this plug-in it is undefined.",
 			Int32Type, "the milliseconds it waited before drawing",
 			{
-				p_KESShowMilliseconds, "kes milliseconds", "How long a frame lasts, 0 to 10000: the window is drawn once this long has gone by since kesShowNow last drew it. Left out or 0: drawn at once.", RealType, kOptional,
+				p_KESShowMilliseconds, "kes milliseconds", "How long a frame lasts, 0 to 10000: the window is drawn once this long has gone by since kesShowNow last drew it. Left out or 0: drawn at once.", RealDefaultType( 0 ), kOptional,
 			}
 		}
 		Method
@@ -2091,20 +2041,6 @@ resource VersionedScriptElementInfo(1)
 		}
 		Method
 		{
-			kKESFallMethodScriptElement,
-			e_KESFall,
-			"kes fall",					// name -> for (var t = 0; t <= 5; t += 0.04) { app.kesFall(letters, "rebound = 0.35", t); app.kesShowNow(40); }
-			"Puts every page item where it is that many seconds after it was let go: falling, bouncing on the foot and the sides of the page they stand on, turning, and heaping up on each other - each item a ball as wide as its narrower side. An item of several pieces - paths apart from each other, as a line of text made into outlines - falls apart into them: an outlined line falls letter by letter (a hole stays with its letter). The physics is worked out from 0 seconds every call (nothing is kept between calls), so the same time gives the same picture, and a script steps time forward for an animation (with app.kesShowNow) or back. Each item's home - where it stood before its first fall, and the page it stood on - is kept in its own label kesHome; 0 seconds puts every item home, wherever a fall has left it, and takes the label away. An item moved between two calls goes back on its way from its home: let it go home (0) first. The rules are lines of name = formula, as text.kesStyleEach's are, worked out for each item from i (its number, from 1), n, u (0 to 1), x, y, w, h (where it stood - in points from the rulers' zero, y up - and its size): start (the second it is let go), vx, vy (its speed then, y up), spin (degrees a second, to the left), and for all of them gravity (980), wind, rebound (how much of a bounce's speed is kept, 0.3), friction (0.5), ground, left, right (the page's foot and sides, measured the same way), walls (1; 0: none), pile (1; 0: they pass through each other). All the items move in ONE step of the undo history. Refused in words, nothing moved: items of more than one page, more than 2000 items, a time past 60 seconds, an item that would be far beyond the pasteboard by then, a rule it does not know (bounce and floor are formula functions: rebound and ground are the rules). Without this plug-in it is undefined.",
-			VoidType,
-			{
-				p_KESContentItems, "kes items", "The page items: one, or an array of them - all of one document, none locked or anchored in text.",
-					VariableType { ObjectType( kPageItemObjectScriptElement ), ObjectArrayType( kPageItemObjectScriptElement, kVariableLength ) }, kRequired,
-				p_KESPlotFormula, "kes formula", "The rules: lines of name = formula, parted by ; or a new line - an empty string for every default.", StringType, kRequired,
-				p_KESMarkSeconds, "kes seconds", "The time since they were let go, 0 to 60 seconds: 0 puts every item home.", RealType, kRequired,
-			}
-		}
-		Method
-		{
 			kKESWorkOutMethodScriptElement,
 			e_KESWorkOut,
 			"kes work out",				// name -> var t = app.kesWorkOut("x = 100 + 80*cos(2*pi*u); y = 200 + 80*sin(2*pi*u); turn = 360*u", 12);
@@ -2112,7 +2048,7 @@ resource VersionedScriptElementInfo(1)
 			VariableArrayType( kVariableLength ){ VariableArrayType( kVariableLength ){ StringType, RealType } }, "[[names...], [values...], ...]",
 			{
 				p_KESPlotFormula, "kes formula", "The formula, as a string.", StringType, kRequired,
-				p_KESAlongCount, "kes count", "How many times it is worked out, 1 to 20000: i runs from 0 to count - 1. Left out: once.", Int32Type, kOptional,
+				p_KESAlongCount, "kes count", "How many times it is worked out, 1 to 20000: i runs from 0 to count - 1. Left out: once.", Int32DefaultType( 1 ), kOptional,
 			}
 		}
 		Provider
@@ -2140,7 +2076,7 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESPlotFormula, "kes formula", "The formula, as a string.", StringType, kRequired,
 				p_KESColorPicture, "kes picture", "A picture - a page item of this document: a frame with an image, a shape, a group - whose look where each character stands the formula reads by these names: dark (how dark the place shows on white paper: 0 the paper's white, 1 black), cover (how much of the place the picture draws on, 0 to 1), picred, picgreen and picblue (the place's colour as it shows on white paper, 0 to 255 each). A text whose sizes, tints or strokes follow a picture: \"size = 6 + 10*dark\", \"tint = 100*dark\", \"stroke = 0.6*dark\". The picture is drawn by itself, as it prints, and a character reads the mean over the middle of its place; where the picture draws nothing, and for a character laid out nowhere, dark and cover are 0 and the colour is the paper's white. It stands where the text stands, under it or over it - or stretch is true. Refused in words: a picture given to a formula that reads none of these names, and one of these names read with no picture given.", ObjectType( kPageItemObjectScriptElement ), kOptional,
-				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text, stretched to it both ways, wherever the picture stands. false (when left out): each character reads what stands on it.", BoolType, kOptional,
+				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text, stretched to it both ways, wherever the picture stands. false (when left out): each character reads what stands on it.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -2152,8 +2088,8 @@ resource VersionedScriptElementInfo(1)
 			Int32Type, "the number of characters given a colour",
 			{
 				p_KESColorPicture, "kes picture", "The picture: a page item of this document - a frame with an image, a shape, a group.", ObjectType( kPageItemObjectScriptElement ), kRequired,
-				p_KESColorShades, "kes shades", "How many shades each of red, of green and of blue the colours are held to: 2 to 16. Left out: 6.", Int32Type, kOptional,
-				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text, stretched to it both ways, wherever the picture stands. false (when left out): the picture colours what stands on it.", BoolType, kOptional,
+				p_KESColorShades, "kes shades", "How many shades each of red, of green and of blue the colours are held to: 2 to 16. Left out: 6.", Int32DefaultType( 6 ), kOptional,
+				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text, stretched to it both ways, wherever the picture stands. false (when left out): the picture colours what stands on it.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -2167,7 +2103,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESTypeCharacters, "kes characters", "The characters to choose from, as a string: \" .:-=+*#%@\", \"0123456789\".", StringType, kRequired,
 				p_KESPlotFormula, "kes formula", "The formula, as a string: it gives pick or nth.", StringType, kRequired,
 				p_KESColorPicture, "kes picture", "A picture - a page item of this document - for a formula that reads dark, cover, picred, picgreen or picblue (kesStyleEach's argument of the same name says what they are).", ObjectType( kPageItemObjectScriptElement ), kOptional,
-				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text. false (when left out): each character reads what stands on it.", BoolType, kOptional,
+				p_KESPlotStretch, "kes stretch", "true: the picture is taken as lying over the box round the text. false (when left out): each character reads what stands on it.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Property
@@ -2184,13 +2120,13 @@ resource VersionedScriptElementInfo(1)
 		{
 			kKESAkiPropertyScriptElement,
 			p_KESAki,
-			"kes aki",							// name -> var aki = story.texts[0].kesAki;   // [[0, 0], [0, 50], [50, 0], ...] (2026-12-11 - KESAki)
+			"kes aki",							// name -> var aki = story.texts[0].kesAki;   // [[0, 0], [0, 50], [50, 0], ...] (KESAki)
 			"Each character's aki as InDesign composed it: for every character of the text - a story, a paragraph, a line, a cell's text, any run of characters - [before, after], the space set before and after the character's body, as percentages of its em along the line (two places). The body is the character's own box as the mojikumi set sees it: a full-width bracket, comma or full stop is half an em, a middle dot a quarter, a kana or a kanji the whole em, a Roman letter its advance. Tracking, kerning and tsume are taken off: what is left is the aki the composer set - the mojikumi set's spacing, justification, the space between Japanese and Roman text. Where InDesign's own numbers stop - leadingAki, trailingAki and the mojikumi set say what was asked, horizontalOffset where each caret stands - this says what each character got. Where Metrics kerning moves Japanese characters - the English edition's default - InDesign reports the move nowhere apart: a side a Japanese character takes part in is the space as set, the move in it (kerningMethod Metrics - Roman Only or None leaves them unmoved). NothingEnum.NOTHING for a side that cannot be told apart: a character laid out nowhere (overset, hidden); one that is not exactly one glyph of its own (a ligature, a tab, a return, InDesign's marks); proportional metrics (otfProportionalMetrics); ruby's base, warichu, tatechuyoko, a drop cap; a Roman character in vertical text. The text is composed first where an edit left it. Read-only, and nothing in the document changes - the document is not marked changed. Refused in words: more than 100000 characters in one reading. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ VariableArrayType( 2 ){ RealType, EnumType( kNothingEnumScriptElement ) } },
 			{}
 			kNoAttributeClass,
 		}
-		// What a composed line draws for its characters (2026-12-19 - KESGlyphRuns): read from the wax and the font, nothing of it in an IDML.
+		// What a composed line draws for its characters (KESGlyphRuns): read from the wax and the font, nothing of it in an IDML.
 		Property
 		{
 			kKESGlyphsPropertyScriptElement,
@@ -2211,7 +2147,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// What a page item draws at places a script names (2026-11-12 - KESPictureRaster): a method, nothing of it in an IDML.
+		// What a page item draws at places a script names (KESPictureRaster): a method, nothing of it in an IDML.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2272,6 +2208,9 @@ resource VersionedScriptElementInfo(1)
 				Object{ kMasterSpreadObjectScriptElement },
 				Object{ kPageObjectScriptElement },
 				Object{ kPageItemObjectScriptElement },
+				// a page, a spread or a page item written to an image file (KESImageExport): exportFile has no TIFF and no WebP. The
+				// options are a record of the PNG export preferences' own type, so their names are InDesign's. (A parent spread is
+				// its own object in the DOM, not a Spread: named beside it.)
 				Method{ kKESExportTIFFMethodScriptElement },
 				Method{ kKESExportWebPMethodScriptElement },
 				Method{ kKESRecordWebPMethodScriptElement },
@@ -2287,8 +2226,8 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. Its folder must be there.", VariableType { FileType, StringType }, kRequired,
 				p_KESExportOptions, "kes options", "How it is drawn, by the names of app.pngExportPreferences: exportResolution (dots per inch, 1 to 2400; 72 when left out), antiAlias (true), useDocumentBleeds (false; a page's and a spread's), simulateOverprint (false), transparentBackground (false: true leaves what nothing covers transparent). The preferences' other names are let pass - pngColorSpace too, a WebP being RGB - so app.pngExportPreferences.properties can be given whole. A name the preferences do not have is dropped by InDesign before it is read here, without a word - mind the spelling.", RecordType( kPNGExportPreferenceObjectScriptElement ), kOptional,
-				p_KESExportQuality, "kes quality", "0 to 100; 80 when left out. Lossy: the picture's quality - higher is nearer the page, and a bigger file. Lossless: how hard the file is compressed - the picture is the same, higher is a smaller file and takes longer.", RealType, kOptional,
-				p_KESExportLossless, "kes lossless", "true: every pixel is kept. false (when left out): lossy.", BoolType, kOptional,
+				p_KESExportQuality, "kes quality", "0 to 100; 80 when left out. Lossy: the picture's quality - higher is nearer the page, and a bigger file. Lossless: how hard the file is compressed - the picture is the same, higher is a smaller file and takes longer.", RealDefaultType( 80 ), kOptional,
+				p_KESExportLossless, "kes lossless", "true: every pixel is kept. false (when left out): lossy.", BoolDefaultType( kFalse ), kOptional,
 				p_KESPixelBounds, "kes bounds", "A page's only: the part of the page that is written - [y1, x1, y2, x2] where geometricBounds measures (the rulers', in the script's units, or strings with a unit), 15552 points a side at the most. The page's own box when left out.", AnyType, kOptional,
 			}
 		}
@@ -2302,9 +2241,9 @@ resource VersionedScriptElementInfo(1)
 			{
 				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. Its folder must be there.", VariableType { FileType, StringType }, kRequired,
 				p_KESExportOptions, "kes options", "How each frame is drawn, by the names of app.pngExportPreferences, as kesExportWebP's: exportResolution (72 when left out), antiAlias, useDocumentBleeds, simulateOverprint.", RecordType( kPNGExportPreferenceObjectScriptElement ), kOptional,
-				p_KESExportQuality, "kes quality", "0 to 100; 80 when left out. Lossy: each frame's quality. Lossless: how hard the file is compressed.", RealType, kOptional,
-				p_KESExportLossless, "kes lossless", "true: every pixel of every frame is kept. false (when left out): lossy.", BoolType, kOptional,
-				p_KESRecordLoops, "kes loops", "How many times the animation plays: a whole number, 0 to 65535. 0 (when left out): for ever.", Int32Type, kOptional,
+				p_KESExportQuality, "kes quality", "0 to 100; 80 when left out. Lossy: each frame's quality. Lossless: how hard the file is compressed.", RealDefaultType( 80 ), kOptional,
+				p_KESExportLossless, "kes lossless", "true: every pixel of every frame is kept. false (when left out): lossy.", BoolDefaultType( kFalse ), kOptional,
+				p_KESRecordLoops, "kes loops", "How many times the animation plays: a whole number, 0 to 65535. 0 (when left out): for ever.", Int32DefaultType( 0 ), kOptional,
 				p_KESPixelBounds, "kes bounds", "A page's only: the part of the page that is recorded - [y1, x1, y2, x2] where geometricBounds measures (the rulers', in the script's units, or strings with a unit), 15552 points a side at the most. The page's own box when left out.", AnyType, kOptional,
 			}
 		}
@@ -2352,7 +2291,7 @@ resource VersionedScriptElementInfo(1)
 			StringType, "the hash, 16 hex digits",
 			{
 				p_KESPixelBounds, "kes bounds", "The area: [y1, x1, y2, x2] where geometricBounds measures - an item's geometricBounds as it is, in the script's units (or strings with a unit, \"20mm\"), 15552 points a side at the most. The page's own box when left out.", AnyType, kOptional,
-				p_KESPixelDpi, "kes dpi", "The resolution it is rendered at, 36 to 300 (72 when left out): finer finds smaller changes, and takes longer.", RealType, kOptional,
+				p_KESPixelDpi, "kes dpi", "The resolution it is rendered at, 36 to 300 (72 when left out): finer finds smaller changes, and takes longer.", RealDefaultType( 72 ), kOptional,
 			}
 		}
 		Method
@@ -2363,9 +2302,9 @@ resource VersionedScriptElementInfo(1)
 			"The page's own box cut into cols x rows tiles, each tile's hash as kesPixelHash gives it, row by row from the page's top-left: tile i is column i % cols, row Math.floor(i / cols). Take one before a script and one after: the tiles whose hashes differ are where the page looks different. Not undoable: it changes nothing. Without this plug-in it is undefined.",
 			StringArrayType( kVariableLength ), "the tiles' hashes, row by row",
 			{
-				p_KESGridCols, "kes cols", "Tiles across, 1 to 64 (8 when left out).", Int32Type, kOptional,
-				p_KESGridRows, "kes rows", "Tiles down, 1 to 64 (8 when left out).", Int32Type, kOptional,
-				p_KESPixelDpi, "kes dpi", "The resolution it is rendered at, 36 to 300 (72 when left out).", RealType, kOptional,
+				p_KESGridCols, "kes cols", "Tiles across, 1 to 64 (8 when left out).", Int32DefaultType( 8 ), kOptional,
+				p_KESGridRows, "kes rows", "Tiles down, 1 to 64 (8 when left out).", Int32DefaultType( 8 ), kOptional,
+				p_KESPixelDpi, "kes dpi", "The resolution it is rendered at, 36 to 300 (72 when left out).", RealDefaultType( 72 ), kOptional,
 			}
 		}
 		Method
@@ -2377,7 +2316,7 @@ resource VersionedScriptElementInfo(1)
 			BoolType, "true when the point is inside",
 			{
 				p_KESItemPoint, "kes point", "[x, y] in pasteboard points (what resolve(..., CoordinateSpaces.PASTEBOARD_COORDINATES) gives), or [page, x, y] from that page's top-left in the script's units, as geometricBounds is written (app.kesPointer's [page, x, y, item] as it is, or app.kesLastClick's).", AnyType, kRequired,
-				p_KESContainsPart, "kes part", "KesItemPart.FILL, STROKE or ANY (default) - or the words \"fill\", \"stroke\" or \"any\".", VariableType{ EnumType( kKESItemPartEnumScriptElement ), StringType }, kOptional,
+				p_KESContainsPart, "kes part", "KesItemPart.FILL, STROKE or ANY (default) - or the words \"fill\", \"stroke\" or \"any\".", VariableDefaultType EnumValue( en_KESItemPartAny ), { EnumType( kKESItemPartEnumScriptElement ), StringType }, kOptional,
 			}
 		}
 		Method
@@ -2391,7 +2330,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESOverlapsOther, "kes other", "The other page item.", ObjectType( kPageItemObjectScriptElement ), kRequired,
 			}
 		}
-		// WHERE PAGE ITEMS STAND, ASKED OF MANY AT ONCE (2026-11-28, KESSpatial): a spread's items read once in C++ and
+		// WHERE PAGE ITEMS STAND, ASKED OF MANY AT ONCE (KESSpatial): a spread's items read once in C++ and
 		// asked of the spatial index of the Rust parts (rust/kid-spatial) - by their boxes or by their shapes.
 		Method
 		{
@@ -2401,9 +2340,9 @@ resource VersionedScriptElementInfo(1)
 			"On a document: every two items of a spread that overlap - [[a, b], ...]; on a spread or a master spread: that spread's alone. On a page item: the items of its spread this one overlaps - [item, ...] (a group: what any item of it overlaps, its own items left out). A spread's items are read once and asked of a spatial index, so a thousand items take a moment where a script's own loops compare every item with every other. by \"shape\" (default): the paths themselves as they stand on the spread - curves, a compound path's holes (the nonzero rule), an open path as the line it is; \"bounds\": the boxes that enclose them. stroke true (default): the stroke's width counts - a shape reaches as far outside its path as its stroke's weight and alignment put it, a box is the one visibleBounds reads; false: the path alone (geometricBounds). touch false (default): an edge or a point in common is no overlap; true: it is. The items are the ones that hold a path - rectangles, ovals, polygons, lines, frames of text or of a graphic. A group is looked into and is not handed back itself; a frame's graphic and items anchored in text are not asked; guides are not; hidden and locked items and layers count. Items of different spreads are never compared, and a document's master spreads are not asked (ask an item of one). Not counted in a shape: a dash's gaps, arrowheads, effects, miter corners. Places are taken to a millionth of a point, so two items made to meet do not overlap by what arithmetic leaves. At most 20000 pairs. No window needed. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ ObjectType( kAnyObjectScriptElement ), ObjectArrayType( kAnyObjectScriptElement, 2 ) }, "a document: the pairs; a page item: the items it overlaps",
 			{
-				p_KESSpatialBy, "kes by", "\"shape\" (default): the paths themselves; \"bounds\": the boxes that enclose them.", StringType, kOptional,
-				p_KESSpatialStroke, "kes stroke", "true (default): the stroke's width counts; false: the path alone.", BoolType, kOptional,
-				p_KESSpatialTouch, "kes touch", "false (default): an edge or a point in common is no overlap; true: it is.", BoolType, kOptional,
+				p_KESSpatialBy, "kes by", "\"shape\" (default): the paths themselves; \"bounds\": the boxes that enclose them.", StringDefaultType( "shape" ), kOptional,
+				p_KESSpatialStroke, "kes stroke", "true (default): the stroke's width counts; false: the path alone.", BoolDefaultType( kTrue ), kOptional,
+				p_KESSpatialTouch, "kes touch", "false (default): an edge or a point in common is no overlap; true: it is.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -2414,7 +2353,7 @@ resource VersionedScriptElementInfo(1)
 			"The items of this item's spread nearest to it, nearest first: [[item, distance], ...] - the distance is the room between their boxes (the ones visibleBounds reads) in the script's units, as geometricBounds is, 0 for one whose box meets this one's. Never the item itself, nor - for a group - the items in it. The items asked are the ones kesOverlappingItems asks. No window needed. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ VariableArrayType( 2 ){ ObjectType( kAnyObjectScriptElement ), UnitType } }, "[[item, distance], ...]",
 			{
-				p_KESSpatialMost, "kes most", "How many to hand back at most (1 when left out).", Int32Type, kOptional,
+				p_KESSpatialMost, "kes most", "How many to hand back at most (1 when left out).", Int32DefaultType( 1 ), kOptional,
 				p_KESSpatialReach, "kes reach", "None farther than this, in the script's units (a string such as \"10mm\" too; no limit when left out).", UnitType, kOptional,
 			}
 		}
@@ -2426,9 +2365,9 @@ resource VersionedScriptElementInfo(1)
 			"On a document - its spreads, then its parent spreads, whose items show on every page that uses them - (or one spread, or one master spread): the items that are not wholly inside their spread's pages: the ones that cross the edge - and, with outsideToo, the ones wholly outside it (on the pasteboard). edge \"page\" (default): the box that encloses the spread's pages; \"bleed\": that box with the document's bleed around it; \"slug\": with its slug. An item across the spine of two facing pages leaves nothing. By the items' boxes, as they stand on the spread (a turned item's box encloses it): stroke true (default) the box visibleBounds reads, false the path's (geometricBounds). The items asked are the ones kesOverlappingItems asks. At most 20000. No window needed. Without this plug-in it is undefined.",
 			ObjectArrayType( kAnyObjectScriptElement, kVariableLength ), "the items, spread by spread, a document's parent spreads last",
 			{
-				p_KESSpatialEdge, "kes edge", "\"page\" (default), \"bleed\" or \"slug\".", StringType, kOptional,
-				p_KESSpatialOutsideToo, "kes outside too", "true: the items wholly outside the edge too (false when left out).", BoolType, kOptional,
-				p_KESSpatialStroke, "kes stroke", "true (default): the stroke's width counts; false: the path alone.", BoolType, kOptional,
+				p_KESSpatialEdge, "kes edge", "\"page\" (default), \"bleed\" or \"slug\".", StringDefaultType( "page" ), kOptional,
+				p_KESSpatialOutsideToo, "kes outside too", "true: the items wholly outside the edge too (false when left out).", BoolDefaultType( kFalse ), kOptional,
+				p_KESSpatialStroke, "kes stroke", "true (default): the stroke's width counts; false: the path alone.", BoolDefaultType( kTrue ), kOptional,
 			}
 		}
 		Method
@@ -2442,7 +2381,17 @@ resource VersionedScriptElementInfo(1)
 				p_KESSpatialTolerance, "kes tolerance", "How far a side may differ, in the script's units (a string such as \"0.1mm\" too; a hundredth of a point when left out).", UnitType, kOptional,
 			}
 		}
-		// One spread's alone (2026-11-28, from using them: "this spread" is what a person at a layout asks).
+		Method
+		{
+			kKESShortBleedsMethodScriptElement,
+			e_KESShortBleeds,
+			"kes short bleeds",				// name -> doc.kesShortBleeds()
+			"On a document - its spreads, then its parent spreads - (or one spread, or one master spread): the edges of items that were meant to run off the page and stop short of the bleed, where a hair of paper shows once the page is trimmed: [[item, edge, short, bleed], ...]. edge is \"left\", \"top\", \"right\" or \"bottom\"; short is how much is missing up to the bleed, bleed how wide it is there, both in the script's units - short is the whole bleed for an item that stops at the trim, more for one that stops inside it. Asked are edges that reach the trim or stop less than 2 points inside it, of a rectangle with a fill, a frame whose picture shows (as far as the picture goes, where the frame has no fill) and a level or upright line - not of a turned item, an oval, a frame that paints nothing, a fill of [Paper], a frame that is a line all round, text, or what does not print (hidden, non-printing, on a hidden layer). At the spine there is no bleed to reach, and a document whose bleed is 0 has none short. An empty list: none is. No window needed. Without this plug-in it is undefined.",
+			VariableArrayType( kVariableLength ){ VariableArrayType( 4 ){ ObjectType( kAnyObjectScriptElement ), StringType, UnitType } }, "[[item, edge, short, bleed], ...]",
+			{
+			}
+		}
+		// One spread's alone: what a person at a layout asks of "this spread".
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2452,6 +2401,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESOverlappingItemsMethodScriptElement },
 				Method{ kKESItemsLeavingMethodScriptElement },
 				Method{ kKESDuplicateItemsMethodScriptElement },
+				Method{ kKESShortBleedsMethodScriptElement },
 			}
 		}
 		Provider
@@ -2481,8 +2431,9 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESScreenBoundsPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A date text variable's Japanese era calendar, read and written (2026-11-03 - a feature request led there: the Edit Text Variable dialog's
-		// check box, kTVDEmperorDateCheckBoxWidgetID, which DateVariablePreference does not hold - its format "Gy" and the year's kanji reads the Western year).
+		// A date text variable's Japanese era calendar, read and written: the Edit Text Variable dialog's check box
+		// (kTVDEmperorDateCheckBoxWidgetID), which DateVariablePreference does not hold - its format "Gy" and the year's kanji read
+		// the Western year.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2491,7 +2442,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESEmperorDatePropertyScriptElement, kReadWrite },
 			}
 		}
-		// The default composer, read and written (2026-11-03):
+		// The default composer, read and written:
 		// Preferences > Advanced Type > Default Composer is the ROOT paragraph style's composer, which a script may not edit
 		// ("an invalid request for the root style") - textDefaults.composer and [Basic Paragraph].composer leave the dialog as it was.
 		Provider
@@ -2510,7 +2461,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESDefaultComposerPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A footnote's and an endnote's number (2026-11-03):
+		// A footnote's and an endnote's number:
 		// the DOM has their index in the story and no number - which Footnote Options restart and style.
 		Provider
 		{
@@ -2522,7 +2473,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESNoteNumberInNotePropertyScriptElement, kReadOnly },
 			}
 		}
-		// The DOM's Endnote is the ANCHOR's element, not kEndnoteObjectScriptElement (measured 2026-11-03: a provider on that one put
+		// The DOM's Endnote is the ANCHOR's element, not kEndnoteObjectScriptElement (measured: a provider on that one put
 		// nothing on Endnote; its ids are kEndnoteAnchorBoss's).
 		Provider
 		{
@@ -2534,8 +2485,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESNoteNumberInNotePropertyScriptElement, kReadOnly },
 			}
 		}
-		// The tools' pins and copies as the DOM (2026-11-03 - what only the tools had that a script user would find
-		// handy: several copies kept, a text's place kept): text_focus and keep, the same stores.
+		// Text pinned and followed through edits (KESTextFoci), and copies of page items or of text kept and put back (KESKeep).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2558,7 +2508,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESPinMethodScriptElement },
 			}
 		}
-		// The text a PDF comment is on (2026-11-03): the DOM's PDFComment has its reviewer, content, type and path geometry, and no text.
+		// The text a PDF comment is on: the DOM's PDFComment has its reviewer, content, type and path geometry, and no text.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2568,7 +2518,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESCommentTargetPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A hyperlink's alternate text, read and written (2026-11-03, KohakuExtendScriptHyperlinkAltText): the Hyperlink
+		// A hyperlink's alternate text, read and written: the Hyperlink
 		// dialog's Accessibility > Alt Text, which the DOM's Hyperlink (and IDML's) does not have.
 		Provider
 		{
@@ -2578,7 +2528,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESHyperlinkAltTextPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A style's keyboard shortcut, read and written (2026-11-03, KohakuExtendScriptStyleShortcut): the style options'
+		// A style's keyboard shortcut, read and written: the style options'
 		// Shortcut, which the ExtendScript DOM's styles do not have (IDML's do - KeyboardShortcut / ExtendedKeyboardShortcut).
 		Provider
 		{
@@ -2592,7 +2542,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESStyleShortcutPropertyScriptElement, kReadWrite },
 			}
 		}
-		// Which style a shortcut applies now (2026-11-03, kesShortcut used as a script writer would: two styles can hold one).
+		// Which style a shortcut applies now: two styles can hold one.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2601,9 +2551,8 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESStyleForShortcutMethodScriptElement },
 			}
 		}
-		// Where a layout window's view is looking, read and written (2026-11-03, KohakuExtendScriptLayoutViewLocation -
-		// keslvlLocationAtFrameOrigin/CenterX/Y, here as one [x, y] each). The DOM has zoomPercentage and zoom() and no place.
-		// A window is not in IDML, so no exclusion is needed (a Panel's are the same).
+		// Where a layout window's view is looking, read and written, one [x, y] each: the DOM has zoomPercentage and zoom() and no
+		// place. A window is not in IDML, so no exclusion is needed (a Panel's are the same).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2615,8 +2564,8 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESSplitPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A document's layout windows in the order opened (2026-11-03, KES queryNthLayout - the DOM's layoutWindows
-		// reorders as windows come to the front). A method: nothing of it goes into IDML.
+		// A document's layout windows in the order opened: the DOM's layoutWindows reorders as windows come to the front. A method:
+		// nothing of it goes into IDML.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2625,9 +2574,8 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESLayoutWindowMethodScriptElement },
 			}
 		}
-		// THE KEYBOARD SHORTCUTS DIALOG'S WORK (2026-11-03, KESShortcut and the dialog read with KIDMCP - the DOM has
-		// applyShortcutSet and nothing else; KESShortcutsDom.cpp). A menu action (a script menu action is one too) and the
-		// application are not in IDML, so no exclusion is needed.
+		// THE KEYBOARD SHORTCUTS DIALOG'S WORK (KESShortcutsDom.cpp): the DOM has applyShortcutSet and nothing else. A menu action (a
+		// script menu action is one too) and the application are not in IDML, so no exclusion is needed.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2659,7 +2607,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESAddContentMethodScriptElement },
 			}
 		}
-		// kesAfterTextChange and story.kesLastChange (2026-11-03, KESTextEvents.cpp). The event is declared on the story,
+		// kesAfterTextChange and story.kesLastChange (KESTextEvents.cpp). The event is declared on the story,
 		// its document and the application, as customscriptevents declares its own (CustSE.fr) - it bubbles story ->
 		// document -> application, so a listener on any of them hears it.
 		Provider
@@ -2671,8 +2619,8 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESAppliedTOCStylePropertyScriptElement, kReadOnly },
 			}
 		}
-		// A table of contents and the TOC style it was made from, both ways (2026-11-03 - IDML writes
-		// Story/@AppliedTOCStyle, the scripting DOM had neither direction; KESDomGaps.cpp, StoriesOfTOCStyle).
+		// A table of contents and the TOC style it was made from, both ways (KESDomGaps.cpp, StoriesOfTOCStyle): IDML writes
+		// Story/@AppliedTOCStyle, the scripting DOM has neither direction.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -2736,9 +2684,8 @@ resource VersionedScriptElementInfo(1)
 			kMutationScriptEventBoss,
 			c_MutationEvent
 		}
-		// THE COMMAND EVENT (2026-11-09 night - KESCommandEvents): a script told when a command it named has run.
-		// The same shape as kesAfterTextChange: InDesign's own MutationEvent, from the document
-		// up to the application, its value read from document.kesLastCommand.
+		// THE COMMAND EVENT (KESCommandEvents): a script told when a command it named has run. The same shape as kesAfterTextChange:
+		// InDesign's own MutationEvent, from the document up to the application, its value read from document.kesLastCommand.
 		Provider
 		{
 			kBaseObjectScriptProviderBoss,
@@ -2766,7 +2713,7 @@ resource VersionedScriptElementInfo(1)
 			kMutationScriptEventBoss,
 			c_MutationEvent
 		}
-		// THE CLICK EVENTS (2026-12-11 - KESClickEvents): a person's double click and middle click on the layout, told after InDesign
+		// THE CLICK EVENTS (KESClickEvents): a person's double click and middle click on the layout, told after InDesign
 		// handled them - InDesign's own MutationEvent on the application, its value read from app.kesLastClick.
 		Provider
 		{
@@ -2865,7 +2812,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// PLUG-INS (2026-11-25, KESPlugInManager): what each plug-in does, read without taking it out, and whether InDesign loads it
+		// PLUG-INS (KESPlugInManager): what each plug-in does, read without taking it out, and whether InDesign loads it
 		// at its next start. Nothing is written: PluginConfig.txt is a text file a script edits itself.
 		Property
 		{
@@ -2888,8 +2835,8 @@ resource VersionedScriptElementInfo(1)
 				p_KESPlugInName, "kes plug in", "The plug-in: its name (GENAI.APLN, in any case) or its full path.", StringType, kRequired,
 			}
 		}
-		// THE LIST BEHIND FILE > OPEN RECENT (2026-12-11 - KESRecentFiles): read,
-		// added to and taken from, through InDesign's own Facade::IRecentFileListFacade. The DOM has none.
+		// THE LIST BEHIND FILE > OPEN RECENT (KESRecentFiles): read, added to and taken from, through InDesign's own
+		// Facade::IRecentFileListFacade. The DOM has none.
 		Property
 		{
 			kKESRecentFilesPropertyScriptElement,
@@ -2922,7 +2869,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESRecentFilesFiles, "kes files", "The files: a File, or its full Windows path as a string, or an array of them (an empty array does nothing).", VariableType{ FileType, StringType, VariableArrayType( kVariableLength ){ VariableType{ FileType, StringType } } }, kRequired,
 			}
 		}
-		// INDESIGN'S OWN WINDOW (2026-12-11, KESAppWindow): the DOM has none - layoutWindow.bounds is a document's window,
+		// INDESIGN'S OWN WINDOW (KESAppWindow): the DOM has none - layoutWindow.bounds is a document's window,
 		// panel.kesScreenBounds a panel's.
 		Property
 		{
@@ -2954,7 +2901,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// THE PERSON'S RECENT ACTIONS (2026-12-13, KESRecentActions): which menu item, shortcut or style a person used last is in
+		// THE PERSON'S RECENT ACTIONS (KESRecentActions): which menu item, shortcut or style a person used last is in
 		// no DOM; the UI half hears them (KESUIRepeat) while app.kesWatchActions is true.
 		Property
 		{
@@ -2987,7 +2934,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESNoteNumber, "kes number", "The row's number - the last item of a row of app.kesRecentActions. Left out: the newest.", Int32Type, kOptional,
 			}
 		}
-		// What InDesign skipped reading an IDML or a snippet (2026-12-17, KESImportProblems): what InDesign's INX reader itself
+		// What InDesign skipped reading an IDML or a snippet (KESImportProblems): what InDesign's INX reader itself
 		//  reports through IINXErrorHandler - it opens an IDML and places a snippet without a word when it leaves things out.
 		Property
 		{
@@ -3018,24 +2965,12 @@ resource VersionedScriptElementInfo(1)
 			VariableArrayType( kVariableLength ){ StringType }, "what InDesign skipped, one line each; empty when nothing",
 			{
 				p_KESPDFFile, "kes file", "The file: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-				p_KESIncludeHarmless, "kes include harmless", "True: the harmless lines too, after the others, each ending in [harmless: ...] - what InDesign's own export writes and its own reading refuses (the object reads back as it was written, or the setting is one InDesign no longer has), and errors InDesign's SDK counts as no problem. Left out: false.", BoolType, kOptional,
+				p_KESIncludeHarmless, "kes include harmless", "True: the harmless lines too, after the others, each ending in [harmless: ...] - what InDesign's own export writes and its own reading refuses (the object reads back as it was written, or the setting is one InDesign no longer has), and errors InDesign's SDK counts as no problem. Left out: false.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
-		// A FILE CHECKED AGAINST INDESIGN'S OWN SCHEMA (2026-12-23, KESValidateFile): what is wrong in the file as it is written, with
+		// A FILE CHECKED AGAINST INDESIGN'S OWN SCHEMA (KESValidateFile): what is wrong in the file as it is written, with
 		//  its place - where kesCheckFile above says what InDesign left out reading it.
-		Method
-		{
-			kKESValidateFileMethodScriptElement,
-			e_KESValidateFile,
-			"kes validate file",				// name -> app.kesValidateFile(file)
-			"Checks an IDML (.idml), a snippet (.idms), an InCopy story (.icml), an assignment (.icma) or an InCopy package (.icap, .idap) against the schema this InDesign writes of its own format (app.generateIDMLSchema), without opening it, and returns the faults, one line each: where - the part of a package and the line - and what is wrong there. The first lines InDesign asks for before it reads anything (<?xml ... ?>, <?aid ... ?>); an element or an attribute the format has not, one in the wrong place, one that is missing, a value of the wrong kind, a Self given twice, a style, a story or a color that is named and is not in the file, text frames whose threading does not agree, a part that is missing, is not XML, or that designmap.xml does not call for. The same fault many times is one line with the count, and past 200 different lines the rest are counted. An empty array when no fault was found - which is no promise that InDesign takes everything in the file: app.kesCheckFile(file) has InDesign itself read it. What the schema leaves open is not found - a tint of 150, for one. A first line 'not checked: ...' when the file could not be checked at all (a format of InDesign CS3 or older, no file of these kinds, one too large); 'not checked to the end: ...' for a part that could not be read. A style or a color a snippet or a story names and does not carry is said too: InDesign does not look for it in the document it is placed in. A file of an older or a newer InDesign is checked against this one's format, and a first line says that much of what follows may come of it. The kind is told by what is in the file, not by its name. No document is opened or changed. The first check after InDesign starts takes a little longer: InDesign writes its schema then. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ StringType }, "the faults, one line each; empty when none was found",
-			{
-				p_KESPDFFile, "kes file", "The file: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-				p_KESIncludeHarmless, "kes include harmless", "True: the harmless lines too, after the others, each ending in [harmless: ...] - what InDesign's own export writes though its schema has it otherwise, a style or a swatch that is not in the file and for which InDesign takes the same (no color, the basic paragraph style), and what an IDML's mimetype has wrong, which InDesign does not look at. Left out: false.", BoolType, kOptional,
-			}
-		}
-		// WHAT IS HARMLESS, KEPT AND SAID WHEN ASKED FOR (2026-12-18, KESImportProblems): left out of the lines above, never thrown away.
+		// WHAT IS HARMLESS, KEPT AND SAID WHEN ASKED FOR (KESImportProblems): left out of the lines above, never thrown away.
 		Property
 		{
 			kKESImportMessagesPropertyScriptElement,
@@ -3075,8 +3010,8 @@ resource VersionedScriptElementInfo(1)
 			kMutationScriptEventBoss,
 			c_MutationEvent
 		}
-		// EVERY OBJECT OF A DOCUMENT'S DATABASE (2026-11-21, capability catalogue B-265 - KESPlugIns): what the DOM shows and what it
-		// never does, by class and by the plug-in that owns it.
+		// EVERY OBJECT OF A DOCUMENT'S DATABASE (KESPlugIns): what the DOM shows and what it never does, by class and by the plug-in
+		// that owns it.
 		Property
 		{
 			kKESObjectCountsPropertyScriptElement,
@@ -3095,11 +3030,11 @@ resource VersionedScriptElementInfo(1)
 			"Lists the objects of this document's database one by one, those the DOM never shows too: [[id, class, plugIn], ...] by id. id is the object's UID - the DOM's id for the objects it shows (pageItems.itemByID(id) finds a page item). class and plugIn are as kesObjectCounts gives them. Given a kind - a class, by its name (kSplineItemBoss) or its number (0x6201), or a plug-in, by its name (SPLINE.RPLN, in any case) - only its objects; left out or \"\", every object. A kind no class and no plug-in is called is refused, as is a list longer than 20000 (give a kind). Only ids come back, never the objects: InDesign's inner objects are not the DOM's to hand to a script. Read from the database alone: no object is made or changed. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ VariableArrayType( 3 ){ Int32Type, StringType } }, "the objects - [id, class, plugIn] each",
 			{
-				p_KESListObjectsKind, "kes kind", "A class - its name (kSplineItemBoss) or its number (0x6201) - or a plug-in's name (SPLINE.RPLN): only its objects. Left out, or \"\": every object.", VariableType{ StringType, Int32Type }, kOptional,
-				p_KESListObjectsIncludeDeleted, "kes include deleted", "true: the objects deleted but still held for undo too, with class and plugIn \"\" - the database keeps no class for an object once it is deleted - when no kind is given. false when left out.", BoolType, kOptional,
+				p_KESListObjectsKind, "kes kind", "A class - its name (kSplineItemBoss) or its number (0x6201) - or a plug-in's name (SPLINE.RPLN): only its objects. Left out, or \"\": every object.", VariableDefaultType StringValue( "" ), { StringType, Int32Type }, kOptional,
+				p_KESListObjectsIncludeDeleted, "kes include deleted", "true: the objects deleted but still held for undo too, with class and plugIn \"\" - the database keeps no class for an object once it is deleted - when no kind is given. false when left out.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
-		// THE EPUB EXPORT'S THREE SETTINGS THE DOM HAS NO NAME FOR (2026-11-10, KESEpubPrefs.cpp): the rest are
+		// THE EPUB EXPORT'S THREE SETTINGS THE DOM HAS NO NAME FOR (KESEpubPrefs.cpp): the rest are
 		// document.epubExportPreferences and epubFixedLayoutExportPreferences.
 		Property
 		{
@@ -3117,8 +3052,8 @@ resource VersionedScriptElementInfo(1)
 			p_KESEpubPageBreakSource,
 			"kes epub page break source",		// name -> app.activeDocument.kesEpubPageBreakSource = KesEpubPageBreakSource.ISBN
 			"Where the page breaks an exported EPUB tells of come from - the print edition they are the pages of: KesEpubPageBreakSource.NONE, ISBN or OTHER; NothingEnum.NOTHING while it has not been set, as in a new document (and NothingEnum.NOTHING, or \"\", sets it back to that). The words \"none\", \"isbn\" and \"other\" are taken too. A setting of the EPUB export that document.epubExportPreferences has no name for; the ISBN or the other source itself is kesEpubPageBreakSourceText. Setting it is one undo step, InDesign's own. Any other word is refused with the three named. It is not written into IDML. Without this plug-in it is undefined.",
-			EnumType( kKESEpubPageBreakSourceEnumScriptElement ),
-			{ EnumType( kNothingEnumScriptElement ), StringType }
+			VariableType{ EnumType( kKESEpubPageBreakSourceEnumScriptElement ), EnumType( kNothingEnumScriptElement ) },
+			{ StringType }
 			kNoAttributeClass,
 		}
 		Property
@@ -3385,7 +3320,7 @@ resource VersionedScriptElementInfo(1)
 			ObjectType( kPageItemObjectScriptElement ), "the page item there, or null",
 			{
 				p_KESItemPoint, "kes point", "[x, y] in pasteboard points, or [page, x, y] from that page's top-left in the script's units, the page of this window's document (app.kesPointer's [page, x, y, item] as it is, or app.kesLastClick's).", AnyType, kRequired,
-				p_KESItemLocked, "kes locked", "true: a locked item is taken too. Default false.", BoolType, kOptional,
+				p_KESItemLocked, "kes locked", "true: a locked item is taken too. Default false.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		Method
@@ -3524,7 +3459,7 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
-		// THE KEYBOARD SHORTCUTS DIALOG'S WORK (2026-11-03 - KESShortcutsDom.cpp, the UI half's KESUIShortcuts.cpp).
+		// THE KEYBOARD SHORTCUTS DIALOG'S WORK (KESShortcutsDom.cpp, the UI half's KESUIShortcuts.cpp).
 		Property
 		{
 			kKESActionShortcutsPropertyScriptElement,
@@ -3624,7 +3559,7 @@ resource VersionedScriptElementInfo(1)
 				p_KESShortcutSetName, "kes name", "The set's name, as kesShortcutSets lists it.", StringType, kRequired,
 			}
 		}
-		// A LAYOUT WINDOW SPLIT, AND A DOCUMENT'S WINDOWS IN THE ORDER OPENED (2026-11-03 - KESLayoutWindowsDom.cpp).
+		// A LAYOUT WINDOW SPLIT, AND A DOCUMENT'S WINDOWS IN THE ORDER OPENED (KESLayoutWindowsDom.cpp).
 		Property
 		{
 			kKESSplitPropertyScriptElement,
@@ -3647,10 +3582,8 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
-		// THE CHARACTERS WHOSE GLYPH THE FONT LACKS (2026-11-04; KESMissingGlyphs.cpp). A story's, as the request has it (2026-12-13; a document and the text
-		// objects had it too until 0.1.2.5): what is read is the text set in a frame, and a story with text that does not fit is
-		// refused, so that an answer is the whole story's. (kesFindMissingGlyphs, the same characters in the scope of the preflight's Include, went the
-		// same day.)
+		// THE CHARACTERS WHOSE GLYPH THE FONT LACKS (KESMissingGlyphs.cpp). On a story alone: what is read is the text set in a frame,
+		// and a story with text that does not fit is refused, so that an answer is the whole story's.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3670,7 +3603,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// THE GLYPHS OF RUBY, KENTEN, BULLETS AND PARAGRAPH NUMBERS THE FONT LACKS (2026-12-13, KESMissingGlyphs.cpp - ReadMarks): the
+		// THE GLYPHS OF RUBY, KENTEN, BULLETS AND PARAGRAPH NUMBERS THE FONT LACKS (KESMissingGlyphs.cpp - ReadMarks): the
 		// Missing Glyph preflight check lists them by kind and page alone, InDesign's Find Glyph finds none of them, and
 		// kesMissingGlyphs leaves them out (they are no character of the text). A story's, read and refused as kesMissingGlyphs is.
 		Provider
@@ -3692,7 +3625,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// THE INDEX'S PAGE REFERENCES WHOSE MARKERS STAND IN A TEXT (2026-12-11, KESPageReferences.cpp): the DOM leads from a page
+		// THE INDEX'S PAGE REFERENCES WHOSE MARKERS STAND IN A TEXT (KESPageReferences.cpp): the DOM leads from a page
 		// reference to its marker (sourceText) and to its topic (parent), and not back from the marker.
 		Provider
 		{
@@ -3715,7 +3648,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// THE WORDS INDESIGN'S SPELLING RECORD MARKS (2026-11-06, the words with the wavy line - KESSpelling.cpp):
+		// THE WORDS INDESIGN'S SPELLING RECORD MARKS (the words with the wavy line - KESSpelling.cpp):
 		// what Dynamic Spelling draws a line under, as [text, kind]. On a story, a document and the text objects.
 		Provider
 		{
@@ -3739,7 +3672,8 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// A PAGE ITEM'S W AND H AS THE TRANSFORM PANEL SHOWS THEM (2026-11-04; KESItemSize.cpp) - on every page item, as the QR code's properties are.
+		// A PAGE ITEM'S W AND H AS THE TRANSFORM PANEL SHOWS THEM (KESItemSize.cpp) - on every page item, as the QR code's properties
+		// are.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3772,7 +3706,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// A PLACED IMAGE'S PIXELS AND AN ITEM'S PATH LENGTH (2026-11-05, KESItemFacts.cpp - "a script can do it, badly").
+		// A PLACED IMAGE'S PIXELS AND AN ITEM'S PATH LENGTH (KESItemFacts.cpp).
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3783,7 +3717,7 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESSpotChannelsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A placed image's spot channels (2026-11-08 - KESItemFacts; the capability catalogue: the DOM has none of them).
+		// A placed image's spot channels (KESItemFacts): the DOM has none of them.
 		Property
 		{
 			kKESSpotChannelsPropertyScriptElement,
@@ -3794,8 +3728,8 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// How often InDesign writes a document's recovery data (2026-11-08 - KESMiniSave; capability catalogue B-259). On the
-		// application too (its provider above): the default a document made from now on starts with.
+		// How often InDesign writes a document's recovery data (KESMiniSave). On the application too (its provider above): the default a
+		// document made from now on starts with.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3814,7 +3748,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// The Direct Selection tool's points (2026-11-08 - KESPathPoints): app.selection names the polygon, never its points.
+		// The Direct Selection tool's points (KESPathPoints): app.selection names the polygon, never its points.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3902,9 +3836,8 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// WHAT THE COMPOSER SAID OF A LINE (2026-11-04;
-		// KESLineViolations.cpp) - the values InDesign's H&J and Keeps Violations highlights are drawn from. On Line only: a
-		// paragraph's or a story's would have to say which of its lines.
+		// WHAT THE COMPOSER SAID OF A LINE (KESLineViolations.cpp) - the values InDesign's H&J and Keeps Violations highlights are drawn
+		// from. On Line only: a paragraph's or a story's would have to say which of its lines.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -3933,7 +3866,7 @@ resource VersionedScriptElementInfo(1)
 		{
 			kKESHJViolationPropertyScriptElement,
 			p_KESHJViolation,
-			"kes hj violation",			// kesHjViolation - spelt as InDesign spells its own highlightHjViolations (2026-11-05)
+			"kes hj violation",			// kesHjViolation - spelt as InDesign spells its own highlightHjViolations
 			"The composer's own rating of how far this line breaks its paragraph's justification settings, kept with the line when it was set (0 none up to 100 complete) - measured 0, 60 or 100 only: 60 on nearly every justified line of a narrow column whatever its spacing, 100 on the worst lines of the Adobe Single-line Composer, 0 on ragged and Japanese lines. It is NOT the shade of InDesign's H&J Violations highlight (measured 2026-11-08: in a very narrow column, highlighted and unhighlighted lines both read 60) - to see those, turn textPreferences.highlightHjViolations on and capture. A line that is not justified has none to break. The line is read as composed now; a story waiting to be composed is composed first. An overset line - in no frame - answers NothingEnum.NOTHING: InDesign judges no violation there (an overset line read 0 where the same line in the frame read 60), and neither does a line not composed again since its text changed. Read-only. Without this plug-in it is undefined.",
 			VariableType{ Int32Type, EnumType( kNothingEnumScriptElement ) },
 			{}
@@ -3969,7 +3902,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// WHAT KINSOKU DID TO A LINE, AND HOW FAR IT STANDS OUT (2026-12-10 - KESLineViolations): nothing in the wax says the first (the
+		// WHAT KINSOKU DID TO A LINE, AND HOW FAR IT STANDS OUT (KESLineViolations): nothing in the wax says the first (the
 		// run flags kRunKinsoku_PushIn / PushOut are never set) and InDesign's kinsoku highlight colours by position - read from the
 		// natural width against the measure and the kinsoku table at the break.
 		Property
@@ -3993,14 +3926,12 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// THE FEATURE REQUESTS A SCRIPT CANNOT DO (2026-11-05 - the ones a script cannot do and
-		// KIDMCP did not have yet).
-		// Every label of an object (32098792 "Script Label Manager"; KESLabels.cpp) - on the base every object with a UID is built
-		// on, where InDesign's own label is (guide vol1-11, "Special properties added via inheritance": label is "Provided by
-		// kUniqueIDBasedObjectScriptElement" - kUIDBasedObjectScriptElement in ScriptingID.h). A DOCUMENT, A BOOK, A TABLE AND A CELL
-		// ARE NOT ON IT (measured on the first builds: typeof undefined on those four, object on a rectangle, a page, a layer, a
-		// swatch, a menu action, a language and a book's chapter) - they are named by an id, not a UID - and are named here. A cell's
-		// labels are a cell attribute and a table's its table model's (KESLabels.cpp).
+		// Every label of an object (KESLabels.cpp) - on the base every object with a UID is built on, where InDesign's own label is
+		// (guide vol1-11, "Special properties added via inheritance": label is "Provided by kUniqueIDBasedObjectScriptElement" -
+		// kUIDBasedObjectScriptElement in ScriptingID.h). A DOCUMENT, A BOOK, A TABLE AND A CELL ARE NOT ON IT (measured: typeof
+		// undefined on those four, object on a rectangle, a page, a layer, a swatch, a menu action, a language and a book's chapter) -
+		// they are named by an id, not a UID - and are named here. A cell's labels are a cell attribute and a table's its table
+		// model's.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -4023,7 +3954,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// The pages selected in the Pages panel (37102387 "More Scripting Control over Panels, MenuItems, MouseEvents/Selections").
+		// The pages selected in the Pages panel.
 		Provider
 		{
 			kKESScriptProviderBoss,
@@ -4043,7 +3974,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// The links selected in the Links panel (2026-11-06) - the same panel-selection kind as the pages above.
+		// The links selected in the Links panel - the same panel-selection kind as the pages above.
 		Property
 		{
 			kKESSelectedLinksPropertyScriptElement,
@@ -4054,17 +3985,16 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// (document.kmcpInternalStories / kmcpAddInternalStory() / kmcpRestoreInternalStories() and the story.remove() that took an
-		// internal story away were here, 2026-11-06 to 2026-11-07: TAKEN OUT - a script reading a table cell of
-		// a story no frame holds crashes InDesign, and no way was found to shut every road to it. Their IDs and codes stay retired.)
-		// HAS IT CHANGED SINCE I LAST LOOKED (2026-11-06, capability catalog B-5; KESDomGaps).
+		// NO NAME FOR A DOCUMENT'S INTERNAL STORIES: a script reading a table cell of a story no frame holds crashes InDesign, and no
+		// way was found to shut every road to it.
+		// HAS IT CHANGED SINCE IT WAS LAST LOOKED AT (KESDomGaps).
 		Provider
 		{
 			kKESScriptProviderBoss,
 			{
 				Object{ kStoryObjectScriptElement },
 				Property{ kKESStoryChangeCountPropertyScriptElement, kReadOnly },
-				Property{ kKESDocumentChangeCountPropertyScriptElement, kReadOnly },	// kesChangeCount - a story's too (2026-11-06)
+				Property{ kKESDocumentChangeCountPropertyScriptElement, kReadOnly },	// kesChangeCount - a story's too
 			}
 		}
 		Provider
@@ -4096,7 +4026,7 @@ resource VersionedScriptElementInfo(1)
 			kNoAttributeClass,
 		}
 
-		// A FONT'S MEASURES (2026-11-01, KESFontMetrics.cpp): the DOM has no x-height or cap height at all, and ascent and descent only of a run already composed.
+		// A FONT'S MEASURES (KESFontMetrics.cpp): the DOM has no x-height or cap height at all, and ascent and descent only of a run already composed.
 		Provider
 		{
 			kKESFontMetricsProviderBoss,
@@ -4122,7 +4052,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESGlyphsOfMethodScriptElement },
 			}
 		}
-		// A font's glyphs asked by themselves (2026-12-19 - KESGlyphRuns): what text.kesGlyphSubstitutions decides from.
+		// A font's glyphs asked by themselves (KESGlyphRuns): what text.kesGlyphSubstitutions decides from.
 		Method
 		{
 			kKESGlyphAccessMethodScriptElement,
@@ -4139,7 +4069,7 @@ resource VersionedScriptElementInfo(1)
 			kKESGlyphsOfMethodScriptElement,
 			e_KESGlyphsOf,
 			"kes glyphs of",					// name -> font.kesGlyphsOf("ffi")   // [71, 71, 74]
-			"This font's own glyph of each character of a string, as set horizontally with no feature applied: one glyph ID a character (a character past U+FFFF is one). 0 for a character the font has no glyph for. What text.kesGlyphs reads where nothing was substituted. A composite font answers the index of the entry that draws the character x 65536 + the glyph's ID in that entry's font. NothingEnum.NOTHING for a font that is not on this computer. Without this plug-in it is undefined.",
+			"This font's own glyph of each character of a string, as set horizontally with no feature applied: one glyph ID a character (a character past U+FFFF is one), 20,000 characters at most at once. 0 for a character the font has no glyph for. What text.kesGlyphs reads where nothing was substituted. A composite font answers the index of the entry that draws the character x 65536 + the glyph's ID in that entry's font. NothingEnum.NOTHING for a font that is not on this computer. Without this plug-in it is undefined.",
 			VariableType{ Int32ArrayType( kVariableLength ), EnumType( kNothingEnumScriptElement ) }, "one glyph ID a character",
 			{
 				p_KESTypeCharacters, "kes characters", "The characters asked.", StringType, kRequired,
@@ -4285,7 +4215,7 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// The underline InDesign draws by itself (2026-12-11, KESFontMetrics.cpp): the DOM reads an Auto underline as -9999.
+		// The underline InDesign draws by itself (KESFontMetrics.cpp): the DOM reads an Auto underline as -9999.
 		Property
 		{
 			kKESFontUnderlineOffsetPropertyScriptElement,
@@ -4306,8 +4236,8 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// THE FIXED WORDS AS ENUMERATIONS (2026-11-16, KESEnumWords.cpp): KES's own, where InDesign has none that fits.
-		// The methods take a member or its old word; the properties give the member.
+		// THE FIXED WORDS AS ENUMERATIONS (KESEnumWords.cpp): KES's own, where InDesign has none that fits.
+		// The methods take a member or its word as a string; the properties give the member.
 		Enum
 		{
 			kKESShapeNameEnumScriptElement,
@@ -4499,11 +4429,9 @@ resource VersionedScriptElementInfo(1)
 				en_KESEpubPageBreakSourceOther, "other", "Another source."
 			}
 		}
-		// ScriptLanguage.KES_PYTHON (2026-12-14): the enumerator this language's script manager names (GetLanguageEnumerator),
-		// added to InDesign's own enum as each of InDesign's own languages adds its own - (Support for JavaScript
-		// Resources)\idrc_SCE2\5.idrc holds JavaScript's alone, an Enumerator of kScriptLanguageEnumScriptElement. With it
-		// InDesign's own app.doScript runs Python through this plug-in's runner (measured: a text, a .py File, withArguments,
-		// the undo modes; from ExtendScript, UXP and COM). "kes" before it: a PYTHON of Adobe's own would not meet it.
+		// ScriptLanguage.KES_PYTHON: the enumerator this language's script manager names (GetLanguageEnumerator), added to InDesign's
+		// own enum. With it InDesign's own app.doScript runs Python through this plug-in's runner (measured: a text, a .py File,
+		// withArguments, the undo modes; from ExtendScript, UXP and COM). "kes" before it: a PYTHON of Adobe's own would not meet it.
 		Enumerator
 		{
 			kScriptLanguageEnumScriptElement,
@@ -4514,9 +4442,11 @@ resource VersionedScriptElementInfo(1)
 	}
 };
 
-/* NOTHING OF THIS PLUG-IN GOES INTO A PERSON'S IDML (2026-11-01, measured: 55 "kmcp" in a page's export - every Font in Resources/Fonts.xml, and Caption Setup in designmap.xml). IDML is the scripting DOM's image: a property on an object
- * that lives in a document is written out each time, whether or not anybody ever used it. A file for somebody else's machine, which has no such plug-in, is no place for them.
- * THE ANSWER IS another plug-in's: a resource for the INX/IDML script managers alone, kNotSupported in place of the provider. Scripting keeps them.
+/* NOTHING OF THIS PLUG-IN GOES INTO A PERSON'S IDML. IDML is the scripting DOM's image: a property on an object that lives in a
+ * document is written out each time, a read-only one too, whether or not anybody ever used it (measured: every Font in
+ * Resources/Fonts.xml, Caption Setup in designmap.xml) - and a file for somebody else's machine, which has no such plug-in, is no
+ * place for it. So a resource for the INX/IDML script managers alone names kNotSupported in place of the provider ("the preferred
+ * approach going forward", BscShp.fr:425-431). Scripting keeps them all.
  * Caption Setup does not come back from an IDML, as it does not for InDesign itself: the DOM has none, which is why these are here. */
 resource VersionedScriptElementInfo(2)
 {
@@ -4567,7 +4497,7 @@ resource VersionedScriptElementInfo(2)
 				RepresentObject{ kKESCaptionLineObjectScriptElement },
 			}
 		}
-		// A table's cells and rows go into IDML (2026-11-02): where they stand is no document's data.
+		// A table's cells and rows go into IDML: where they stand is no document's data.
 		Provider
 		{
 			kNotSupported,
@@ -4677,7 +4607,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESNoteNumberInNotePropertyScriptElement, kReadOnly },
 			}
 		}
-		// The DOM's Endnote is the ANCHOR's element, not kEndnoteObjectScriptElement (measured 2026-11-03: a provider on that one put
+		// The DOM's Endnote is the ANCHOR's element, not kEndnoteObjectScriptElement (measured: a provider on that one put
 		// nothing on Endnote; its ids are kEndnoteAnchorBoss's).
 		Provider
 		{
@@ -4720,8 +4650,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESStyleShortcutPropertyScriptElement, kReadWrite },
 			}
 		}
-		// Every story goes into IDML; which characters lack a glyph is no document's data (2026-11-04,
-		// kesMissingGlyphs - the full run's idml-clean cases counted 7 "kmcp" in a page's IDML before this was here).
+		// Every story goes into IDML; which characters lack a glyph is no document's data (kesMissingGlyphs).
 		Provider
 		{
 			kNotSupported,
@@ -4731,7 +4660,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESMissingMarkGlyphsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// ...and which page references' markers stand in a text (2026-12-11, kesPageReferences): IDML holds the markers themselves.
+		// ...and which page references' markers stand in a text (kesPageReferences): IDML holds the markers themselves.
 		Provider
 		{
 			kNotSupported,
@@ -4742,7 +4671,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESPageReferencesPropertyScriptElement, kReadOnly },
 			}
 		}
-		// ...and what InDesign's spelling record marks (2026-11-06, kesSpellingErrors): IDML has no place for it - the record is
+		// ...and what InDesign's spelling record marks (kesSpellingErrors): IDML has no place for it - the record is
 		// InDesign's own, and the words are in the text already.
 		Provider
 		{
@@ -4755,9 +4684,8 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESSpellingErrorsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// The capability catalogue's picks of 2026-11-07: a story's lock (IDML has no place for it - an IDML opened leaves the story
-		// unlocked, said in its help), a cross-reference's state (worked out from the destination on asking) and a placed PDF's facts
-		// (its file's).
+		// A story's lock (IDML has no place for it - an IDML opened leaves the story unlocked, said in its help), a cross-reference's
+		// state (worked out from the destination on asking) and a placed PDF's facts (its file's).
 		Provider
 		{
 			kNotSupported,
@@ -4766,7 +4694,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESLockedPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A story's orientation is in an IDML already, as InDesign's own StoryOrientation (2026-11-12, kesVertical).
+		// A story's orientation is in an IDML already, as InDesign's own StoryOrientation (kesVertical).
 		Provider
 		{
 			kNotSupported,
@@ -4775,7 +4703,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESVerticalPropertyScriptElement, kReadWrite },
 			}
 		}
-		// What a character inks (2026-11-12, kesInk) is read from the drawing: nothing of it goes into an IDML.
+		// What a character inks (kesInk) is read from the drawing: nothing of it goes into an IDML.
 		Provider
 		{
 			kNotSupported,
@@ -4807,7 +4735,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESSpotColorsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A document's name is its file's, or a window title - not IDML's to carry (2026-11-07, kesName).
+		// A document's name is its file's, or a window title - not IDML's to carry (kesName).
 		Provider
 		{
 			kNotSupported,
@@ -4816,7 +4744,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESDocNamePropertyScriptElement, kReadWrite },
 			}
 		}
-		// A style's use is its document's text, which IDML carries already (2026-11-07, kesUseCount).
+		// A style's use is its document's text, which IDML carries already (kesUseCount).
 		Provider
 		{
 			kNotSupported,
@@ -4826,7 +4754,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESUseCountPropertyScriptElement, kReadOnly },
 			}
 		}
-		// The counts are the text's, which IDML carries already (2026-11-07, kesWordCount / kesTextCounts).
+		// The counts are the text's, which IDML carries already (kesWordCount / kesTextCounts).
 		Provider
 		{
 			kNotSupported,
@@ -4837,8 +4765,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESTextCountsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// Whether a spread, a page or an item uses transparency is their settings', which IDML carries already (2026-11-08,
-		// kesUsesTransparency).
+		// Whether a spread, a page or an item uses transparency is their settings', which IDML carries already (kesUsesTransparency).
 		Provider
 		{
 			kNotSupported,
@@ -4850,7 +4777,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESUsesTransparencyPropertyScriptElement, kReadOnly },
 			}
 		}
-		// Where a caret stands is its text's layout, which IDML carries already (2026-11-06, kesCaret / kesCaretLine).
+		// Where a caret stands is its text's layout, which IDML carries already (kesCaret / kesCaretLine).
 		Provider
 		{
 			kNotSupported,
@@ -4861,8 +4788,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESLineBoxesPropertyScriptElement, kReadOnly },
 			}
 		}
-		// Every page item goes into IDML; its W and H are its geometry's, which is there already (2026-11-04, kesWidth/kesHeight -
-		// read-only kesMissingGlyphs went into IDML until it was kept out).
+		// Every page item goes into IDML; its W and H are its geometry's, which is there already (kesWidth/kesHeight).
 		Provider
 		{
 			kNotSupported,
@@ -4875,7 +4801,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESPathLengthPropertyScriptElement, kReadOnly },
 			}
 		}
-		// An image goes into IDML; its pixels are its file's (2026-11-05), and so are its spot channels (2026-11-08).
+		// An image goes into IDML; its pixels are its file's, and so are its spot channels.
 		Provider
 		{
 			kNotSupported,
@@ -4886,8 +4812,8 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESSpotChannelsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A document goes into IDML; how often its recovery data is written is this machine's business (2026-11-08) - and a path
-		// point goes in with its path, its selection being the layout window's (2026-11-08).
+		// A document goes into IDML; how often its recovery data is written is this machine's business - and a path
+		// point goes in with its path, its selection being the layout window's.
 		Provider
 		{
 			kNotSupported,
@@ -4905,7 +4831,7 @@ resource VersionedScriptElementInfo(2)
 			}
 		}
 		// A paragraph's nested and GREP styles go into IDML as its style's (NestedStyle, NestedGrepStyle); the runs they make are
-		// composition's (2026-11-08, kesRunInStyles).
+		// composition's (kesRunInStyles).
 		Provider
 		{
 			kNotSupported,
@@ -4917,7 +4843,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESOverridesPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A table's and a cell's settings go into IDML as InDesign writes them; which of them are its own is the styles' business (2026-12-21).
+		// A table's and a cell's settings go into IDML as InDesign writes them; which of them are its own is the styles' business.
 		Provider
 		{
 			kNotSupported,
@@ -4927,8 +4853,8 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESOverridesPropertyScriptElement, kReadOnly },
 			}
 		}
-		// Its layers go into IDML as InDesign writes them (GraphicLayerOption); its comps are its file's (2026-11-08,
-		// kesLayerComps / kesLayerComp).
+		// Its layers go into IDML as InDesign writes them (GraphicLayerOption); its comps are its file's (kesLayerComps /
+		// kesLayerComp).
 		Provider
 		{
 			kNotSupported,
@@ -4938,7 +4864,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESLayerCompPropertyScriptElement, kReadWrite },
 			}
 		}
-		// A cell goes into IDML; its box is its table's geometry, which is there already (2026-11-05).
+		// A cell goes into IDML; its box is its table's geometry, which is there already.
 		Provider
 		{
 			kNotSupported,
@@ -4947,7 +4873,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESGeometricBoundsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A line is no IDML element, but its text is; what the composer said of it is the composer's (2026-11-04).
+		// A line is no IDML element, but its text is; what the composer said of it is the composer's.
 		Provider
 		{
 			kNotSupported,
@@ -4963,7 +4889,7 @@ resource VersionedScriptElementInfo(2)
 			}
 		}
 		// Every object with a UID goes into IDML with its labels already - InDesign writes them all as <KeyValuePair> (the label
-		// property's INX form, CScriptProvider.cpp:1147-1171); this plug-in's list of them is no second copy (2026-11-05).
+		// property's INX form, CScriptProvider.cpp:1147-1171); this plug-in's list of them is no second copy.
 		Provider
 		{
 			kNotSupported,
@@ -4976,7 +4902,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESLabelsPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A document goes into IDML; what the Pages panel has selected is the panel's (2026-11-05).
+		// A document goes into IDML; what the Pages panel has selected is the panel's.
 		Provider
 		{
 			kNotSupported,
@@ -4995,7 +4921,7 @@ resource VersionedScriptElementInfo(2)
 				Property{ kKESDocumentChangeCountPropertyScriptElement, kReadOnly },
 			}
 		}
-		// A story goes into IDML; how often it changed in this run is this run's (2026-11-06).
+		// A story goes into IDML; how often it changed in this run is this run's.
 		Provider
 		{
 			kNotSupported,
@@ -5010,8 +4936,8 @@ resource VersionedScriptElementInfo(2)
 
 /*
  * The icon a .py has in the Scripts panel (the Python runner's GetFileIcon answers with it): the letters "Py" as a cat - two
- * ears on the P, the y's tail curled up at its end (2026-12-23; the plain letters before) - drawn for this plug-in in one flat grey like the panel's other icons - not the Python logo, whose use the PSF was asked for
- * and did not answer (2026-12-02) - drawn by a script. PNGA / SVGA = the darker grey for a light
+ * ears on the P, the y's tail curled up at its end - drawn by a script for this plug-in, in one flat grey like the panel's
+ * other icons, and not the Python logo, which is a trademark. PNGA / SVGA = the darker grey for a light
  * interface, PNGAD / SVGAD = the lighter grey for a dark one; 16 for the row, 32 for HiDPI, 24 for Windows at 150%.
  * The one picture this half carries: the runner that is asked for it lives here.
  */

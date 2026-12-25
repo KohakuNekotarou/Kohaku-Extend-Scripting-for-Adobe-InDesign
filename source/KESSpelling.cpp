@@ -23,16 +23,13 @@
 #include "ScriptData.h"
 #include "Utils.h"
 
-#include "KESEnumWords.h"				// EnumOf - a word's kind as KesSpellingErrorKind's member
 #include "KESSpelling.h"
-#include "KESScriptingDefs.h"
+#include "KESScriptingDefs.h"			// KesSpellingErrorKind's members
 
 #include <algorithm>
 
 namespace
 {
-const char* const kUnchecked = "unchecked";
-
 /* A story thread the page does not set - hidden by a condition, deleted with Track Changes on, a note (another plug-in's
    StandsInSetAsideText): left out of a story's and a document's answer, as no wavy line of it is on the page. */
 bool IsSetAside(ITextStoryThread* thread)
@@ -41,25 +38,24 @@ bool IsSetAside(ITextStoryThread* thread)
 	return kind == kHiddenTextBoss || kind == kDeletedTextBoss || kind == kNoteDataBoss;
 }
 
-/* The word for a state InDesign draws a wavy line for (another plug-in's words - another plug-in's code), "unchecked" for text not
-   checked yet, nil for the rest (correct, a grammar error's start, a note's anchor, deleted text). */
-const char* KindWord(SpellingState state)
+/* KesSpellingErrorKind's member for a state InDesign draws a wavy line for; kInvalidScriptID for the rest (correct, a grammar
+   error's start, a note's anchor, deleted text). Text not checked yet is AppendUnchecked's. */
+ScriptID KindMember(SpellingState state)
 {
 	switch (state)
 	{
 		case kSpellingError:					// "the beginning of spelling errors" (ISpellingService.h) - read as misspelled, as another plug-in does
-		case kIncorrectWord:					return "misspelled";
-		case kRepeatedWord:						return "repeated";
-		case kUncapitalizedWord:				return "uncapitalized";
-		case kUncapitalizedStartOfSentence:		return "uncapitalized sentence";
-		case kSpellingUnchecked:				return kUnchecked;
-		default:								return nil;
+		case kIncorrectWord:					return en_KESSpellingErrorKindMisspelled;
+		case kRepeatedWord:						return en_KESSpellingErrorKindRepeated;
+		case kUncapitalizedWord:				return en_KESSpellingErrorKindUncapitalized;
+		case kUncapitalizedStartOfSentence:		return en_KESSpellingErrorKindUncapitalizedSentence;
+		default:								return kInvalidScriptID;
 	}
 }
 
 /* One entry: [the text of [start, end), the kind] - the text of the kind InDesign makes for the range (kesPinned's way), the kind
-   KesSpellingErrorKind's member (2026-11-16). */
-void AppendPair(IScriptRequestData* data, ITextModel* model, TextIndex start, TextIndex end, const char* kind, ScriptListData& list)
+   KesSpellingErrorKind's member. */
+void AppendPair(IScriptRequestData* data, ITextModel* model, TextIndex start, TextIndex end, const ScriptID& kind, ScriptListData& list)
 {
 	Utils<ITextScriptUtils> textScripts;
 	if (!textScripts.Exists())
@@ -70,7 +66,7 @@ void AppendPair(IScriptRequestData* data, ITextModel* model, TextIndex start, Te
 		return;
 	ScriptListData pair;
 	pair.push_back(ScriptData(text));
-	pair.push_back(KESEnumWords::EnumOf(KESEnumWords::kSpellingErrorKind, kind));
+	pair.push_back(ScriptData(kind));
 	list.push_back(ScriptData(pair));
 }
 
@@ -81,7 +77,7 @@ void AppendUnchecked(IScriptRequestData* data, ITextModel* model, TextIndex from
 {
 	if (from == to)
 	{
-		AppendPair(data, model, from, to, kUnchecked, list);
+		AppendPair(data, model, from, to, en_KESSpellingErrorKindUnchecked, list);
 		return;
 	}
 	TextIndex at = from;
@@ -96,7 +92,7 @@ void AppendUnchecked(IScriptRequestData* data, ITextModel* model, TextIndex from
 		const TextIndex threadEnd = threadStart + threadSpan;
 		const TextIndex pieceEnd = std::min<TextIndex>(to, threadEnd - 1);
 		if (pieceEnd > at && !(wholeStory && IsSetAside(thread)))
-			AppendPair(data, model, at, pieceEnd, kUnchecked, list);
+			AppendPair(data, model, at, pieceEnd, en_KESSpellingErrorKindUnchecked, list);
 		at = threadEnd;
 	}
 }
@@ -158,8 +154,8 @@ void Walk(IScriptRequestData* data, ITextModel* model, TextIndex from, TextIndex
 			if (pending)
 				AppendUnchecked(data, model, pendingFrom, pendingTo, wholeStory, list);
 			pending = false;
-			const char* const kind = KindWord(state);
-			if (kind != nil)
+			const ScriptID kind = KindMember(state);
+			if (kind != kInvalidScriptID)
 			{
 				InterfacePtr<ITextStoryThread> thread(wholeStory ? model->QueryStoryThread(begin, nil, nil) : nil);
 				if (!(wholeStory && IsSetAside(thread)))

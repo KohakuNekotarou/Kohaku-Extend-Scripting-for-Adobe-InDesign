@@ -95,7 +95,7 @@ KESCaller::DispatchScope::~DispatchScope()
 {
 	--gDispatchDepth;
 	gDispatching = fOuter;
-	if (fOuter == nil)
+	if (gDispatchDepth == 0)
 	{
 		IKESCaller* const c = Caller();
 		if (c != nullptr)

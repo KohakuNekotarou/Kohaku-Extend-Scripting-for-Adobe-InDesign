@@ -943,12 +943,20 @@ bool KESGlyphRuns::GlyphAccess(IPMFont* font, int32 glyph, ScriptData& out, std:
 }
 
 
-void KESGlyphRuns::GlyphsOf(IPMFont* font, const WideString& text, ScriptData& out)
+bool KESGlyphRuns::GlyphsOf(IPMFont* font, const WideString& text, ScriptData& out, std::string& why)
 {
+	// (2026-12-26) A million characters held InDesign for more than eight minutes: ExtendScript builds the answer's array in a time
+	//  that grows with the square of its length, and nothing stops it there (kMostPlaces).
+	if (text.CharCount() > static_cast<int32>(kMostPlaces))
+	{
+		why = std::to_string(text.CharCount()) + " characters - at most " + std::to_string(kMostPlaces) + " are answered at once: a part of them at a time";
+		return false;
+	}
 	std::vector<int32_t> glyphs;
 	for (int32 c = 0; font != nil && c < text.CharCount(); ++c)
 		glyphs.push_back(static_cast<int32>(font->GetGlyphID(text.GetChar(c))));
 	out = Numbers(glyphs);
+	return true;
 }
 
 // End, KESGlyphRuns.cpp.

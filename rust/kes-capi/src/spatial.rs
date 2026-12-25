@@ -5,6 +5,7 @@
 //! with no outline is its rectangle.
 //! Every answer is whole numbers - the things by their places in the list - in the order the question states.
 
+use kid_spatial::bleed::{Page, short_of_bleed};
 use kid_spatial::shape::{self, Outline, PathPoint, Shape};
 use kid_spatial::{Index, Rect, Touch};
 
@@ -301,6 +302,52 @@ pub unsafe extern "C" fn kid_spatial_leaving(
             };
             Ok(of_ids(index_of(t.rects)?.leaving(&edge, outside_too != 0)))
         }))
+    })
+}
+
+/// The edges that were meant to run off a page and stop short of its bleed (kid_spatial::bleed). rects: count * 4; sides: count, the
+/// edges asked of each (1 left, 2 top, 4 right, 8 bottom); pages: page_count * 8 - the trim, then how far the bleed goes past its
+/// left, top, right and bottom. The answer: for each edge two whole numbers - the thing's place, the edge - and two real ones: how far
+/// short it is, and the bleed there.
+///
+/// # Safety
+/// rects, sides and pages null or as long as said.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kid_spatial_short_bleeds(
+    rects: *const f64,
+    sides: *const u8,
+    count: usize,
+    pages: *const f64,
+    page_count: usize,
+    near: f64,
+    tolerance: f64,
+) -> *mut KidAnswer {
+    answered(|| {
+        // SAFETY: passed on from the caller's contract.
+        let (rects, sides, pages) = unsafe {
+            (
+                array_arg(rects, count.saturating_mul(4)),
+                array_arg(sides, count),
+                array_arg(pages, page_count.saturating_mul(8)),
+            )
+        };
+        let whole = rects.len() == count.saturating_mul(4)
+            && sides.len() == count
+            && pages.len() == page_count.saturating_mul(8)
+            && rects.iter().chain(pages).chain([&near, &tolerance]).all(|n| n.is_finite());
+        if !whole {
+            return said(Err(b"the things and the pages are not made of finite numbers".to_vec()));
+        }
+        let things: Vec<Rect> = rects.chunks_exact(4).map(|r| Rect::new(r[0], r[1], r[2], r[3])).collect();
+        let pages: Vec<Page> = pages
+            .chunks_exact(8)
+            .map(|p| Page { trim: Rect::new(p[0], p[1], p[2], p[3]), bleed: [p[4], p[5], p[6], p[7]] })
+            .collect();
+        let mut answer = KidAnswer::yes();
+        for short in short_of_bleed(&things, sides, &pages, near, tolerance) {
+            answer.int(short.thing).int(short.side as u8).real(short.by).real(short.bleed);
+        }
+        said(Ok(answer))
     })
 }
 

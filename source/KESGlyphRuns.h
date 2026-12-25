@@ -79,8 +79,9 @@ namespace KESGlyphRuns
 		the own glyph of comes first, with no features. `font` is on this computer. False with `why` for no glyph of the font. */
 	bool GlyphAccess(IPMFont* font, int32 glyph, ScriptData& out, std::string& why);
 
-	/** font.kesGlyphsOf(text): the font's own glyph of each character, set horizontally. `font` is on this computer. */
-	void GlyphsOf(IPMFont* font, const WideString& text, ScriptData& out);
+	/** font.kesGlyphsOf(text): the font's own glyph of each character, set horizontally. `font` is on this computer. False with
+		`why` for more characters than one answer holds. */
+	bool GlyphsOf(IPMFont* font, const WideString& text, ScriptData& out, std::string& why);
 }
 
 #endif // __KESGlyphRuns_h__

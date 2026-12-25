@@ -4,15 +4,11 @@
 //
 //========================================================================================
 
-// ***** READ THIS FILE AS CP1252, NOT AS THE MACHINE'S ANSI CODE PAGE. *****
+// READ THIS FILE AS CP1252, NOT AS THE MACHINE'S ANSI CODE PAGE.
 //
-// The SDK writes the copyright sign as a raw byte (BuildNumber.h has "\xa9 1999-2025 Adobe..."),
-// and 0xA9 is that sign only in CP1252. rc.exe defaults to the SYSTEM's ANSI code page, which on
-// this machine is CP932, where the same byte is a halfwidth katakana - so without this line the
-// .pln's LegalCopyright reads as mojibake under file Properties > Details. Measured on another plug-in,
-// 2026-08-11.
-// This plug-in's copyright lines are its own and ASCII (kKESCopyright); the code page below stays for any
-// string here that reaches past 0x7F.
+// rc.exe defaults to the SYSTEM's ANSI code page. The SDK writes the copyright sign as a raw byte (0xA9 in BuildNumber.h),
+// which is that sign only in CP1252: in CP932 (Japanese Windows) it is a halfwidth katakana. This plug-in's own copyright lines
+// are ASCII (kKESCopyright); the code page below stays for any string here that reaches past 0x7F.
 #pragma code_page(1252)
 
 #include "WinRezFlags.h"
@@ -20,8 +16,8 @@
 #include "KESID.h"
 
 1 VERSIONINFO
- FILEVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, 0, kBuildNumber
- PRODUCTVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, 0, 0
+ FILEVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, kDotVersionNumberForResource, kBuildNumber
+ PRODUCTVERSION kMajorVersionNumberForResource, kMinorVersionNumberForResource, kDotVersionNumberForResource, 0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -36,11 +32,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            // ***** NOT "Adobe Systems Incorporated", NOR ADOBE'S COPYRIGHT AND PRODUCT. ***** The template
+            // NOT "Adobe Systems Incorporated", NOR ADOBE'S COPYRIGHT AND PRODUCT. The template
             // ships those (the copyright through BuildNumber.h), and a plug-in that keeps them shows up in
             // Explorer and in Task Manager as though Adobe wrote it.
-            // Nothing about loading the plug-in reveals this - it is only visible by reading
-            // (Get-Item KohakuExtendScripting.pln).VersionInfo.
+            // Nothing about loading the plug-in shows it: read (Get-Item KohakuExtendScripting.pln).VersionInfo.
             VALUE "CompanyName", kKESCompanyValue "\0"
             VALUE "FileDescription", kKESProductName " - Adobe InDesign SDK Plug-in\0"
             VALUE "FileVersion", kKESVersion, "\0"

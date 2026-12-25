@@ -15,7 +15,6 @@
 pub mod curve;
 mod functions;
 use kid_order as order;
-pub mod particles;
 pub mod picture;
 pub mod grow;
 mod program;

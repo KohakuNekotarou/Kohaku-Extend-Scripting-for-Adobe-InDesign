@@ -55,11 +55,6 @@ namespace KESItemSize
 		@return false, with why, when it is no page item or it stands nowhere (anchored in overset text). */
 	bool RulersZero(const UIDRef& item, PMPoint& zero, std::string& why);
 
-	/** RulersZero for a place the item does not stand at now (where it stood before a fall): the rulers' zero for `point`, a point
-		on the pasteboard of the item's spread. Nothing is composed.
-		@return false, with why, when the item stands on no spread. */
-	bool RulersZeroAt(const UIDRef& item, const PMPoint& point, PMPoint& zero, std::string& why);
-
 	/** (2026-11-12) The text an item hangs in composed as far as its anchor - before the item's place is read by its matrices.
 		WHY: an item anchored in text stands where its text was LAST COMPOSED, and text is composed when InDesign is idle or
 		something asks - not when a script changes it. Measured (InDesign 21.0.2, a script alone): an anchored frame just made

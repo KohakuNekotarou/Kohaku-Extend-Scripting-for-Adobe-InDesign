@@ -71,6 +71,7 @@
 #include <vector>
 
 // Project includes:
+#include "PDFID.h"					// kPDFExportCmdBoss
 #include "KESID.h"
 #include "KESCmdWatch.h"
 #include "KESDiag.h"				// (test build) stack-of-command - TraceStackOf
@@ -185,6 +186,9 @@ const int32 kMaxLookAheadDepth = 32;
 	delete itself). Overflowing this costs a label and never an answer - see the loop in Remember.
 */
 const size_t kMaxMarksPerUid = 8;
+
+/** And in all, over the databases a UID is named in - each has the room above to itself. */
+const size_t kMaxMarksInAll = 64;
 
 std::mutex				gMutex;
 
@@ -303,10 +307,10 @@ int32					gOwnWorkDepth  = 0;
 std::set<IDataBase*>	gTouchedByUs;
 
 /** A GENERATION PER DATABASE (2026-10-12, verify V2's cache seal): advanced for EVERY command whose item list
-	names the database - ours, a person's, another plug-in's, on any thread. KIDMCPInxCache keeps a document's last
-	known state only while this has not moved. Addresses again, never followed, and erased on the close signal
+	names the database - ours, a person's, another plug-in's, on any thread. What is known of a document
+	(a trial's clone, the values a call reads around) is true only while this has not moved. Addresses again, never followed, and erased on the close signal
 	(ClearTouched) for the same reason as gTouchedByUs. A command with no item list does not advance it - the hole
-	NoteOwnWork documents; the undo-history seal (KESHistorySeal) is the cache's second line. */
+	NoteOwnWork documents; the undo-history seal (KESHistorySeal) is the second line. */
 std::map<IDataBase*, uint64>	gGeneration;
 
 /** One time an object was named by a command.
@@ -329,9 +333,13 @@ struct UidMark
 		"by Replace Text" - once, like a replace of one. Evidence says "x18" for a window inside one call. */
 	int32		fCount;
 	uint64		fCountGen;
+	/** THE DATABASE THE COMMAND NAMED IT IN - a UID names a different object in each. Measured on a book of seven documents: a
+		table of contents made again in one was listed as "touched TextFrame 303 by Delete Hyperlink/Cross-Reference" in a chapter
+		nothing had written to, whose frame 303 a notice alone had named. Compared, never followed. */
+	const IDataBase*	fDb;
 
-	UidMark() : fLast(0), fClass(kInvalidClass), fCount(0), fCountGen(0) {}
-	UidMark(int64 at, ClassID cls, uint64 gen) : fLast(at), fClass(cls), fCount(1), fCountGen(gen) {}
+	UidMark() : fLast(0), fClass(kInvalidClass), fCount(0), fCountGen(0), fDb(nil) {}
+	UidMark(int64 at, ClassID cls, const IDataBase* db, uint64 gen) : fLast(at), fClass(cls), fCount(1), fCountGen(gen), fDb(db) {}
 };
 
 struct UidRecord
@@ -532,6 +540,88 @@ int64									gCallStart = 0;
 	is a caveat to report, not a reason to report nothing.
 */
 int64					gBase          = 0;
+
+/** Notes that a command of class `cls` named this record's UID in `db` at `here`: the mark of that class and that database is
+	moved on, or made.
+	FULL: THE OLDEST MARK MAKES ROOM (2026-10-13). Dropping the new class instead was harmless while every call began with an empty
+	 record; kept across a job, an object named by eight classes in one call (a new frame takes seventeen commands) had no room left
+	 for the next call's - whose report then said "which command named it was not kept" about every object it deleted.
+	 The room is each database's own (kMaxMarksPerUid), under a ceiling for all of them together.
+	NOT COUNTED AS A LOSS: running out of room for one more command NAME costs a label, never the ANSWER - UidRecord::fLastAny is
+	 never capped, so "was this object touched during the window?" is still exactly right. Counting it as incompleteness would switch
+	 the alarm off (measured 2026-08-26: deleting one text frame fires five command classes on its story). */
+void MarkNamed(UidRecord& rec, ClassID cls, const IDataBase* db, int64 here)
+{
+	size_t own = 0, oldestOwn = 0, oldest = 0;
+	for (size_t m = 0; m < rec.fMarks.size(); ++m)
+	{
+		UidMark& mark = rec.fMarks[m];
+		if (mark.fClass == cls && mark.fDb == db)
+		{
+			mark.fLast = here;
+			mark.fCount = (mark.fCountGen == gCallGeneration) ? mark.fCount + 1 : 1;
+			mark.fCountGen = gCallGeneration;
+			return;
+		}
+		if (mark.fLast < rec.fMarks[oldest].fLast)
+			oldest = m;
+		if (mark.fDb == db && (own++ == 0 || mark.fLast < rec.fMarks[oldestOwn].fLast))
+			oldestOwn = m;
+	}
+	if (own >= kMaxMarksPerUid)
+		rec.fMarks.erase(rec.fMarks.begin() + static_cast<std::ptrdiff_t>(oldestOwn));
+	else if (rec.fMarks.size() >= kMaxMarksInAll)
+		rec.fMarks.erase(rec.fMarks.begin() + static_cast<std::ptrdiff_t>(oldest));
+	rec.fMarks.push_back(UidMark(here, cls, db, gCallGeneration));
+}
+
+/** The commands that named a record's UID from `from` on, in words: "Move (0x2c44) x2 + Replace Text (0x230)" - in `db` alone, or in
+	any database when nil. Called with gMutex held.
+	ORDERED BY ClassID, NOT BY WHEN THEY ARRIVED - so that two objects touched by the same set of commands produce the SAME string and
+	 group together. An earlier version kept arrival order on the theory that "the first one is usually the cause". Measured 2026-08-26,
+	 moving 25 frames: the first was kXPItemXPChangedCmdBoss (0x10828), a notification, and the cause was 0x2c26 behind it - so the theory
+	 was wrong AND the varying order split one group of 104 objects into 84 + 20, implying a difference that did not exist.
+	@param perCall IN whether the window is inside one call: how many times is said then (UidMark::fCount). */
+std::string MarksInWords(const UidRecord& rec, int64 from, bool perCall, const IDataBase* db)
+{
+	std::map<uint32, int32> classes;		// (one class of two databases is one, when any is asked for)
+	for (size_t m = 0; m < rec.fMarks.size(); ++m)
+	{
+		const UidMark& mark = rec.fMarks[m];
+		if (mark.fLast >= from && (db == nil || mark.fDb == db))
+			classes[mark.fClass.Get()] += (perCall && mark.fCountGen == gCallGeneration) ? mark.fCount : 0;
+	}
+	std::ostringstream label;
+	for (std::map<uint32, int32>::const_iterator c = classes.begin(); c != classes.end(); ++c)
+	{
+		const uint32 cls = c->first;
+		if (c != classes.begin())
+			label << " + ";
+
+		// SOME COMMANDS HAVE NO NAME AT ALL, and a blank one reads as a rendering fault rather than as a fact. Measured 2026-08-26:
+		// deleting one text frame fired 0xf03 and 0x13f, both nameless. The ClassID is the usable half anyway - it can be grepped for -
+		// so an unnamed command prints as just that.
+		const std::map<uint32, PMString>::const_iterator name = gClassNames.find(cls);
+		if (name != gClassNames.end())
+		{
+			PMString copy(name->second);
+			const std::string plain = copy.GetUTF8String();
+			if (!plain.empty())
+				label << plain << (cls == kWrittenPseudoClass ? "" : " ");
+		}
+
+		if (cls != kWrittenPseudoClass)		// no InDesign class to grep for (NoteWritten)
+			label << "(0x" << std::hex << cls << std::dec << ")";
+		if (c->second > 1 && cls != kWrittenPseudoClass)
+			label << " x" << c->second;
+	}
+
+	// THE OBJECT IS IN, EVEN WHEN THE NAME IS NOT. Reached when more command classes touched this object than are kept per object: the
+	// answer to "was it touched" is still yes, and saying so is what keeps a ceiling in here from being reported as a finding about the
+	// document.
+	return classes.empty() ? std::string("(touched during this window; which command named it was not kept)") : label.str();
+}
+
 
 // (gProcessor - the command processor, held for one call per command - and the three sequence
 //  counters it fed stood here until 2026-10-12; see Touch for why the sequence went.)
@@ -840,6 +930,14 @@ const UIDList* ItemsOf(ICommand* cmd, std::unique_ptr<UIDList>& holder)
 }
 
 
+/** A PDF written from a document's pages: the command names them and changes nothing in them. Counted as an edit, a call that only
+	exported was said to have changed the document, a task start was taken of it, and its nineteen pages stood under the answer. */
+bool IsPDFExport(const ClassID& cls)
+{
+	return cls == kPDFExportCmdBoss || cls == kInteractivePDFExportCmdBoss;
+}
+
+
 void Remember(ICommand* cmd, bool inCall)
 {
 	// THE OLDEST GOES, NOT THE NEWEST - and the old way round was the same failure this file
@@ -930,7 +1028,7 @@ void Remember(ICommand* cmd, bool inCall)
 	// database on a data interface instead. That is not an error and not worth a line in the report -
 	// it is simply a command that does not name its objects.
 	std::unique_ptr<UIDList> labelled;
-	const UIDList* const items = ItemsOf(cmd, labelled);
+	const UIDList* const items = IsPDFExport(touch.fClass) ? nil : ItemsOf(cmd, labelled);
 	if (items != nil)
 	{
 		const int32 count = items->Length();
@@ -1011,45 +1109,7 @@ void Remember(ICommand* cmd, bool inCall)
 				Sight(rec, db, items->At(i));
 
 			// Same command class twice on one object is one fact with two timestamps, not two facts.
-			bool already = false;
-			for (size_t m = 0; m < rec.fMarks.size(); ++m)
-			{
-				if (rec.fMarks[m].fClass == touch.fClass)
-				{
-					rec.fMarks[m].fLast = here;
-					if (rec.fMarks[m].fCountGen == gCallGeneration)
-						++rec.fMarks[m].fCount;
-					else
-					{
-						rec.fMarks[m].fCount = 1;
-						rec.fMarks[m].fCountGen = gCallGeneration;
-					}
-					already = true;
-					break;
-				}
-			}
-			// FULL: THE OLDEST MARK MAKES ROOM (2026-10-13). Dropping the new class instead was harmless while every
-			//  call began with an empty record; kept across a job, an object named by eight classes in one call
-			//  (a new frame takes seventeen commands) had no room left for the next call's - whose report then
-			//  said "which command named it was not kept" about every object it deleted.
-			if (!already && rec.fMarks.size() >= kMaxMarksPerUid)
-			{
-				size_t oldest = 0;
-				for (size_t m = 1; m < rec.fMarks.size(); ++m)
-					if (rec.fMarks[m].fLast < rec.fMarks[oldest].fLast)
-						oldest = m;
-				rec.fMarks.erase(rec.fMarks.begin() + static_cast<std::ptrdiff_t>(oldest));
-			}
-			// NOT COUNTED AS A LOSS, AND THAT DISTINCTION IS THE WHOLE POINT OF THIS CEILING.
-			// Running out of room for a fifth command NAME on an object costs a label. It does not
-			// cost the ANSWER: fLastAny above is never capped, so "was this object touched during
-			// the window?" is still exactly right. Counting it as incompleteness would switch the
-			// alarm off - measured 2026-08-26, deleting one text frame fires five command classes
-			// on its story, so an ordinary delete disarmed the instrument. That is the same shape
-			// of failure as the sixteen-item print cap this index was built to escape, one level
-			// down, and it was reintroduced by the fix for it.
-			if (!already && rec.fMarks.size() < kMaxMarksPerUid)
-				rec.fMarks.push_back(UidMark(here, touch.fClass, gCallGeneration));
+			MarkNamed(rec, touch.fClass, db, here);
 		}
 
 		// ***** THE ONE CHANGE WHOSE CONTENTS LEAVE BEFORE ANY COMMAND CAN NAME THEM *****
@@ -1113,7 +1173,7 @@ void NoteOwnWork(ICommand* cmd)
 	//  Counted here, the copy read as a change: run_extendscript said its script
 	//  ALSO CHANGED a document it exported, and read_extendscript called queueing an export NOT A READ. (The recorder
 	//  still lists the command.)
-	if (::GetClass(cmd) == kCloneDocCmdBoss)
+	if (::GetClass(cmd) == kCloneDocCmdBoss || IsPDFExport(::GetClass(cmd)))
 		return;
 
 	// OUR OWN WORK COVERS EVERY THREAD WHILE IT IS OPEN, not just the main one: a background command
@@ -1135,7 +1195,7 @@ void CountGeneration(ICommand* cmd)
 	IDataBase* const db = items->GetDataBase();
 	if (db == nil)
 		return;
-	if (::GetClass(cmd) == kCloneDocCmdBoss)
+	if (::GetClass(cmd) == kCloneDocCmdBoss || IsPDFExport(::GetClass(cmd)))
 		return;
 	++gGeneration[db];
 }
@@ -1518,32 +1578,15 @@ void KESCmdWatch::NoteWritten(IDataBase* db, const std::map<uint32, uint32>& wri
 			hit = gByUid.insert(std::make_pair(items[i], UidRecord())).first;
 		}
 		UidRecord& rec = hit->second;
-		bool namedThisCall = false;			// a command of this call named it - see gCallStart
+		bool namedThisCall = false;			// a command of this call named it, in this database - see gCallStart
 		for (size_t m = 0; m < rec.fMarks.size() && !namedThisCall; ++m)
-			namedThisCall = (rec.fMarks[m].fClass != pseudo && rec.fMarks[m].fLast >= gCallStart);
+			namedThisCall = (rec.fMarks[m].fDb == db && rec.fMarks[m].fClass != pseudo && rec.fMarks[m].fLast >= gCallStart);
 		if (namedThisCall)
 			continue;
 		if (rec.fLastAny < here)
 			rec.fLastAny = here;
 		NoteDatabase(rec, db, here);
-		bool already = false;
-		for (size_t m = 0; m < rec.fMarks.size() && !already; ++m)
-			if (rec.fMarks[m].fClass == pseudo)
-			{
-				rec.fMarks[m].fLast = here;
-				already = true;
-			}
-		if (already)
-			continue;
-		if (rec.fMarks.size() >= kMaxMarksPerUid)		// the oldest makes room - see Remember
-		{
-			size_t oldest = 0;
-			for (size_t m = 1; m < rec.fMarks.size(); ++m)
-				if (rec.fMarks[m].fLast < rec.fMarks[oldest].fLast)
-					oldest = m;
-			rec.fMarks.erase(rec.fMarks.begin() + static_cast<std::ptrdiff_t>(oldest));
-		}
-		rec.fMarks.push_back(UidMark(here, pseudo, gCallGeneration));
+		MarkNamed(rec, pseudo, db, here);
 	}
 }
 
@@ -1763,7 +1806,7 @@ bool KESCmdWatch::Report(int32 maxRows, std::string& out)
 			o << "\n";
 		}
 		o << "  [i] The first name is InDesign's own, localised; the boss's name beside it (or alone) is from the Debug build's table - a ClassID "
-			 "it does not hold is a command new since InDesign 20 or a plug-in's own: look it up in the SDK's *ID.h (0x232 = kTextPrefix (0x200) "
+			 "it does not hold is a command new since InDesign 21.0 or a plug-in's own: look it up in the SDK's *ID.h (0x232 = kTextPrefix (0x200) "
 			 "+ 50 = kUserApplyAttrCmdBoss).\n";
 	}
 
@@ -1886,12 +1929,9 @@ KESCmdWatch::CommandTally KESCmdWatch::CommandsSince(size_t sinceMark, const IDa
 		kind.fName = copy.GetUTF8String();
 		// (2026-11-26) The boss's name where InDesign gives the command none - (0x846b) x15 read as kFindColorCmdBoss (0x846b) x15 (the
 		//  Debug build's table, KESCmdNames: a binary search, nothing of the object model - safe under the lock).
-		if (kind.fName.empty())
-		{
-			const char* const boss = KESCmdNames::Find(cls);
-			if (boss != nullptr)
-				kind.fName = boss;
-		}
+		kind.fBoss = KESCmdNames::Find(cls);
+		if (kind.fName.empty() && kind.fBoss != nullptr)
+			kind.fName = kind.fBoss;
 		places[cls] = tally.fKinds.size();
 		tally.fKinds.push_back(kind);
 	}
@@ -1938,61 +1978,10 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 			std::ostringstream key;
 			key << "u" << std::hex << it->first;
 
-			// ORDERED BY ClassID, NOT BY WHEN THEY ARRIVED - so that two objects touched by the
-			// same set of commands produce the SAME string and group together.
-			// An earlier version kept arrival order on the theory that "the first one is usually
-			// the cause". Measured 2026-08-26, moving 25 frames: the first was
-			// kXPItemXPChangedCmdBoss (0x10828), a notification, and the cause was 0x2c26 behind
-			// it - so the theory was wrong AND the varying order split one group of 104 objects
-			// into 84 + 20, implying a difference that did not exist.
 			// WITH HOW MANY TIMES, inside one call's window (UidMark::fCount, 2026-10-13): "by Replace Text (0x230) x18".
 			//  A window that spans calls (task_diff's) says no count: a mark counts the call it was last named in.
 			const bool perCall = (from >= gCallStart);
-			std::vector<std::pair<uint32, int32> > classes;
-			for (size_t m = 0; m < it->second.fMarks.size(); ++m)
-			{
-				const UidMark& mark = it->second.fMarks[m];
-				if (mark.fLast >= from)
-					classes.push_back(std::make_pair(mark.fClass.Get(),
-													 (perCall && mark.fCountGen == gCallGeneration) ? mark.fCount : 0));
-			}
-			std::sort(classes.begin(), classes.end());
-
-			std::ostringstream label;
-			int shown = 0;
-			for (size_t m = 0; m < classes.size(); ++m)
-			{
-				const uint32 cls = classes[m].first;
-
-				if (shown)
-					label << " + ";
-
-				// SOME COMMANDS HAVE NO NAME AT ALL, and a blank one reads as a rendering fault
-				// rather than as a fact. Measured 2026-08-26: deleting one text frame fired 0xf03
-				// and 0x13f, both nameless. The ClassID is the usable half anyway - it can be
-				// grepped for - so an unnamed command prints as just that.
-				const std::map<uint32, PMString>::const_iterator name = gClassNames.find(cls);
-				if (name != gClassNames.end())
-				{
-					PMString copy(name->second);
-					const std::string plain = copy.GetUTF8String();
-					if (!plain.empty())
-						label << plain << (cls == kWrittenPseudoClass ? "" : " ");
-				}
-
-				if (cls != kWrittenPseudoClass)		// no InDesign class to grep for (NoteWritten)
-					label << "(0x" << std::hex << cls << std::dec << ")";
-				if (classes[m].second > 1)
-					label << " x" << classes[m].second;
-				++shown;
-			}
-
-			// THE OBJECT IS IN, EVEN WHEN THE NAME IS NOT. Reached when more command classes
-			// touched this object than are kept per object: the answer to "was it touched" is still
-			// yes, and saying so is what keeps a ceiling in here from being reported as a finding
-			// about the document.
-			if (shown == 0)
-				label << "(touched during this window; which command named it was not kept)";
+			const std::string label = MarksInWords(it->second, from, perCall, nil);
 
 			// A LOOK-AHEAD RECORD NO COMMAND EVER NAMED IS NOT A TOUCHED OBJECT, and calling it
 			// one would be the single thing this watcher must never do: claim a change it did not
@@ -2005,7 +1994,7 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 			// and fill fMarks, after which the object is reported exactly like any other.
 			if (!(it->second.fSeenAhead && it->second.fMarks.empty()))
 			{
-				out.fByObject[key.str()] = label.str();
+				out.fByObject[key.str()] = label;
 
 				// AND WHOSE OBJECT IT WAS (2026-10-12): the databases that named this UID inside the window.
 				//  Empty when they were not kept (UidRecord::fDbOverflow) - a reader takes that as any.
@@ -2019,6 +2008,10 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 						if (it->second.fDbMore[m].second >= from)
 							dbs.push_back(it->second.fDbMore[m].first);
 				}
+				// AND WHAT EACH OF THEM DID TO ITS OWN, when more than one named it: KeepOnly takes the one asked about.
+				if (dbs.size() > 1)
+					for (size_t d = 0; d < dbs.size(); ++d)
+						out.fByObjectIn[key.str()].push_back(std::make_pair(dbs[d], MarksInWords(it->second, from, perCall, dbs[d])));
 			}
 
 			// ONLY WHAT WAS PLACED. An object on no page is absent from this map rather than
@@ -2118,6 +2111,11 @@ size_t KESCmdWatch::KeepOnly(Sighting& seen, IDataBase* db, size_t* inApplicatio
 		const bool notKept = (dbs == seen.fDbsOf.end() || dbs->second.empty());
 		if (notKept || std::find(dbs->second.begin(), dbs->second.end(), db) != dbs->second.end())
 		{
+			// (Named in several: what this one's commands did to this one's object.)
+			const std::map<std::string, std::vector<std::pair<IDataBase*, std::string> > >::const_iterator each = seen.fByObjectIn.find(it->first);
+			for (size_t e = 0; each != seen.fByObjectIn.end() && e < each->second.size(); ++e)
+				if (each->second[e].first == db)
+					it->second = each->second[e].second;
 			++it;
 			continue;
 		}

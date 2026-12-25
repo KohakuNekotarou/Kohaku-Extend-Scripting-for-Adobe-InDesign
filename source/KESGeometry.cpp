@@ -26,7 +26,7 @@
 
 #include "KESScriptingDefs.h"
 #include "KESDomGaps.h"				// PointArgument - a point as kesItemAt takes it
-#include "KESEnumWords.h"			// AsWord - KesItemPart's members as the part's words
+#include "KESEnumWords.h"			// MemberOf - KesItemPart's member, or its word
 #include "KESGeometry.h"
 #include "KESItemSize.h"			// ComposeAnchor - an anchored item's place, before it is read
 
@@ -345,6 +345,13 @@ namespace
 
 	const char* const kNoPath = "this item has no path to test - a rectangle, an oval, a polygon, a line, a frame of text or of a "
 								"graphic, or a group of them, has";
+
+	// kesContains' part.
+	const KESEnumWords::Word kPartWords[] = {
+		{ "any", en_KESItemPartAny },
+		{ "fill", en_KESItemPartFill },
+		{ "stroke", en_KESItemPartStroke },
+	};
 }
 
 
@@ -365,23 +372,15 @@ ErrorCode KESGeometry::Contains(IScriptRequestData* data, IScript* script, std::
 	ScriptData partData;
 	if (data->ExtractRequestData(p_KESContainsPart, partData) == kSuccess)
 	{
-		KESEnumWords::AsWord(partData, KESEnumWords::kItemPart);		// KesItemPart's member, or the word as before
-		PMString text;
-		std::string part;
-		if (partData.GetPMString(text) == kSuccess)
-			part = text.GetUTF8String();
-		for (size_t i = 0; i < part.size(); ++i)
-			if (part[i] >= 'A' && part[i] <= 'Z')
-				part[i] = static_cast<char>(part[i] - 'A' + 'a');
-		if (part == "fill")
-			stroke = false;
-		else if (part == "stroke")
-			fill = false;
-		else if (part != "any")
+		switch (KESEnumWords::MemberOf(partData, kPartWords).Get())
 		{
-			why = "part is KesItemPart.FILL (the area the path encloses), KesItemPart.STROKE (the band its stroke paints) or "
-				  "KesItemPart.ANY (either - the default), or \"fill\", \"stroke\" or \"any\"";
-			return kInvalidParameterError;
+			case en_KESItemPartAny:		break;
+			case en_KESItemPartFill:	stroke = false; break;
+			case en_KESItemPartStroke:	fill = false; break;
+			default:
+				why = "part is KesItemPart.FILL (the area the path encloses), KesItemPart.STROKE (the band its stroke paints) or "
+					  "KesItemPart.ANY (either - the default), or \"fill\", \"stroke\" or \"any\"";
+				return kInvalidParameterError;
 		}
 	}
 	// AN ITEM ANCHORED IN TEXT STANDS WHERE ITS TEXT WAS LAST COMPOSED (2026-12-13: asked right after a script put text in

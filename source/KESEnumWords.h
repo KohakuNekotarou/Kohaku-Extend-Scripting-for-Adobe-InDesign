@@ -1,19 +1,14 @@
 ﻿//========================================================================================
 //
-//  KESEnumWords.h - the enumerations of this plug-in's DOM additions (2026-11-16): each member with the word its method
-//  or property worked with before. InDesign's own enumeration where one fits (EndJoin, LocationOptions, ExportLayerOptions,
-//  the export colour spaces); this plug-in's where none does (en_KES... in KESScriptingDefs.h, the Enum blocks at the
-//  end of KES.fr's first resource).
+//  KESEnumWords.h - an argument that is an enumeration's member, or a word for it.
 //
-//  A METHOD TAKES THE MEMBER OR ITS OLD WORD: AsWord turns a member into its word, so the code after it reads the word as it
-//   always did - and refuses, in its own words, what it always refused. A member the table has no word for becomes kNotAMember,
-//   a word no method takes, so that code refuses it too (LocationOptions.AT_END to kesMove, EPSColorSpace.UNCHANGED_COLOR_SPACE
-//   to kesExportTIFF). Not "": kmcpMark reads "" as its default style, and would have drawn one without a word.
-//  A PROPERTY GIVES THE MEMBER: EnumOf turns the word the code worked out into the member - or keeps the word, a string, when
-//   the table has none (nothing is lost; the suite "enumerations" fails on it).
-//  MEASURED (InDesign 21.0.2, 2026-11-16): the colour spaces of
-//   the EPS, PNG and JPEG exports share their codes - RGB 'cRGB' (en_RGBcolor), CMYK 'CMYK' (en_CMYKcolor), GRAY 'iGry'
-//   (en_UIGray) - so one table answers for each of them; and the other members are ScriptingDefs.h's.
+//  A value out of a fixed set is an enumeration to a script: InDesign's own where one fits (EndJoin, LocationOptions, the export
+//  colour spaces), this plug-in's where none does (en_KES... in KESScriptingDefs.h, the Enum blocks at the end of KES.fr's first
+//  resource). The code works with the members' codes, as the SDK's samples do (framelabel, snapshot): a property gives its member
+//  out of the value it read. Some arguments take a word as well ("miter" for EndJoin.MITER_END_JOIN).
+//
+//  Such an argument's words stand where it is read, beside the switch that takes the members and the sentence that refuses the
+//  rest: an array of KESEnumWords::Word.
 //
 //========================================================================================
 
@@ -21,53 +16,29 @@
 #ifndef __KESEnumWords_h__
 #define __KESEnumWords_h__
 
-#include "IPMUnknown.h"
+#include "ScriptIDEnumMap.h"
 
-#include <cstddef>
 #include <string>
-
-#include "KESDoor.h"			// KES_API
-
-class ScriptData;
 
 namespace KESEnumWords
 {
-	struct Word
+	/** Words and their members: the SDK's map. */
+	typedef ScriptIDMap<std::string> Table;
+
+	/** One word, in small letters, and its member. */
+	typedef Table::Entry Word;
+
+	/** The member `value` holds - as an enumeration's or as its number - or the one whose word it is, in capitals or not;
+		kInvalidScriptID when it is none of these. A member is handed on whether `words` has it or not: what the caller's switch
+		does not take, it refuses. */
+	ScriptID MemberOf(const ScriptData& value, const Table& words);
+
+	/** The same, with the words as they are written. (The SDK's map is told its size in bytes: it is taken from the array here.) */
+	template <size_t count>
+	ScriptID MemberOf(const ScriptData& value, const Word (&words)[count])
 	{
-		uint32		fID;		// the member's four characters
-		const char*	fWord;		// the word the code works with
-	};
-	struct Table
-	{
-		const Word*	fWords;
-		size_t		fCount;
-	};
-
-	// InDesign's own.
-	extern const Table kEndJoin;				// EndJoin - kesOffsetPath's joins: miter, round, bevel
-	extern const Table kLocation;				// LocationOptions - kesMove's and kesDuplicate's position: before, after
-	extern const Table kColorSpace;				// EPSColorSpace / PNGColorSpaceEnum (JpegColorSpaceEnum alike) - kesExportTIFF's: rgb, cmyk, gray
-	// This plug-in's.
-	extern const Table kShapeName;				// KesShapeName - kesShape's name
-	extern const Table kItemPart;				// KesItemPart - kesContains' part
-	extern const Table kTightness;				// KesTightness - line.kesTightness
-	extern const Table kKinsoku;				// KesKinsoku - line.kesKinsoku (2026-12-10)
-	extern const Table kDestinationState;		// KesDestinationState - crossReferenceSource.kesDestinationState
-	extern const Table kPlugInState;			// KesPlugInState - app.kesPlugIns' state
-	extern const Table kPlugInImportance;		// KesPlugInImportance - document.kesPlugInsWithData's importance
-	extern const Table kSpellingErrorKind;		// KesSpellingErrorKind - kesSpellingErrors' kind
-	extern const Table kEpubPageBreakSource;	// KesEpubPageBreakSource - document.kesEpubPageBreakSource
-	extern const Table kPlugInKind;				// KesPlugInKind - app.kesPlugInList's kind (2026-11-25)
-
-	/** The word a member of another enumeration becomes in AsWord: "another enumeration's member" - no method takes it. */
-	extern const char* const kNotAMember;
-
-	/** `value` as its word when it holds a member: one of `table`'s becomes its word, a string; any other becomes kNotAMember. A
-		value that holds no member is left as it is. */
-	KES_API void AsWord(ScriptData& value, const Table& table);
-
-	/** The member of `table` whose word is `word`, compared as given; `word` itself, a string, when the table has none. */
-	ScriptData EnumOf(const Table& table, const std::string& word);
+		return MemberOf(value, Table(words, sizeof(words)));
+	}
 }
 
 #endif // __KESEnumWords_h__

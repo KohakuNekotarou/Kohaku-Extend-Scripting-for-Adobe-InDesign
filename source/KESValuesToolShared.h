@@ -12,6 +12,7 @@
 #ifndef __KESValuesToolShared_h__
 #define __KESValuesToolShared_h__
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 
 class IDataBase;
 class IDocument;
+namespace KESReach { struct Same; }
 
 namespace KESValuesTool
 {

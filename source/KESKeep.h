@@ -8,11 +8,11 @@
 //  (CDataExchangeController). Not the clipboard (the person's), not the selection, not
 //  a document (a hidden one shows in app.documents and sends the open and close events). take / list / describe /
 //  put_back / drop / drop_all.
-//  HOW - the measured ways of copy-mechanism-research and KESTaskStore: IN, page items by ONE kCopyCmdBoss into the
+//  HOW - the measured ways of copy-mechanism-research: IN, page items by ONE kCopyCmdBoss into the
 //   store's page item handler, text by ITextUtils::QueryCopyStoryToEndCommand into a new story of the store; OUT, page
 //   items by kDuplicateCmdBoss onto a spread layer of the active document (offset 0: they land where they stood on their
 //   spread), text by QueryCopyStoryCommand into a story at an index - one command, one undo step of the person's.
-//   kDuplicateCmdBoss INTO a store crashed InDesign (KESTaskStore.h) - never used that way. A text range must lie in
+//   kDuplicateCmdBoss INTO a store crashed InDesign (measured) - never used that way. A text range must lie in
 //   one story thread (a copy across threads crashed - copy-mechanism-research rule 2): checked before the copy.
 //  ONE STORE A COPY, its scrap named "temp": InDesign makes that scrap's file as a temporary one of a unique name and
 //   deletes it when the store is let go (any other name's file stays in InDesign's Caches folder after InDesign quits -

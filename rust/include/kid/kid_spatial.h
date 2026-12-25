@@ -50,6 +50,14 @@ KidAnswer* kid_spatial_duplicates(const KidThings* things, double tolerance);
    outside_too not 0, the ones wholly outside it. The answer: their places, smallest first. */
 KidAnswer* kid_spatial_leaving(const KidThings* things, const double* boundary, int32_t outside_too);
 
+/* The edges that were meant to run off a page and stop short of its bleed. rects: count * 4; sides: count, the edges asked of
+   each thing (1 left, 2 top, 4 right, 8 bottom); pages: page_count * 8 - the trim's left, top, right, bottom, then how far the
+   bleed goes past each of them. An edge farther than near inside the trim was not meant for the page's edge; one within
+   tolerance of the bleed reaches it. The answer: for each edge two whole numbers - the thing's place, the edge - and two real
+   ones: how far short it is, and the bleed there. */
+KidAnswer* kid_spatial_short_bleeds(const double* rects, const uint8_t* sides, size_t count, const double* pages, size_t page_count,
+									double near_trim, double tolerance);
+
 #ifdef __cplusplus
 }
 #endif
