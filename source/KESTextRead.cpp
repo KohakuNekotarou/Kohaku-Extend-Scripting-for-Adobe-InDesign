@@ -234,6 +234,36 @@ void KESTextRead::WholeCodePoints(ITextModel* model, std::vector<int32>& into)
 }
 
 
+std::vector<int32> KESTextRead::IndexesOf(ITextModel* model, const std::vector<int32>& characters)
+{
+	std::vector<int32> out(characters.size(), kInvalidTextIndex);
+	const int32 most = characters.empty() ? -1 : *std::max_element(characters.begin(), characters.end());
+	if (model == nil || most < 0)
+		return out;
+	std::multimap<int32, size_t> wanted;		// the DOM's number -> which of characters it is
+	for (size_t i = 0; i < characters.size(); ++i)
+		wanted.insert(std::make_pair(characters[i], i));
+	const TextIndex end = model->GetPrimaryStoryThreadSpan();
+	TextIterator it(model, 0);
+	int32 number = 0;
+	for (TextIndex at = 0; at <= end && number <= most; ++at)
+	{
+		if (at < end && (*it).GetValue() == static_cast<uint32>(kTextChar_TableContinued))
+		{
+			++it;
+			continue;
+		}
+		const std::pair<std::multimap<int32, size_t>::const_iterator, std::multimap<int32, size_t>::const_iterator> here = wanted.equal_range(number);
+		for (std::multimap<int32, size_t>::const_iterator w = here.first; w != here.second; ++w)
+			out[w->second] = at;
+		++number;
+		if (at < end)
+			++it;
+	}
+	return out;
+}
+
+
 
 
 /* DescribeAttributes

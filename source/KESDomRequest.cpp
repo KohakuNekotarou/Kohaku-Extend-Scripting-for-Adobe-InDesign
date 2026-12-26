@@ -1549,7 +1549,7 @@ namespace
 				"nextItem", "previousItem",
 				"extractLabel", "resolve", "toSpecifier", "toSource", "getElements", "select", "addEventListener",
 				"removeEventListener", "asynchronousExportFile", "print",
-				"kesQuery", "kesXPath", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
+				"kesQuery", "kesXPath", "kesCheckReferences", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
 				"kesColorsAt", "kesInksAt", "kesContains", "kesOverlaps", "kesIdmlValue", "kesListObjects", "kesPinned",
 				"kesLayoutWindow", "kesHyphenate", "kesWorkOut", "kesShowNow", "kesSendSelection", "kesKeep",
 				// (on the screen alone - nothing goes into the document)
@@ -1566,7 +1566,7 @@ namespace
 		static bool ReachesAnyDocument(const std::string& op, const std::string& kind, const std::string& name)
 		{
 			if (kind == "Book" || kind == "BookContent")
-				return op == "set" || name == "synchronize" || name == "repaginate" || name.compare(0, 6, "update") == 0;
+				return op == "set" || name == "synchronize" || name == "repaginate" || name == "kesUpdateReferences" || name.compare(0, 6, "update") == 0;
 			if (op == "set")
 				return false;
 			if (kind == "MenuAction" || kind == "ScriptMenuAction")

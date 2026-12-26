@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-456 codes in version 0.4.2: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 49 not
+458 codes in version 0.4.3: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 51 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -51,7 +51,9 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKDv` | Method | kes overlaps | PageItem | Registered (2026-12-11) |  |
 | `eKDw` | Method | kes pinned | Application | Registered (2026-12-11) |  |
 | `eKDx` | Method | kes delete shortcut set | Application | Registered (2026-12-11) |  |
+| `eKEC` | Method | kes check references | Book, Document | Not registered yet |  |
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
+| `eKEU` | Method | kes update references | Book, Document | Not registered yet |  |
 | `eKEV` | Method | kes validate file | Application | Not registered yet |  |
 | `eKEa` | Method | kes add recent files | Application | Not registered yet |  |
 | `eKEb` | Method | kes short bleeds | Document, Spread, MasterSpread | Not registered yet |  |

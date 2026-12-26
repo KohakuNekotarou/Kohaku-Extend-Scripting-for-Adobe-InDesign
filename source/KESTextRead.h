@@ -51,6 +51,11 @@ namespace KESTextRead
 		included, unlike ReadStory: one entry a text index. */
 	KES_API void WholeCodePoints(ITextModel* model, std::vector<int32>& into);
 
+	/** Where the body's characters stand in the model, by the DOM's count of them: a table after its first row's character is counted
+		once by the DOM and once a row by the model. One past the last character answers the body's end.
+		@param characters IN the DOM's numbers. @return as many text indexes, kInvalidTextIndex for one the body does not have. */
+	KES_API std::vector<int32> IndexesOf(ITextModel* model, const std::vector<int32>& characters);
+
 
 	/** What a list of text attributes says about itself - "Size : 18 Q; Tracking : 50" - in InDesign's own words
 		(IAttrReport, the API behind Style Options' "Settings" list): the one description the overrides above use, handed

@@ -80,6 +80,7 @@
 #include "KESCaret.h"			// text.kesCaret / kesCaretLine - where a text's caret stands
 #include "KESMissingGlyphs.h"	// story.kesMissingGlyphs, kesMissingMarkGlyphs
 #include "KESPageReferences.h"	// story / text .kesPageReferences
+#include "KESCheckReferences.h"	// book / document.kesCheckReferences, kesUpdateReferences
 #include "KESSpelling.h"		// story / document / text .kesSpellingErrors
 #include "KESItemSize.h"		// pageItem.kesWidth / kesHeight
 #include "KESLineViolations.h"	// line.kesHjViolation and its three siblings
@@ -1378,6 +1379,17 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 			result = KESSpatial::DuplicateItems(methodID, data, script, why);
 		if (result != kSuccess)
 			return Throw(result, why.empty() ? std::string("it could not be asked") : why);
+		return result;
+	}
+
+	if (methodID.Get() == e_KESCheckReferences || methodID.Get() == e_KESUpdateReferences)
+	{
+		// book / document.kesCheckReferences(), kesUpdateReferences() (KESCheckReferences); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = (methodID.Get() == e_KESCheckReferences) ? KESCheckReferences::Check(methodID, data, script, why)
+																		 : KESCheckReferences::Update(methodID, data, script, why);
+		if (result != kSuccess)
+			return Throw(result, why.empty() ? std::string("the references could not be asked") : why);
 		return result;
 	}
 

@@ -467,6 +467,8 @@ enum KESScriptMembers
 	e_KESItemsLeaving			= 'eKEl',	// l=leaving - document.kesItemsLeaving([edge][, outsideToo][, stroke])
 	e_KESDuplicateItems			= 'eKEd',	// d=duplicates - document.kesDuplicateItems([tolerance])
 	e_KESShortBleeds			= 'eKEb',	// b=bleed - document.kesShortBleeds() (KESShortBleed)
+	e_KESCheckReferences		= 'eKEC',	// C=Check - book / document.kesCheckReferences() (KESCheckReferences)
+	e_KESUpdateReferences		= 'eKEU',	// U=Update - book / document.kesUpdateReferences()
 	e_KESWithViewsHeld			= 'eKEh',	// h=held - app.kesWithViewsHeld(job); its argument is p_KESJob
 	p_KESJob						= 'pKEj',	// j=job - the function or script text of kesWithViewsHeld and of kesTrial: one name, one code
 	p_KESSpatialBy				= 'pKEb',	// b=by - "shape" or "bounds"

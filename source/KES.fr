@@ -2391,6 +2391,36 @@ resource VersionedScriptElementInfo(1)
 			{
 			}
 		}
+		Method
+		{
+			kKESCheckReferencesMethodScriptElement,
+			e_KESCheckReferences,
+			"kes check references",			// name -> book.kesCheckReferences()
+			"On a book (its chapters together) or a document: what in its cross-references, contents, lists of figures and index no longer agrees with its text, asked at once - [[kind, document, page, what, now, should], ...], every one a string. Kinds: \"reference\" (a cross-reference out of date, or going to nothing), \"contents\" (a line of a contents or a list of figures with another page or other words than the paragraph it was made of, one left out, one nothing in the text says), \"index\" (a topic whose pages are not its markers', one left out, a line no marker says), \"typed to nothing\" (\"see section 4.9\" typed by hand where the book has none), \"typed\" (\"see page 12\" typed by hand, not a cross-reference: it stays as it is when the page moves), \"number\" (a caption's number given twice, left out or not in the pages' order), \"pages\" (a page number two chapters have), \"chapter\" (one that could not be read), and last \"read\": what was compared with what, and what was not. Nothing is changed; a book's chapters that are not open are opened with no window and closed again. kesUpdateReferences makes them agree. Without this plug-in it is undefined.",
+			VariableArrayType( kVariableLength ){ StringArrayType( 6 ) }, "[[kind, document, page, what, now, should], ...]",
+			{
+			}
+		}
+		Method
+		{
+			kKESUpdateReferencesMethodScriptElement,
+			e_KESUpdateReferences,
+			"kes update references",			// name -> book.kesUpdateReferences()
+			"On a book (its chapters together) or a document: the page, chapter and paragraph numbers, then the cross-references, the contents, the lists of figures and the index that no longer agree with the text (kesCheckReferences) made again, till a contents that grew by a page has moved every number after it: [[done, kind, document, page, what, was, now], ...], every one a string - done is \"updated\", \"left\" (what still does not agree: a destination that is gone, a place typed by hand that is not there, a contents that no longer fits its frames), \"failed\" or \"read\". A CONTENTS OR AN INDEX MADE AGAIN LOSES WHAT WAS TYPED INTO IT BY HAND: its rows say what each such line read. One that agrees already is not made again. A book's chapters are to be open (it is refused, with their names, when one is not); nothing is saved, and what it changes is one undo step of each document. Without this plug-in it is undefined.",
+			VariableArrayType( kVariableLength ){ StringArrayType( 7 ) }, "[[done, kind, document, page, what, was, now], ...]",
+			{
+			}
+		}
+		Provider
+		{
+			kKESScriptProviderBoss,
+			{
+				Object{ kBookObjectScriptElement },
+				Object{ kDocumentObjectScriptElement },
+				Method{ kKESCheckReferencesMethodScriptElement },
+				Method{ kKESUpdateReferencesMethodScriptElement },
+			}
+		}
 		// One spread's alone: what a person at a layout asks of "this spread".
 		Provider
 		{

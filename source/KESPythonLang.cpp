@@ -57,6 +57,7 @@
 #include "KESLog.h"				// AddOutput - what a script printed where nobody was reading
 #include "KESPythonModule.h"		// the module "indesign", as text
 #include "KESScriptingDefs.h"
+#include "KESXRefPause.h"		// InDesign's idle check of the cross-references waits while a script runs
 #include "MeasurementSystemID.h"	// kPointsBoss ... - UnitNamed
 
 #include <windows.h>
@@ -341,6 +342,7 @@ namespace
 			return;
 		gTicking = true;
 		const ErrorCode before = ErrorUtils::PMGetGlobalErrorCode();
+		KESXRefPause::Hold();		// (not that one: it opens and closes other documents, and marks this script's as changed)
 		runner->HandleIdleTasks();
 		const bool cancel = (runner->CheckForUserCancel() != kFalse);
 		gTicking = false;
@@ -635,6 +637,7 @@ namespace
 	struct ScriptActive
 	{
 		InterfacePtr<IScriptEngine> engine;
+		const KESXRefPause::Run checksWait;		// (a run's, a file's and a called back function's alike)
 		explicit ScriptActive(IPMUnknown* boss) : engine(boss, UseDefaultIID())
 		{
 			if (engine != nil)

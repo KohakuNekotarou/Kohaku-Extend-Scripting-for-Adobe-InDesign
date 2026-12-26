@@ -80,11 +80,21 @@ void Tell(KESDocWatch::Moment moment, ISignalMgr* signalMgr)
 	original's - InDesign opens the new file unseen, saves it and closes it, and each of the three is signalled as any document's
 	is: "opened x and closed it again", "saved with no task start". Known by the file the before signal names, then by its
 	database until it closes. Main thread only.
-	LET GO AT A SCRIPT'S START AND END TOO: a copy that failed may send no after signal, and its file, opened later by a person,
-	is a document that came. */
+	LET GO AT THE END OF THE SCRIPT THAT ASKED FOR IT TOO: a copy that failed may send no after signal, and its file, opened later
+	by a person, is a document that came. The scripts that begin and end while the copy is written - an afterOpen listener's runs in
+	the middle of it - are counted, and let go of nothing. */
 std::string gCopyPath;				///< the file being written, UTF-8; empty when none is
 IDataBase* gCopyDb = nil;			///< the copy, open - compared, never followed
 bool gCopyClosing = false;			///< its close has begun: the after-close signal names no document
+int gCopyScripts = 0;				///< the scripts begun since the copy was asked for, and not ended
+
+void LetGoOfTheCopy()
+{
+	gCopyPath.clear();
+	gCopyDb = nil;
+	gCopyClosing = false;
+	gCopyScripts = 0;
+}
 
 /** Whether this signal is about the copy a Save a Copy under way is writing. */
 bool IsCopyBeingWritten(const ServiceID& id, ISignalMgr* signalMgr)
@@ -96,17 +106,22 @@ bool IsCopyBeingWritten(const ServiceID& id, ISignalMgr* signalMgr)
 		case kBeforeSaveACopyDocSignalResponderService:
 		{
 			InterfacePtr<IDocumentSignalData> data(signalMgr, UseDefaultIID());
+			LetGoOfTheCopy();
 			gCopyPath = (data != nil) ? FileUtils::SysFileToPMString(data->GetFile()).GetUTF8String() : std::string();
-			gCopyDb = nil;
-			gCopyClosing = false;
 			return false;
 		}
 		case kAfterSaveACopyDocSignalResponderService:
+			LetGoOfTheCopy();
+			return false;
 		case kBeforeRunScriptSignalResponderService:
+			if (!gCopyPath.empty())
+				++gCopyScripts;
+			return false;
 		case kAfterRunScriptSignalResponderService:
-			gCopyPath.clear();
-			gCopyDb = nil;
-			gCopyClosing = false;
+			if (gCopyScripts > 0)
+				--gCopyScripts;
+			else
+				LetGoOfTheCopy();
 			return false;
 
 		case kAfterOpenDocSignalResponderService:

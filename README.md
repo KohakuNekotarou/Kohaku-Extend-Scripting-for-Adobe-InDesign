@@ -20,6 +20,7 @@ var doc = app.activeDocument;
 doc.kesShortBleeds();                       // what stops short of the bleed, at which edge, and by how much
 doc.stories[0].kesMissingGlyphs;            // the characters that would print as pink boxes
 doc.kesQuery("select style, count(*) from paragraphs group by style");   // which styles are used, and how often
+doc.kesCheckReferences();                   // cross-references, contents and index that no longer agree with the text
 doc.stories[0].kesVertical = true;          // vertical Japanese, in the English edition of InDesign too
 doc.pages[0].kesExportWebP(new File(Folder.desktop + "/page-1.webp"));
 doc.rectangles[0].kesShape("rose");         // the frame's path becomes a curve drawn by a formula
@@ -42,7 +43,7 @@ frame.texts[0].convertToTable()
 You do not have to build it. The plug-in made from this source is in the [download](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases) of **Kohaku MCP for Adobe InDesign**, the MCP server for Claude Code that is built on it - and it works **without that server, and without any AI**.
 
 ```text
-KohakuMCPforInDesign-0.4.2.zip
+KohakuMCPforInDesign-0.4.3.zip
   Win64_KohakuMCPforInDesign
     KohakuExtendScripting      this plug-in: the script functions and Python - works alone
     KohakuMCPforInDesign       the MCP server for Claude Code - needs the folder above
@@ -55,7 +56,7 @@ This is a test version, before it goes to Adobe Exchange. It is free, and comes 
 
 ## The source
 
-This is the source of version 0.4.2, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
+This is the source of version 0.4.3, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
 
 ### What is not in it
 

@@ -16,7 +16,7 @@
 
 #define kKESCompanyValue	"Kohaku Company"	// Company name displayed externally (the Missing Plug-in dialog, the .rc files).
 #define kKESProductName		"Kohaku Extend Scripting for Adobe InDesign"	// What a person reads: Help > Manage Plug-ins, File Properties > Details.
-#define kKESVersion			"0.4.2"		// The product's version, one number in both halves and in Kohaku MCP for Adobe InDesign, whose zip holds both (0.4.0 = the first of this name).
+#define kKESVersion			"0.4.3"		// The product's version, one number in both halves and in Kohaku MCP for Adobe InDesign, whose zip holds both (0.4.0 = the first of this name).
 #define kKESCopyright		"Copyright (c) 2026 Kohaku Company. All rights reserved."	// Both .rc files: this plug-in's own line, not the SDK's.
 
 // The halves' internal names, which are the names of their files too: KohakuExtendScripting.pln and KohakuExtendScriptingUI.pln, each with

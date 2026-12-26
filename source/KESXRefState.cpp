@@ -7,6 +7,7 @@
 #include "VCPlugInHeaders.h"
 
 #include "IApplication.h"
+#include "IDataBase.h"					// SaveRestoreModifiedState - reading leaves a clean document clean
 #include "IDocument.h"
 #include "IDocumentList.h"
 #include "IHyperlink.h"
@@ -211,10 +212,11 @@ ErrorCode KESXRefState::Get(IScriptRequestData* data, IScript* script, const Scr
 	if (propID.Get() == p_KESOutOfDate)
 	{
 		// CHECKED FIRST WHEN IT NEEDS A CHECK, as InDesign's Hyperlinks panel does when idle: right after the destination changed,
-		//  IsOutOfDate() still says false (measured). CheckXRefStatus neither marks the document modified nor adds an undo step
-		//  (measured on a saved document).
+		//  IsOutOfDate() still says false (measured). CheckXRefStatus adds no undo step, and marks the document modified when what it finds
+		//  is new (measured: a reference into another document, its heading changed) - a read leaves a saved document saved.
 		if (info->NeedStatusCheck())
 		{
+			IDataBase::SaveRestoreModifiedState keepClean(db);
 			bool16 linkChanged = kFalse;
 			(void)info->CheckXRefStatus(linkChanged);
 		}

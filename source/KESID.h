@@ -177,7 +177,9 @@ DECLARE_PMID(kImplementationIDSpace, kKESTouchedImpl, kKESPrefix + 29)
 DECLARE_PMID(kScriptInfoIDSpace, kKESShortBleedsMethodScriptElement, kKESPrefix + 0)	// document.kesShortBleeds() (KESShortBleed)
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskLooksMethodScriptElement, kKESPrefix + 1)		// document.kesTaskLooks() (KESTaskCompareDom)
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStoriesMethodScriptElement, kKESPrefix + 2)	// document.kesTaskStories()
-// next free ScriptInfoID: kKESPrefix + 3 (to + 255: both halves' - the UI half declares none)
+DECLARE_PMID(kScriptInfoIDSpace, kKESCheckReferencesMethodScriptElement, kKESPrefix + 3)		// book / document.kesCheckReferences() (KESCheckReferences)
+DECLARE_PMID(kScriptInfoIDSpace, kKESUpdateReferencesMethodScriptElement, kKESPrefix + 4)	// book / document.kesUpdateReferences()
+// next free ScriptInfoID: kKESPrefix + 5 (to + 255: both halves' - the UI half declares none)
 
 // app.kesTaskStart() / document.kesTaskStart() - takes the task-start copy (KESScriptingDefs.h says why it is a method).
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStartMethodScriptElement, kKESOldBand1Prefix + 10)

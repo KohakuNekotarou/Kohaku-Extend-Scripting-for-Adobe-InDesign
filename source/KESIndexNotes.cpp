@@ -13,18 +13,15 @@
 #include "IDocument.h"
 #include "IItemStrand.h"				// CollectOwnedItems - a story's notes
 #include "INoteData.h"					// a note's author, times and whether it is collapsed
-#include "IParcelList.h"				// GetParcelFrameUID - the column a parcel is set in
 #include "IStoryList.h"
 #include "ITableTextContainer.h"		// GetAnchorTextIndex - where a cell's table stands
 #include "ITextModel.h"
-#include "ITextParcelList.h"			// GetParcelContaining - the parcel a character is set in
 #include "ITextStoryThread.h"			// a note's own text; the thread a character stands in
 
 #include "ConditionalTextID.h"			// kHiddenTextBoss
 #include "IDTime.h"
 #include "InCopySharedID.h"				// kNoteDataBoss, kDeletedTextBoss
 #include "OwnedItemDataList.h"
-#include "ParcelKey.h"
 #include "PersistUtils.h"				// ::GetDataBase, ::GetUID
 #include "TablesID.h"					// kTableModelBoss - a table's cells are threads of its model
 #include "TextID.h"						// kOwnedItemStrandBoss, kFootnoteReferenceBoss
@@ -34,7 +31,7 @@
 #include <cstdio>
 
 #include "KESIndexNotes.h"
-#include "KESTouchedPages.h"			// PageOfItem - a text column's page
+#include "KESTouchedPages.h"			// PageOfText
 #include "KESVerifyShared.h"		// PageName - "p.3", "master A-Master"
 
 namespace
@@ -103,26 +100,11 @@ void PlaceOf(ITextModel* model, TextIndex at, std::string& place, bool& hidden)
 	}
 }
 
-/** The page the character at `at` is set on, as the reports name it - "" when it is overset or set nowhere. The parcel route
-	(KIDMCPRubyWhere's QueryColumnAt: no composing on to it - IFrameList::QueryFrameContaining did, and crashed another plug-in in a new
-	table's first cell); the end of a story leans left. */
+/** The page the character at `at` is set on, as the reports name it - "" when it is overset or set nowhere. */
 std::string PageOfText(ITextModel* model, TextIndex at)
 {
-	IDataBase* const db = (model != nil) ? ::GetDataBase(model) : nil;
-	if (db == nil || at < 0 || at > model->TotalLength())
-		return std::string();
-	InterfacePtr<ITextParcelList> tpl(model->QueryTextParcelList(at));
-	InterfacePtr<IParcelList> pl(tpl, UseDefaultIID());
-	if (tpl == nil || pl == nil)
-		return std::string();
-	ParcelKey key = tpl->GetParcelContaining(at);
-	if (!key.IsValid() && at > 0)
-		key = tpl->GetParcelContainingLeanLeft(at);
-	if (!key.IsValid())
-		return std::string();
-	const UID column = pl->GetParcelFrameUID(key);
-	const UID page = (column != kInvalidUID) ? KESTouchedPages::PageOfItem(db, column) : kInvalidUID;
-	return (page != kInvalidUID) ? KESVerify::PageName(db, page.Get()) : std::string();
+	const UID page = KESTouchedPages::PageOfText(model, at);
+	return (page != kInvalidUID) ? KESVerify::PageName(::GetDataBase(model), page.Get()) : std::string();
 }
 
 /** A note's own words: its thread's text, the closing return left out (a story thread ends with one). */

@@ -15,10 +15,13 @@
 #define __KESTouchedPages_h__
 
 #include "UIDRef.h"
+#include "CTextEnum.h"			// TextIndex
 
 #include <string>
 
 #include "KESDoor.h"			// KES_API
+
+class ITextModel;
 
 namespace KESTouchedPages
 {
@@ -35,6 +38,12 @@ namespace KESTouchedPages
 		 to build, and GetOwnerPageUID walked such a half-built hierarchy into an access violation
 		 (2026-09-12). */
 	KES_API UID PageOfItem(IDataBase* db, UID uid);
+
+	/** The page the character at `at` of a story is set on - a table cell's, a footnote's or a note's too - or kInvalidUID when it is
+		overset or set nowhere. The parcel route (KIDMCPRubyWhere's QueryColumnAt: no composing on to it -
+		IFrameList::QueryFrameContaining did, and crashed another plug-in in a new table's first cell); the end of a story leans left.
+		Main thread. */
+	KES_API UID PageOfText(ITextModel* model, TextIndex at);
 
 	/** "u10e" -> 0x10e: the key KESCmdWatch writes (`"u" << std::hex << uid`), read back. Hex -
 		read as decimal it names a different real object. */

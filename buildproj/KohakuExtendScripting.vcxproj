@@ -130,6 +130,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStoryLock.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStoryVertical.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPictureRaster.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESXRefPause.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESXRefState.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTableMove.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESLanguageWords.cpp" />
@@ -156,6 +157,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESInksAt.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPageBleed.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESShortBleed.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCheckReferences.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPageRaster.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPixelHash.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESImageExport.cpp" />
@@ -276,6 +278,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStoryLock.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStoryVertical.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPictureRaster.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESXRefPause.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESXRefState.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTableMove.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLanguageWords.h" />
@@ -302,6 +305,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESInksAt.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPageBleed.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESShortBleed.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCheckReferences.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPageRaster.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPixelHash.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESImageExport.h" />

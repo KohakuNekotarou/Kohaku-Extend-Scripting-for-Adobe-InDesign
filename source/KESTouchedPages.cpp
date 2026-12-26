@@ -19,6 +19,7 @@
 #include "IFrameList.h"				// the frames of one story = the pages text can spill onto
 #include "IHierarchy.h"				// GetSpreadUID / what GetOwnerPageUID takes
 #include "ILayoutUtils.h"			// GetOwnerPageUID - any page item -> its page
+#include "IParcelList.h"			// GetParcelFrameUID - the column a parcel is set in
 #include "IPageItemTypeUtils.h"		// IsGroup / IsTextFrame - ShapeWord
 #include "IPathGeometry.h"			// ShapeWord - the path the shape is read from
 #include "IPathUtils.h"				// IsLine / IsRectangle / IsOval / IsPolygon
@@ -31,12 +32,15 @@
 #include "ScriptingID.h"			// IID_ISCRIPTPERSIST - LabelOf (a page item carries IScript, not a bare IScriptLabel)
 #include "ITextFrameColumn.h"		// QueryTextModel, from a frame in a frame list
 #include "ITextModel.h"				// QueryFrameList - the story -> its frames
+#include "ITextParcelList.h"		// GetParcelContaining - the parcel a character is set in
 #include "ITOPSplineData.h"			// GetMainSplineItemUID - the path a story on a path runs on (HolderOfStory)
 #include "ITextUtils.h"				// GetPageUIDRef - the purpose-built text-frame route
 
 // General includes:
 #include "GroupID.h"				// kGroupItemBoss - ShapeWord
 #include "JavaScriptID.h"			// kJavaScriptMgrBoss - ShapeWord
+#include "ParcelKey.h"
+#include "PersistUtils.h"			// ::GetDataBase
 #include "PMLocaleId.h"
 #include "ScriptInfo.h"				// RequestContext / ObjectScriptElement - ShapeWord
 #include "PMString.h"
@@ -90,6 +94,25 @@ UID KESTouchedPages::PageOfItem(IDataBase* db, UID uid)
 	}
 
 	return kInvalidUID;
+}
+
+
+UID KESTouchedPages::PageOfText(ITextModel* model, TextIndex at)
+{
+	IDataBase* const db = (model != nil) ? ::GetDataBase(model) : nil;
+	if (db == nil || at < 0 || at > model->TotalLength())
+		return kInvalidUID;
+	InterfacePtr<ITextParcelList> tpl(model->QueryTextParcelList(at));
+	InterfacePtr<IParcelList> pl(tpl, UseDefaultIID());
+	if (tpl == nil || pl == nil)
+		return kInvalidUID;
+	ParcelKey key = tpl->GetParcelContaining(at);
+	if (!key.IsValid() && at > 0)
+		key = tpl->GetParcelContainingLeanLeft(at);
+	if (!key.IsValid())
+		return kInvalidUID;
+	const UID column = pl->GetParcelFrameUID(key);
+	return (column != kInvalidUID) ? PageOfItem(db, column) : kInvalidUID;
 }
 
 
