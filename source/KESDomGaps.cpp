@@ -1066,12 +1066,11 @@ namespace
 
 /** A HyperlinkChanges IN ZEROED ROOM WITH SPACE TO SPARE - never one on the stack.
 
-	InDesign's own HyperlinkChanges has grown past the SDK 21.0 header's 240 bytes: 21.6.1's IHyperlinkFacade::ChangeHyperlink
-	reads a flag at byte 240 and, when it is set, hands what lies at byte 248 to the hyperlink's data (measured 2026-12-17 in the
-	machine code of HYPERLINKS.RPLN; bytes 0-168 read as this header lays them out). A struct on the stack left that flag to
-	whatever the stack held there, so now and then InDesign copied garbage into the hyperlink, and a later INX export of it or
-	the document's close freed what it had copied: heap corruption, 0xc0000374, after long runs only. Every "change" flag the
-	struct has defaults to false, so zeroed bytes past the end read "no change" for each field a later InDesign adds. */
+	InDesign 21.6.1's own HyperlinkChanges is larger than the one the SDK 21.0 header declares, and IHyperlinkFacade::ChangeHyperlink
+	reads the fields added at its end. A struct on the stack left those to whatever the stack held there, so now and then InDesign
+	copied garbage into the hyperlink, and a later INX export of it or the document's close freed what it had copied: heap
+	corruption, 0xc0000374, after long runs only. Every "change" flag the struct has defaults to false, so zeroed bytes past the
+	end read "no change" for each field a later InDesign adds. */
 class ZeroPaddedHyperlinkChanges
 {
 public:
