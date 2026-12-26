@@ -6,7 +6,15 @@ Open source, under the MIT License. A C++ plug-in for Windows and Adobe InDesign
 
 It is made in spare time and given to everyone. If it helps you, please help it go on: [**Sponsors**](https://github.com/sponsors/KohakuNekotarou)
 
-[**Download**](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases) · [Every function, with samples to copy](https://kohakunekotarou.github.io/KohakuMCPforInDesign/) · [Python in InDesign](https://kohakunekotarou.github.io/KohakuMCPforInDesign/python.html) · [Discussions](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/discussions)
+## [Download](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases)
+
+One zip, for Windows and InDesign 2026: [which folder to put in](#use-it).
+
+## Samples and help
+
+- [**Script functions**](https://kohakunekotarou.github.io/KohakuMCPforInDesign/) - every function the plug-in adds, with samples to copy. The new ones are marked.
+- [**Python in InDesign**](https://kohakunekotarou.github.io/KohakuMCPforInDesign/python.html) - how to run it, with samples to copy.
+- [**Discussions**](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/discussions) - questions, wishes and reports.
 
 <sub>Adobe and InDesign are either registered trademarks or trademarks of Adobe in the United States and/or other countries. This plug-in is not made, sponsored or endorsed by Adobe.</sub>
 
