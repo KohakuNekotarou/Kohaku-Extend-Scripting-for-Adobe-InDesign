@@ -71,7 +71,7 @@ struct PageBoxes
 	@return false with why for whatever PageCount refuses, for a page the file does not have, and for a box that is
 	        not four numbers.
 */
-bool PageBoxesOf(const std::wstring& path, int32_t page, PageBoxes& boxes, std::string& why);
+KES_API bool PageBoxesOf(const std::wstring& path, int32_t page, PageBoxes& boxes, std::string& why);
 bool PageBoxesOf(const unsigned char* data, size_t size, int32_t page, PageBoxes& boxes, std::string& why);
 
 /** What InDesign wrote into a PDF it exported about where one page came from (/PieceInfo /InDesign). */

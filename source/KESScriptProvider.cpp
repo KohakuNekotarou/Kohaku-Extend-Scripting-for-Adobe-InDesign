@@ -666,6 +666,7 @@ ErrorCode KESScriptProvider::AccessProperty(ScriptID propID, IScriptRequestData*
 			return Thrown(result, why);
 		}
 
+
 		case p_KESWindowBounds:
 		case p_KESWindowState:
 		case p_KESRememberWindowPlace:

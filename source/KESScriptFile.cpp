@@ -18,8 +18,14 @@
 bool KESScriptFile::Given(IScriptRequestData* data, IDFile& file, std::string& why)
 {
 	ScriptData given;
+	data->ExtractRequestData(p_KESPDFFile, given);
+	return Given(data, given, file, why);
+}
+
+bool KESScriptFile::Given(IScriptRequestData* data, const ScriptData& given, IDFile& file, std::string& why)
+{
 	PMString text;
-	if (data->ExtractRequestData(p_KESPDFFile, given) != kSuccess || given.IsEmpty())
+	if (given.IsEmpty())
 		why = "give the file - a File, or its full Windows path as a string";
 	else if (given.GetType() == ScriptData::s_file)
 	{

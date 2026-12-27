@@ -43,6 +43,25 @@ namespace
 
 	const size_t kMostBytes = 64u * 1024u * 1024u;	// a picture copied at full size can be large; past this nothing is kept
 
+	/** A text's lines ended as Windows' clipboard has them, CR LF: InDesign pastes a line feed alone as a forced line break, not as the
+		end of a paragraph. */
+	std::wstring WindowsLines(const std::wstring& s)
+	{
+		std::wstring out;
+		for (size_t i = 0; i < s.size(); ++i)
+		{
+			if (s[i] == L'\r' || s[i] == L'\n')
+			{
+				out += L"\r\n";
+				if (s[i] == L'\r' && i + 1 < s.size() && s[i + 1] == L'\n')
+					++i;
+			}
+			else
+				out += s[i];
+		}
+		return out;
+	}
+
 	std::wstring Wide(const std::string& s)
 	{
 		if (s.empty())
@@ -426,7 +445,7 @@ namespace
 			out = "NOT SET: " + why + " - emptying the clipboard would wait on it. Nothing was changed.";
 			return false;
 		}
-		const std::wstring text = Wide(utf8);
+		const std::wstring given = Wide(utf8), text = WindowsLines(given);
 		HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
 		wchar_t* p = (g != nil) ? static_cast<wchar_t*>(::GlobalLock(g)) : nil;
 		if (p == nil)
@@ -463,7 +482,7 @@ namespace
 		gPutSequence = set ? ::GetClipboardSequenceNumber() : 0;
 		std::ostringstream o;
 		if (set)
-			o << "set " << text.size() << " character(s) of text, owned by nobody. " << gStack.size()
+			o << "set " << given.size() << " character(s) of text, owned by nobody. " << gStack.size()
 			  << " saved - restore puts the newest back.";
 		else
 			o << "NOT SET: Windows refused the text - the clipboard is now EMPTY. " << gStack.size()
@@ -533,7 +552,7 @@ bool KESClipboard::ScriptSetText(const std::string& utf8, std::string& why)
 		why += " - emptying the clipboard would wait on it, so nothing was changed";
 		return false;
 	}
-	const std::wstring text = Wide(utf8);
+	const std::wstring text = WindowsLines(Wide(utf8));
 	HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
 	wchar_t* p = (g != nil) ? static_cast<wchar_t*>(::GlobalLock(g)) : nil;
 	if (p == nil)

@@ -156,8 +156,21 @@ namespace KESTrial
 		Asked by the script provider, which takes document.save for this (KES.fr, KESScriptProvider::HandleMethodOnObjects). */
 	bool RefusesSaveCall();
 
-	/** How many saves RefusesSave and RefusesSaveCall refused since the last asking (or since a step began) - the count then reset. */
-	KES_API int TakeSavesRefused();
+	/** (2026-12-26, measured: with a book open, one page added to a chapter inside trial=true set InDesign renumbering the book - it
+		opened every other chapter, changed it, asked to save it and closed it: an alert for each save refused, and, documents
+		having closed inside the step, a step that could not be thrown away. The page stayed.) Whether a command of a book's is
+		one the open step does not run:
+		  the numbering InDesign starts by itself after a change (kSetRepaginationCmdBoss, its triggered-by-the-observer
+		    flag set) - passed over with no error: the script did not ask for it, and the change that did is thrown away;
+		  what a script asked of the book (its numbers, synchronize, its cross-references, a chapter put in, moved,
+		    replaced or taken out) - refused before it begins, its error set (kFailure, with words);
+		  a save of the book's own file - refused as a document's.
+		Asked by the command interceptor, beside RefusesSave. */
+	bool RefusesBook(ICommand* cmd);
+
+	/** What the open step refused or passed over since the last asking (or since a step began), a line each and each ended by a
+		newline - "" for nothing; the counts then reset. runTool: for a read, the tool that saves ("run_python"); "" for a trial. */
+	KES_API std::string TakeRefused(const std::string& runTool);
 
 	/** app.kesTrial(job) (2026-11-02): the job - a function, or a script's text - run in the engine of the script that called, as one ENTIRE_SCRIPT
 		step inside the abortable one; then the step thrown away as run_extendscript trial=true does (Finish), and the job's

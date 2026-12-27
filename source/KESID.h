@@ -82,7 +82,13 @@ DECLARE_PMID(kClassIDSpace, kKESClickControlBoss, kKESPrefix + 20)
 DECLARE_PMID(kClassIDSpace, kKESINXErrorHandlerBoss, kKESPrefix + 21)
 /** Which objects of a database were written since a moment (KESTouched.h): one a watch. */
 DECLARE_PMID(kClassIDSpace, kKESTouchedBoss, kKESPrefix + 22)
-// next free ClassID: kKESPrefix + 22 (to + 127)
+/** XSLT 2.0 and 3.0 in InDesign's own XML import: its transformer - KESXsltImport.cpp. */
+DECLARE_PMID(kClassIDSpace, kKESXsltImportBoss, kKESPrefix + 23)
+/** A DTD in many files in InDesign's own XML import - KESXmlEntities.cpp: what gives the import its document, and what is
+	asked for each file that names. */
+DECLARE_PMID(kClassIDSpace, kKESXmlAcquirerBoss, kKESPrefix + 24)
+DECLARE_PMID(kClassIDSpace, kKESXmlEntityResolverBoss, kKESPrefix + 25)
+// next free ClassID: kKESPrefix + 26 (to + 127)
 
 // InterfaceIDs:
 // (+ 0 is IID_IKESUIREADER - KESDoorID.h)
@@ -163,7 +169,13 @@ DECLARE_PMID(kImplementationIDSpace, kKESClickControlImpl, kKESPrefix + 27)
 DECLARE_PMID(kImplementationIDSpace, kKESINXErrorHandlerImpl, kKESPrefix + 28)
 // Which objects were written since a moment - an IDatabaseObserver, KESTouched.cpp.
 DECLARE_PMID(kImplementationIDSpace, kKESTouchedImpl, kKESPrefix + 29)
-// next free ImplementationID: kKESPrefix + 29 (to + 127)
+// XSLT 2.0 and 3.0 in InDesign's own XML import - KESXsltImport.cpp.
+DECLARE_PMID(kImplementationIDSpace, kKESXsltTransformerImpl, kKESPrefix + 30)
+DECLARE_PMID(kImplementationIDSpace, kKESXsltImportPrefsImpl, kKESPrefix + 31)
+// A DTD in many files in InDesign's own XML import - KESXmlEntities.cpp.
+DECLARE_PMID(kImplementationIDSpace, kKESXmlAcquirerImpl, kKESPrefix + 32)
+DECLARE_PMID(kImplementationIDSpace, kKESXmlEntityResolverImpl, kKESPrefix + 33)
+// next free ImplementationID: kKESPrefix + 34 (to + 127)
 
 /** The icon a .py has in the Scripts panel (KES.fr; the runner's GetFileIcon): PNGA / PNGAD at 16, +kHIDPIIconOffset
 	at 32, +kHIDPIIconOffset150 at 24, and SVGA / SVGAD. The only picture this half of the plug-in carries. */
@@ -179,7 +191,12 @@ DECLARE_PMID(kScriptInfoIDSpace, kKESTaskLooksMethodScriptElement, kKESPrefix + 
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStoriesMethodScriptElement, kKESPrefix + 2)	// document.kesTaskStories()
 DECLARE_PMID(kScriptInfoIDSpace, kKESCheckReferencesMethodScriptElement, kKESPrefix + 3)		// book / document.kesCheckReferences() (KESCheckReferences)
 DECLARE_PMID(kScriptInfoIDSpace, kKESUpdateReferencesMethodScriptElement, kKESPrefix + 4)	// book / document.kesUpdateReferences()
-// next free ScriptInfoID: kKESPrefix + 5 (to + 255: both halves' - the UI half declares none)
+DECLARE_PMID(kScriptInfoIDSpace, kKESXSLTMethodScriptElement, kKESPrefix + 10)			// app.kesXSLT() (KESXsltDom)
+DECLARE_PMID(kScriptInfoIDSpace, kKESXQueryMethodScriptElement, kKESPrefix + 11)			// app.kesXQuery()
+DECLARE_PMID(kScriptInfoIDSpace, kKESXSLTMessagesPropertyScriptElement, kKESPrefix + 12)	// app.kesXSLTMessages
+DECLARE_PMID(kScriptInfoIDSpace, kKESValidateXMLMethodScriptElement, kKESPrefix + 13)		// app.kesValidateXML() (KESXmlCheck)
+DECLARE_PMID(kScriptInfoIDSpace, kKESCompareXMLMethodScriptElement, kKESPrefix + 14)		// document.kesCompareXML() (KESXmlMatch)
+// next free ScriptInfoID: kKESPrefix + 5, then + 15 (to + 255: both halves' - the UI half declares none)
 
 // app.kesTaskStart() / document.kesTaskStart() - takes the task-start copy (KESScriptingDefs.h says why it is a method).
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStartMethodScriptElement, kKESOldBand1Prefix + 10)

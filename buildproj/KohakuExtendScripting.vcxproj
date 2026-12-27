@@ -219,6 +219,8 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESClipboard.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDefaultsSize.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomPython.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomTraps.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocSignal.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.h" />
@@ -244,6 +246,8 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptingDefs.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESModalsShared.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDom.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomPython.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDomTraps.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCmdWatch.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.h" />

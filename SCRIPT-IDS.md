@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-458 codes in version 0.4.3: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 51 not
+467 codes in version 0.5.0: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 60 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -53,8 +53,12 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKDx` | Method | kes delete shortcut set | Application | Registered (2026-12-11) |  |
 | `eKEC` | Method | kes check references | Book, Document | Not registered yet |  |
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
+| `eKEM` | Method | kes validate x m l | Application | Not registered yet |  |
+| `eKEQ` | Method | kes x query | Application | Not registered yet |  |
 | `eKEU` | Method | kes update references | Book, Document | Not registered yet |  |
 | `eKEV` | Method | kes validate file | Application | Not registered yet |  |
+| `eKEW` | Method | kes compare x m l | Document | Not registered yet |  |
+| `eKEX` | Method | kes x s l t | Application | Not registered yet |  |
 | `eKEa` | Method | kes add recent files | Application | Not registered yet |  |
 | `eKEb` | Method | kes short bleeds | Document, Spread, MasterSpread | Not registered yet |  |
 | `eKEc` | Event | kes after double click | Application | Not registered yet |  |
@@ -293,11 +297,15 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKEB` | Property | kes window bounds | Application | Not registered yet |  |
 | `pKEF` | Property (argument) | kes files | argument of kesAddRecentFiles, kesRemoveRecentFiles | Not registered yet |  |
 | `pKEI` | Property | kes import alert | Application | Not registered yet |  |
+| `pKEM` | Property | kes schema | Document | Not registered yet |  |
 | `pKEP` | Property | kes remember window place | Application | Not registered yet |  |
+| `pKEQ` | Parameter | kes query text | kesXQuery | Not registered yet |  |
 | `pKER` | Property | kes page references | Story, Text (characters, words, insertion points, paragraphs...), TextStyleRange | Not registered yet |  |
 | `pKES` | Property | kes window state | Application | Not registered yet |  |
 | `pKEV` | Parameter | kes include harmless | kesCheckFile | Not registered yet |  |
 | `pKEW` | Property | kes watch actions | Application | Not registered yet |  |
+| `pKEX` | Property | kes x s l t messages | Application | Not registered yet |  |
+| `pKEY` | Parameter | kes stylesheet | kesXSLT | Not registered yet |  |
 | `pKEb` | Parameter | kes by | kes overlapping items | Registered (2026-12-11) |  |
 | `pKEc` | Parameter | kes columns | kes index table | Registered (2026-12-11) |  |
 | `pKEd` | Property | kes import messages | Application | Not registered yet |  |
@@ -319,6 +327,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKEw` | Property | kes last click | Application | Not registered yet |  |
 | `pKEx` | Parameter | kes expression | kes x path | Registered (2026-12-11) |  |
 | `pKEy` | Parameter | kes pages | kesTaskLooks | Not registered yet |  |
+| `pKEz` | Parameter | kes keep lines | kesUpdateReferences | Not registered yet |  |
 | `pKFG` | Property | kes graphic fonts | Document | Registered (2026-12-11) |  |
 | `pKFL` | Property | kes plug in list | Application | Registered (2026-12-11) |  |
 | `pKFN` | Parameter | kes plug in | kes plug in details | Registered (2026-12-11) |  |

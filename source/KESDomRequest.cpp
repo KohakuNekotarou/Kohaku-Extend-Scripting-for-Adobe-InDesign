@@ -56,7 +56,8 @@
 #include "KESDomRequest.h"
 #include "KESBookOrder.h"		// OpenAfter - the chapters a page added to a document renumbers
 #include "KESDocWatch.h"		// whether a document came or went inside a script's step of undo
-#include "KESWriteGate.h"		// BeforeWrite - a document's task start in front of a request's first write to it
+#include "KESWriteGate.h"		// BeforeWrite - a document's task start in front of a request's first write to it; BeforeFile
+#include "KESImageExport.h"		// WideOf - a file's path, for BeforeFile
 #include "KESCommandEvents.h"	// Recorded / ThrowAwaySince - a step taken back tells none of its commands (2026-11-22, O2)
 #include "KESTypeUnits.h"		// a type size given in words ("13Q") - the units it knows
 #include "KESDom.h"			// what the DOM says of a class, in the dom tool's words - a script's help()
@@ -678,6 +679,11 @@ namespace
 			// The rest are asked of an object: a[1], and a[2] names its property, method or collection.
 			if (a.size() < 3 || a[2].kind != Wire::kText)
 				return Refuse(answer, op + " takes an object and a name");
+			{
+				const std::string refused = FilesRefused(op, a);
+				if (!refused.empty())
+					return Refuse(answer, refused);
+			}
 			if (a[1].kind == Wire::kList)
 				return Many(op, a, answer);
 			InterfacePtr<IScript> target;
@@ -1530,6 +1536,64 @@ namespace
 			return true;
 		}
 
+		// ---- A FILE INDESIGN WRITES FOR A REQUEST: THE HOST MAY REFUSE WHERE IT GOES (KESWriteGate::BeforeFile) ----
+		// (The files this plug-in writes itself are asked about where they are written, KESWriteSafely.)
+
+		// Whether the DOM's method of this name writes a file at a path it is given. collection: the collection whose method it is, or "".
+		static bool WritesFile(const std::string& name, const std::string& collection)
+		{
+			if (!collection.empty())
+				return name == "add" && (collection == "books" || collection == "libraries" || collection == "assignments");
+			static const char* const kPrefixes[] = { "export", "save", "package" };
+			for (const char* const prefix : kPrefixes)
+				if (name.compare(0, std::strlen(prefix), prefix) == 0)
+					return true;
+			static const char* const kNames[] = { "asynchronousExportFile", "unpackageUCF", "generateIDMLSchema", "copyLink", "unembed",
+				"createPackage", "preflight", "mergeRecords", "alertMissingImages" };
+			for (const char* const one : kNames)
+				if (name == one)
+					return true;
+			return false;
+		}
+
+		// The refusal of the first path in a value the host does not let a file go to, or "". A text is taken for a path when it is a
+		// whole one (a drive's, a server's, or from the root): a format's name and a comment are texts too.
+		static std::string PathsRefused(const Wire& value, int depth = 0)
+		{
+			if (value.kind == Wire::kFile || value.kind == Wire::kText)
+			{
+				const std::string& text = value.text;
+				const bool whole = (text.size() > 2 && text[1] == ':') || (!text.empty() && (text[0] == '/' || text[0] == '\\' || text[0] == '~'));
+				if (value.kind == Wire::kText && !whole)
+					return std::string();
+				IDFile file;
+				FileUtils::PMStringToIDFile(Plain(text), file);
+				const std::wstring path = KESImageExport::WideOf(file);
+				return path.empty() ? std::string() : KESWriteGate::BeforeFile(path);
+			}
+			if ((value.kind == Wire::kList || value.kind == Wire::kRecord) && depth < 4)
+				for (const Wire& item : value.items)
+				{
+					const std::string refused = PathsRefused(item, depth + 1);
+					if (!refused.empty())
+						return refused;
+				}
+			return std::string();
+		}
+
+		// The refusal of a request that has InDesign write a file where the host lets none go, or "". asked: the request, its op first.
+		static std::string FilesRefused(const std::string& op, const std::vector<Wire>& asked)
+		{
+			if (op == "call" && asked.size() == 4 && WritesFile(asked[2].text, std::string()))
+				return PathsRefused(asked[3]);
+			if (op == "callc" && asked.size() == 5 && asked[3].kind == Wire::kText && WritesFile(asked[3].text, asked[2].text))
+				return PathsRefused(asked[4]);
+			// (the file a print to PostScript goes to)
+			if (op == "set" && asked.size() == 4 && asked[2].text == "printFile")
+				return PathsRefused(asked[3]);
+			return std::string();
+		}
+
 		// ---- A TASK START IN FRONT OF A REQUEST'S FIRST WRITE (2026-12-19, task starts stage 3 part 4 - the caller's gate, KESWriteGate.h) ----
 		// A set, a method and a collection's method (add) may write: in front of one, the document of its object - and of every
 		// object among a method's parameters (a duplicate or a move into another document) - takes its task start, when the
@@ -1549,7 +1613,7 @@ namespace
 				"nextItem", "previousItem",
 				"extractLabel", "resolve", "toSpecifier", "toSource", "getElements", "select", "addEventListener",
 				"removeEventListener", "asynchronousExportFile", "print",
-				"kesQuery", "kesXPath", "kesCheckReferences", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
+				"kesQuery", "kesXPath", "kesCompareXML", "kesCheckReferences", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
 				"kesColorsAt", "kesInksAt", "kesContains", "kesOverlaps", "kesIdmlValue", "kesListObjects", "kesPinned",
 				"kesLayoutWindow", "kesHyphenate", "kesWorkOut", "kesShowNow", "kesSendSelection", "kesKeep",
 				// (on the screen alone - nothing goes into the document)
@@ -1716,7 +1780,7 @@ namespace
 			{
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
 				why = (err == kSuccess && found.size() > 1) ? "the reference stands for " + std::to_string(found.size()) + " objects, not for one: " + wire.text
-															: "the object is no longer there: " + wire.text;
+															: NotThere(wire.text);
 				return false;
 			}
 			out.reset(found[0].forget());
@@ -1749,6 +1813,15 @@ namespace
 				object->SetObjectType(id->second, fContext);
 		}
 
+		// Why a reference finds nothing. A font's is its name, not an object that goes away.
+		static std::string NotThere(const std::string& reference)
+		{
+			const size_t step = reference.rfind('/');
+			if (step != std::string::npos && reference.compare(step, 11, "/font[@name") == 0)
+				return "InDesign finds no font by this name now: " + reference + " - document.fonts holds those its text is set in, each with its status";
+			return "the object is no longer there: " + reference;
+		}
+
 		// The objects a reference stands for now: the one it names - or, a reference of every object of a collection (2026-11-22,
 		//  D14 of the two-language run: everyItem() sends InDesign's own reference of them all, /.../story[@id=336]/character,
 		//  found again in one go, where each object's own reference had been found again one by one - 3,250 of them for a read of
@@ -1774,7 +1847,7 @@ namespace
 			if (err != kSuccess || found.empty())
 			{
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
-				why = "the object is no longer there: " + wire.text;
+				why = NotThere(wire.text);
 				return false;
 			}
 			if (found.size() == 1)

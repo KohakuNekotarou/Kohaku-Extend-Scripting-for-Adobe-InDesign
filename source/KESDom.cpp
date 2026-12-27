@@ -60,6 +60,8 @@
 
 // Project includes:
 #include "KESDom.h"
+#include "KESDomPython.h"		// the module indesign's own functions, beside the DOM
+#include "KESDomTraps.h"		// what was measured of the DOM, beside its own help
 #include "KESRust.h"			// the Japanese words a find is read through (kid_dtp_words)
 #include "kid/kid_tables.h"
 #include "KESScriptApi.h"		// the other half of what a script can reach
@@ -670,6 +672,48 @@ std::string AttributeNote(const ScriptInfo::PropertyScriptElement* property)
 }
 
 
+/** What every object of a script's DOM has, and has alike: named in one line under the members that are its own (2026-12-27: they
+	were half of the answer on a small object - 1,500 characters the caller knew). */
+bool OnEveryObject(const std::string& name)
+{
+	static const char* const kNames[] = { "id", "label", "kesLabels", "isValid", "index", "properties", "insertLabel", "extractLabel",
+										  "toSource", "toSpecifier", "getElements", "addEventListener", "removeEventListener" };
+	for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i)
+		if (name == kNames[i])
+			return true;
+	return false;
+}
+
+std::string AsOnEveryObject(const std::vector<std::string>& names)
+{
+	std::string out;
+	for (size_t i = 0; i < names.size(); ++i)
+		out += (i == 0 ? "  as on every object: " : ", ") + names[i];
+	return out.empty() ? out : out + "\n";
+}
+
+/** The refrain of this InDesign's own members - "Without this plug-in it is undefined." - taken out of an answer that is read where the
+	plug-in is, and said once at its end, for a script meant for another PC. */
+void WithoutRefrain(std::string& out)
+{
+	static const char* const kRefrains[] = { " Without this plug-in it is undefined.", " Without this plug-in there is no such method.",
+											 " Without this plug-in no such event comes." };
+	bool any = false;
+	for (size_t i = 0; i < sizeof(kRefrains) / sizeof(kRefrains[0]); ++i)
+	{
+		const std::string refrain(kRefrains[i]);
+		for (size_t at = out.find(refrain); at != std::string::npos; at = out.find(refrain, at))
+		{
+			out.erase(at, refrain.size());
+			any = true;
+		}
+	}
+	if (!any)
+		return;
+	const size_t before = out.rfind("\nread from:");
+	out.insert(before == std::string::npos ? out.size() : before, "\n(kes...: only where this plug-in is installed.)\n");
+}
+
 /** object mode - everything callable on one scripting object.
 
 	@param filter IN empty for everything; otherwise only the members whose NAME or HELP TEXT
@@ -690,7 +734,9 @@ std::string AttributeNote(const ScriptInfo::PropertyScriptElement* property)
 std::string SettingsElsewhere(IScriptInfoManager* info,
 							  IScriptManager* manager,
 							  const ScriptInfo::RequestContext& context,
-							  const ScriptInfo::ObjectScriptElement* object)
+							  const ScriptInfo::ObjectScriptElement* object,
+							  const std::string& filter,
+							  bool compact)
 {
 	static const char* const kWords[] = { "Options", "Option", "Preferences", "Preference", "Settings", "Setting" };
 	const auto endsWithWord = [](const std::string& name, bool caseless) -> bool
@@ -777,6 +823,13 @@ std::string SettingsElsewhere(IScriptInfoManager* info,
 			o << ")";
 		}
 		o << " - " << members.size() << " properties";
+		// Asked about something, or in brief: of its members those that answer to it - all 29 of DocumentPreference stood on every
+		//  object=Document find=... (2026-12-27).
+		if (!filter.empty())
+			members.erase(std::remove_if(members.begin(), members.end(),
+										 [&](const std::string& member) { return !MatchesAll(member, std::string(), filter); }), members.end());
+		else if (compact)
+			members.clear();
 		const size_t most = 30;
 		for (size_t m = 0; m < members.size() && m < most; ++m)
 			o << (m == 0 ? ": " : ", ") << members[m];
@@ -999,13 +1052,14 @@ bool DescribeObject(IScriptInfoManager* info,
 			chain += (chain.empty() ? std::string() : std::string(" > ")) + FormattedName(base, context, kObjectElement);
 		o << "  based on: " << (chain.empty() ? std::string("no other object") : chain) << "\n";
 	}
-	o << SettingsElsewhere(info, manager, context, object);
+	o << SettingsElsewhere(info, manager, context, object, filter, compact);
+	const bool fold = filter.empty() && IsExtendScript(context);		// (OnEveryObject; the IDML DOM's own differ)
 
 	// Properties. iterateBaseObjects = kTrue: what a caller can write, not what this level
 	// happens to declare.
 	{
 		std::ostringstream rows;
-		std::vector<std::string> names;
+		std::vector<std::string> names, everywhere;
 		int32 total = 0;
 		int32 shown = 0;
 		for (ScriptInfo::PropertyProviderIterator it = object->Properties(kTrue);
@@ -1027,6 +1081,11 @@ bool DescribeObject(IScriptInfoManager* info,
 			if (shown >= kMaxRows)
 				continue;
 			++shown;
+			if (fold && OnEveryObject(propertyName))
+			{
+				everywhere.push_back(propertyName);
+				continue;
+			}
 			if (compact)
 			{
 				names.push_back(propertyName);
@@ -1049,9 +1108,9 @@ bool DescribeObject(IScriptInfoManager* info,
 			rows << "\n";
 		}
 		if (compact)
-			o << "\nproperties (" << total << "):\n" << Wrapped(names);
+			o << "\nproperties (" << total << "):\n" << Wrapped(names) << AsOnEveryObject(everywhere);
 		else if (filter.empty())
-			o << "\nproperties (" << shown << " shown of " << total << "):\n" << rows.str();
+			o << "\nproperties (" << shown << " shown of " << total << "):\n" << rows.str() << AsOnEveryObject(everywhere);
 		else if (shown > 0)
 			o << "\nproperties (" << shown << " of " << total << " match):\n" << rows.str();
 	}
@@ -1059,7 +1118,7 @@ bool DescribeObject(IScriptInfoManager* info,
 	// Methods.
 	{
 		std::ostringstream rows;
-		std::vector<std::string> names;
+		std::vector<std::string> names, everywhere;
 		int32 total = 0;
 		int32 shown = 0;
 		for (ScriptInfo::MethodProviderIterator it = object->Methods(kTrue);
@@ -1079,6 +1138,11 @@ bool DescribeObject(IScriptInfoManager* info,
 			if (shown >= kMaxRows)
 				continue;
 			++shown;
+			if (fold && OnEveryObject(methodName))
+			{
+				everywhere.push_back(methodName + "()");
+				continue;
+			}
 			if (compact)
 			{
 				names.push_back(methodName + "()");
@@ -1094,9 +1158,9 @@ bool DescribeObject(IScriptInfoManager* info,
 				rows << ParamHelp(method, object, context);
 		}
 		if (compact)
-			o << "\nmethods (" << total << "):\n" << Wrapped(names);
+			o << "\nmethods (" << total << "):\n" << Wrapped(names) << AsOnEveryObject(everywhere);
 		else if (filter.empty())
-			o << "\nmethods (" << shown << " shown of " << total << "):\n" << rows.str();
+			o << "\nmethods (" << shown << " shown of " << total << "):\n" << rows.str() << AsOnEveryObject(everywhere);
 		else if (shown > 0)
 			o << "\nmethods (" << shown << " of " << total << " match):\n" << rows.str();
 	}
@@ -1220,6 +1284,8 @@ bool DescribeObject(IScriptInfoManager* info,
 			if (child == nil)
 				continue;
 			const std::string childName = FormattedName(child, context, kObjectElement);
+			if (fold && (childName == "Event" || childName == "EventListener" || childName == "MutationEvent"))
+				continue;		// every object's
 			if (!filter.empty() && !MatchesAll(childName, std::string(), filter))
 				continue;
 			++matched;
@@ -2298,7 +2364,7 @@ std::string Gist(const std::string& help, size_t most)
 	return one;
 }
 
-const size_t kMaxMapChars = 30000;		// (245 names in 312 rows, 2026-12-15: about 27,000 with gists of 64 characters)
+const size_t kMaxMapChars = 24000;		// (261 names, 2026-12-26: 27,160 with gists of 64 while a tool's names and the repeated ones had a row each)
 
 /** THE MAP OF THIS INDESIGN'S ADDITIONS (2026-12-15): dom with neither object nor find.
 	What this InDesign's scripting has that no manual and no training data has - the kes names (Kohaku MCP for Adobe InDesign's, and
@@ -2422,6 +2488,7 @@ bool DescribeAdditions(IScriptInfoManager* info,
 		{ "kesXPath", "xpath" }, { "kesQuery", "sql" }, { "kesMissingGlyphs", "proof" }, { "kesMissingMarkGlyphs", "proof" },
 		{ "kesSpellingErrors", "proof" }, { "kesKeepsViolation", "proof" }, { "kesHyphenationViolation", "proof" },
 		{ "kesDuplicateItems", "proof" }, { "kesShortBleeds", "proof" }, { "kesTaskStories", "task_diff" }, { "kesTaskLooks", "task_diff" }, { "kesGraphicFonts", "proof" }, { "kesMissingFonts", "proof" }, { "kesPlugInsWithData", "proof" }, { "kesOutOfDate", "proof" },
+		{ "kesCheckReferences", "proof book=" }, { "kesTrial", "run_python trial=true" }, { "kesTaskChanges", "task_diff" },
 		{ "kesExportWebP", "document action=export" },
 		{ "kesExportTIFF", "document action=export" }, { "kesExportSVG", "document action=export" } };
 	const auto toolFor = [](const std::string& name) -> const char*
@@ -2439,7 +2506,7 @@ bool DescribeAdditions(IScriptInfoManager* info,
 		for (const auto& owner : byOwner)
 			entries += owner.second.size();
 		o << "THIS INDESIGN'S SCRIPTING IS EXTENDED: " << names.size() << " names that no manual and no training data has, on "
-		  << byOwner.size() << " objects - " << entries << " lines below, a name several objects declare listed under each "
+		  << byOwner.size() << " objects - " << entries << " entries below, a name several objects declare said once and named under each "
 		  << "(kes...; kmcp... are this server's own). Each is used as any name "
 			 "of the DOM - in run_python and ExtendScript alike - and is listed under the object that declares it: what "
 			 "PageItem has, every kind of page item has. "
@@ -2447,21 +2514,49 @@ bool DescribeAdditions(IScriptInfoManager* info,
 		  << "; dom object=<Object> find=<name> gives one whole, with its parameters' types.\n";
 		// A name several objects declare (kesExportTIFF: PageItem and Spread) has its text once, where it comes first.
 		std::map<std::string, std::string> firstOwner;
+		// WHAT A TOOL ASKS IN ONE CALL IS NOT INTRODUCED HERE (2026-12-26): the tool is what a caller has already. Its names stand
+		//  together at the end - a script may still want one.
+		std::map<std::string, std::set<std::string> > ofTools;
 		for (const std::string& owner : order)
 		{
 			std::vector<Row> rows = byOwner[owner];
 			std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.shown < b.shown; });
 			o << "\n" << owner << " - " << rows.size() << "\n";
+			std::map<std::string, std::string> asOn;		// the names said already, by the object they were said of: a line each
 			for (const Row& row : rows)
 			{
-				o << "  " << row.shown;
 				if (const char* const tool = toolFor(row.name))
-					o << "  [tool: " << tool << "]";
+				{
+					ofTools[tool].insert(owner + "." + row.name);
+					continue;
+				}
 				const auto first = firstOwner.insert(std::make_pair(row.name, owner));
-				if (gist > 0 && !first.second)
-					o << " - as on " << first.first->second;
-				else if (gist > 0 && !row.help.empty())
+				if (!first.second)
+				{
+					std::string& repeated = asOn[first.first->second];
+					repeated += (repeated.empty() ? "" : ", ") + row.name;
+					continue;
+				}
+				o << "  " << row.shown;
+				if (gist > 0 && !row.help.empty())
 					o << " - " << Gist(row.help, gist);
+				o << "\n";
+			}
+			for (const auto& said : asOn)
+				o << "  as on " << said.first << ": " << said.second << "\n";
+		}
+		if (!ofTools.empty())
+		{
+			o << "\nWHAT A TOOL OF THIS SERVER ASKS IN ONE CALL - use the tool; the names, for a script that needs one:\n";
+			for (const auto& tool : ofTools)
+			{
+				o << "  [tool: " << tool.first << "] ";
+				bool any = false;
+				for (const std::string& name : tool.second)
+				{
+					o << (any ? ", " : "") << name;
+					any = true;
+				}
 				o << "\n";
 			}
 		}
@@ -2533,6 +2628,13 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 	// is not worth refusing over - TypeName() prints "?" and the names still come back.
 	InterfacePtr<IScriptManager> manager(context.QueryScriptManager());
 
+	// find="traps": the shelf of what was measured, whole.
+	if (object.empty() && KESDomTraps::AsksForAll(find))
+	{
+		out = KESDomTraps::Everything();
+		return true;
+	}
+
 	// Neither object nor find: the map of the additions (DescribeAdditions says why it is one answer).
 	if (object.empty() && find.empty())
 		return DescribeAdditions(info, context, out);
@@ -2544,6 +2646,7 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 		//  a full listing that would be cut is answered again as every name in every section.
 		if (ok && find.empty() && out.size() > kMaxChars)
 			ok = DescribeObject(info, manager, context, object, find, out, true);
+		WithoutRefrain(out);
 		UnitNote(out, context);
 		Cap(out, context, find);
 		return ok;
@@ -2572,6 +2675,7 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 			&& DescribeObject(info, manager, context, left, member, scoped))
 		{
 			out = "find \"" + find + "\" read as object=" + left + " find=" + member + "\n" + scoped;
+			WithoutRefrain(out);
 			UnitNote(out, context);
 			Cap(out, context, find);
 			return true;
@@ -2579,6 +2683,7 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 	}
 
 	const bool ok = DescribeFind(info, manager, context, find, out);
+	WithoutRefrain(out);
 	UnitNote(out, context);
 	Cap(out, context, find);
 	return ok;
@@ -2605,6 +2710,12 @@ bool KESDom::Describe(const ScriptInfo::RequestContext& extendScript,
 		}
 	}
 	const bool ok = DescribeAsked(extendScript, objectIn, find, client, out);
+	// What was measured of what is asked about (KESDomTraps) - for a script's DOM; the IDML one is read by nobody who runs a script.
+	if (Trimmed(client).empty() && find.size() <= kMaxQueryChars && objectIn.size() <= kMaxQueryChars && !KESDomTraps::AsksForAll(find))
+	{
+		out += KESDomTraps::For(objectIn, find);
+		out += KESDomPython::For(find);
+	}
 	if (!readAs.empty())
 		out = "find \"" + Trimmed(findIn) + "\" read as \"" + find + "\" (" + readAs
 			  + " - the DOM's names and help are English: find with the English next time)\n" + out;

@@ -12,6 +12,7 @@
 #include "ICommand.h"
 #include "ICommandInterceptor.h"
 #include "ICommandProcessor.h"
+#include "ICmdHistory.h"			// a document's undo and redo steps - ChangedSinceSaved
 #include "IDocument.h"				// the spread list hangs off it - LookAheadAtLayerContents
 #include "IDocumentLayer.h"			// what kDeleteLayerCmdBoss names in its item list
 #include "IGeometry.h"				// "is this a page item" - see the refusal in Remember()
@@ -34,12 +35,18 @@
 #include "ISpread.h"				// QueryLayer - a document layer to THIS spread's layer
 #include "ISpreadLayer.h"			// only to Query it; everything read comes off its IHierarchy
 #include "ISpreadList.h"
+#include "LayoutUIID.h"			// kOpenLayoutCmdBoss - a window opened shows a document (OnlyShowsOrSaves)
+#include "ShuksanID.h"				// kCloseWinCmdBoss
 #include "IMasterSpreadList.h"		// a layer lives on the MASTER spreads too - see the look-ahead
 #include "IWorkspace.h"				// the application's defaults - KeepOnly's inApplication (2026-10-13)
 #include "DocFrameworkID.h"		// kFileListGetNthFileCmdBoss - a read of File > Open Recent's list is not recorded
 #include "DocumentID.h"				// kCloneDocCmdBoss - a copy of a document is not an edit of it (NoteOwnWork)
-#include "KESTrial.h"			// RefusesSave - no save inside a trial's or a read's step
-#include "LayerID.h"				// kDeleteLayerCmdBoss
+#include "KESTrial.h"			// RefusesSave, RefusesBook - no save and no book's operation inside a trial's or a read's step
+#include "LayerID.h"				// kDeleteLayerCmdBoss, kSetActiveLayerCmdBoss
+#include "WorkgroupID.h"			// kSetAssetAttributesCmdBoss
+#include "HyperlinkID.h"			// kSaveDocChangeCountCmdBoss, kCheckXRefStatusCmdBoss
+#include "../../../public/interfaces/sharedcontent/SharedContentID.h"		// (its folder is not on this project's list) kSerializeSharedContentStampToXMPCmdBoss
+#include "XMLID.h"					// kChangeXMLExportOptionsCmdBoss
 #include "MasterPageID.h"			// kMasterPagesBoss - not a page item for NoteWritten (2026-10-13)
 #include "SpreadID.h"				// kNewPageCmdBoss; kSetSpreadCmdBoss - the page a view shows changed (ViewMovesSince)
 #include "widgetid.h"				// kZoomToCmdBoss - a view's zoom changed (ViewMovesSince)
@@ -76,6 +83,7 @@
 #include "KESCmdWatch.h"
 #include "KESDiag.h"				// (test build) stack-of-command - TraceStackOf
 #include "KESLog.h"				// AddCommand - the command log (2026-11-08)
+#include "KESPurgeWatch.h"		// a purge since a save drops undo steps - BehindItsFile
 // THE ONE DEPENDENCY THAT RUNS "UPWARDS", AND IT IS DELIBERATE. This file is a low-level resident
 // instrument and KESTouchedPages is a consumer of it, so an include in this direction deserves an
 // explanation: PageOfItem is called from HERE because here is the only place where an object a
@@ -312,6 +320,28 @@ std::set<IDataBase*>	gTouchedByUs;
 	(ClearTouched) for the same reason as gTouchedByUs. A command with no item list does not advance it - the hole
 	NoteOwnWork documents; the undo-history seal (KESHistorySeal) is the second line. */
 std::map<IDataBase*, uint64>	gGeneration;
+
+/** WHAT WAS DONE IN A DOCUMENT SINCE ITS LAST SAVE, OR ITS OPENING (2026-12-26, ChangedSinceSaved): the commands that named
+	it, by class, and where its undo history stood then. A command that only shows, saves or closes a document is not
+	something done in it (OnlyShowsOrSaves). Addresses, never followed; let go with gGeneration's, on the close signal. */
+struct SinceSaved
+{
+	std::map<uint32, int>	fCommands;		///< class -> how many
+	bool					fKnown;			///< a save point was noted: false until then, and nothing is said of it
+	int32					fUndo, fRedo;	///< the undo history's steps at the save point
+	bool					fSaved;			///< the save point is a save, not the document's opening (BehindItsFile)
+	uint64					fCall;			///< the call its last command came in (gCallGeneration)
+	bool					fBefore;		///< that call had changed it before the save point
+	bool					fStepOpen;		///< saved inside a call's step still open: its steps are counted again as it closes (StepClosed)
+	KESPurgeWatch::Counts	fPurges;		///< the purges until then: one since may have dropped steps (BehindItsFile)
+	SinceSaved() : fKnown(false), fUndo(0), fRedo(0), fSaved(false), fCall(0), fBefore(false), fStepOpen(false) {}
+};
+std::map<IDataBase*, SinceSaved>	gSinceSaved;
+
+/** The answer for the document closing now, taken before its entry went (ClearTouched): what is asked while it closes. */
+const void*	gClosingDb = nil;
+bool		gClosingChanged = true;
+std::string	gClosingWhat;
 
 /** One time an object was named by a command.
 
@@ -1182,6 +1212,21 @@ void NoteOwnWork(ICommand* cmd)
 }
 
 
+/** The commands of a plug-in that stands on this one that are none either (NoChangeInIt). gMutex. */
+std::set<uint32> gNoChange;
+
+/** A command that names a document and does nothing in it: it saves it, closes it, or shows another part of it. */
+bool OnlyShowsOrSaves(const ClassID& cls)
+{
+	return cls == kSaveDocCmdBoss || cls == kSaveAsDocCmdBoss || cls == kSaveACopyCmdBoss || cls == kCloseDocCmdBoss || cls == kCloseWinCmdBoss
+		|| cls == kOpenLayoutCmdBoss || cls == kSetSpreadCmdBoss || cls == kZoomToCmdBoss || cls == kUpdateDocumentUIStateCmdBoss
+		|| cls == kSetActiveLayerCmdBoss || cls == kSetAssetAttributesCmdBoss		// the layer in hand; a workgroup's bookkeeping
+		|| cls == kChangeXMLExportOptionsCmdBoss || cls == kChangeXMLExportSOptionsCmdBoss		// how the next XML export is written
+		|| cls == kSaveDocChangeCountCmdBoss || cls == kSerializeSharedContentStampToXMPCmdBoss		// a save's own bookkeeping
+		|| cls == kCheckXRefStatusCmdBoss			// InDesign looking whether a cross-reference is up to date
+		|| gNoChange.count(cls.Get()) != 0;
+}
+
 /** Advances the generation of the database a command names (gGeneration). Called with gMutex held, for every
 	command, whoever runs it - outside our own work too, which is the point: the cache it seals must notice a
 	person's edit. One map lookup per command. The same exception as NoteOwnWork: a background export's copy of a
@@ -1198,6 +1243,13 @@ void CountGeneration(ICommand* cmd)
 	if (::GetClass(cmd) == kCloneDocCmdBoss || IsPDFExport(::GetClass(cmd)))
 		return;
 	++gGeneration[db];
+	const ClassID cls = ::GetClass(cmd);
+	if (!OnlyShowsOrSaves(cls))
+	{
+		SinceSaved& since = gSinceSaved[db];
+		++since.fCommands[cls.Get()];
+		since.fCall = gCallGeneration;
+	}
 }
 
 
@@ -1256,7 +1308,7 @@ public:
 			KESCaller::BeforeCommand(cmd);
 		// AND A SAVE INSIDE A TRIAL'S OR A READ'S STEP (2026-12-16, KESTrial::RefusesSave): a class comparison, then the
 		//  command's error set - it did not run, so it is not recorded.
-		if (onMain && KESTrial::RefusesSave(cmd))
+		if (onMain && (KESTrial::RefusesSave(cmd) || KESTrial::RefusesBook(cmd)))
 			return kCmdHandled;
 		const std::chrono::steady_clock::time_point began = onMain ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 		// try/catch AROUND EVERYTHING. We are standing inside InDesign's command processing; an
@@ -2335,9 +2387,165 @@ void KESCmdWatch::ClearTouched(IDataBase* db)
 	// The close signal is the caller that matters here: a database that has gone away must leave NO
 	// address behind, or a document opened later can land on the freed address and be reported as
 	// touched.
+	// (Taken first: what stands on this plug-in asks while the document closes - ChangedSinceSaved.)
+	std::string what;
+	const bool changed = ChangedSinceSaved(db, &what);
 	std::lock_guard<std::mutex> lock(gMutex);
+	gClosingDb = db;
+	gClosingChanged = changed;
+	gClosingWhat.swap(what);
 	gTouchedByUs.erase(db);
 	gGeneration.erase(db);		// the generation's address is no less reusable
+	gSinceSaved.erase(db);
+}
+
+
+/** The undo and redo steps of a document now. False when they cannot be read. */
+static bool StepsOf(IDataBase* db, int32& undo, int32& redo)
+{
+	InterfacePtr<ICommandProcessor> processor(QueryProcessor());
+	InterfacePtr<ICmdHistory> history(processor, UseDefaultIID());
+	if (history == nil)
+		return false;
+	const UIDRef target(db, db->GetRootUID());
+	undo = history->GetUndoStepCount(target);
+	redo = history->GetRedoStepCount(target);
+	return true;
+}
+
+
+void KESCmdWatch::NoteSavePoint(IDataBase* db, bool saved)
+{
+	if (db == nil)
+		return;
+	SinceSaved now;
+	now.fKnown = StepsOf(db, now.fUndo, now.fRedo);
+	now.fSaved = saved;
+	now.fPurges = KESPurgeWatch::Now();
+	std::lock_guard<std::mutex> lock(gMutex);
+	SinceSaved& kept = gSinceSaved[db];
+	now.fBefore = saved && kept.fCall == gCallGeneration && (!kept.fCommands.empty() || kept.fBefore);
+	now.fCall = kept.fCall;
+	kept = now;
+	if (gClosingDb == db)
+		gClosingDb = nil;		// (the address of a document closed before, another's now)
+}
+
+
+void KESCmdWatch::NoChangeInIt(const ClassID& cls)
+{
+	std::lock_guard<std::mutex> lock(gMutex);
+	gNoChange.insert(cls.Get());
+}
+
+
+void KESCmdWatch::SavedInsideStep(IDataBase* db)
+{
+	std::lock_guard<std::mutex> lock(gMutex);
+	const std::map<IDataBase*, SinceSaved>::iterator s = gSinceSaved.find(db);
+	if (s != gSinceSaved.end())
+		s->second.fStepOpen = true;
+}
+
+
+void KESCmdWatch::StepClosed()
+{
+	std::vector<IDataBase*> saved;
+	{
+		std::lock_guard<std::mutex> lock(gMutex);
+		for (std::map<IDataBase*, SinceSaved>::iterator s = gSinceSaved.begin(); s != gSinceSaved.end(); ++s)
+			if (s->second.fStepOpen)
+				saved.push_back(s->first);
+	}
+	for (size_t i = 0; i < saved.size(); ++i)
+	{
+		int32 undo = 0, redo = 0;
+		const bool read = StepsOf(saved[i], undo, redo);
+		std::lock_guard<std::mutex> lock(gMutex);
+		const std::map<IDataBase*, SinceSaved>::iterator s = gSinceSaved.find(saved[i]);
+		if (s == gSinceSaved.end())
+			continue;
+		SinceSaved& since = s->second;
+		since.fStepOpen = false;
+		since.fKnown = since.fKnown && read;
+		since.fRedo = redo;
+		// The step holds changes made after the save alone: without it the document is as saved. Else its steps now are the save's.
+		since.fUndo = (!since.fBefore && !since.fCommands.empty()) ? undo - 1 : undo;
+	}
+}
+
+
+bool KESCmdWatch::BehindItsFile(IDataBase* db)
+{
+	SinceSaved since;
+	{
+		std::lock_guard<std::mutex> lock(gMutex);
+		const std::map<IDataBase*, SinceSaved>::const_iterator s = gSinceSaved.find(db);
+		if (s == gSinceSaved.end())
+			return false;
+		since = s->second;
+	}
+	int32 undo = 0, redo = 0;
+	return since.fKnown && since.fSaved && StepsOf(db, undo, redo) && redo > 0 && undo < since.fUndo
+		   && KESPurgeWatch::LowMemoryCountBetween(since.fPurges, KESPurgeWatch::Now()) == 0;
+}
+
+
+bool KESCmdWatch::ChangedSinceSaved(IDataBase* db, std::string* what)
+{
+	if (what != nil)
+		what->clear();
+	SinceSaved since;
+	{
+		std::lock_guard<std::mutex> lock(gMutex);
+		const std::map<IDataBase*, SinceSaved>::const_iterator s = gSinceSaved.find(db);
+		if (s == gSinceSaved.end())
+		{
+			if (db == nil || gClosingDb != db)
+				return true;
+			if (what != nil)
+				*what = gClosingWhat;
+			return gClosingChanged;
+		}
+		since = s->second;
+		if (what != nil)
+		{
+			std::vector<std::pair<int, std::string> > names;
+			for (std::map<uint32, int>::const_iterator c = since.fCommands.begin(); c != since.fCommands.end(); ++c)
+			{
+				const std::map<uint32, PMString>::const_iterator known = gClassNames.find(c->first);
+				PMString copy = (known != gClassNames.end()) ? known->second : PMString();
+				std::string name = copy.GetUTF8String();
+				const char* const boss = KESCmdNames::Find(c->first);
+				if (name.empty() && boss != nil)
+					name = boss;
+				if (!name.empty())
+					names.push_back(std::make_pair(c->second, name));
+			}
+			std::stable_sort(names.begin(), names.end(), [](const std::pair<int, std::string>& a, const std::pair<int, std::string>& b) { return a.first > b.first; });
+			const size_t kSaid = 3;
+			std::ostringstream o;
+			for (size_t i = 0; i < names.size() && i < kSaid; ++i)
+			{
+				o << (i > 0 ? ", " : "") << names[i].second;
+				if (names[i].first > 1)
+					o << " x" << names[i].first;
+			}
+			if (names.size() > kSaid)
+				o << " and " << (names.size() - kSaid) << " more kind(s)";
+			*what = o.str();
+		}
+	}
+	if (!since.fKnown || !since.fCommands.empty())
+		return true;
+	// A command with no item list names nothing (gGeneration's note), and an undo or a redo runs none: the history says it.
+	//  Fewer undo steps with the redo side as it was is InDesign's own pruning (KESHistorySeal::Same).
+	int32 undo = 0, redo = 0;
+	if (!StepsOf(db, undo, redo))
+		return true;
+	if (what != nil && what->empty() && redo > since.fRedo)
+		*what = std::to_string(redo - since.fRedo) + " step(s) undone";
+	return undo > since.fUndo || redo != since.fRedo;
 }
 
 

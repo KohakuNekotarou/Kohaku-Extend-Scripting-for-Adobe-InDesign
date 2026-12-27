@@ -228,6 +228,7 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 		switch (id.Get())
 		{
 			case kAfterNewDocSignalResponderService:
+				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), false);	// what is done in it from here on is not saved
 				Tell(KESDocWatch::kAfterNew, signalMgr);
 				Count();
 				KESTextEvents::Attach(DataBaseFrom(signalMgr));		// kesAfterTextChange (2026-11-03)
@@ -235,6 +236,7 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				break;
 
 			case kAfterOpenDocSignalResponderService:
+				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), false);
 				Tell(KESDocWatch::kAfterOpen, signalMgr);
 				Count();
 				KESTextEvents::Attach(DataBaseFrom(signalMgr));
@@ -298,11 +300,13 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				break;
 
 			case kAfterSaveDocSignalResponderService:
+				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), true);	// (ChangedSinceSaved counts from here)
 				Tell(KESDocWatch::kAfterSave, signalMgr);
 				Count();
 				break;
 
 			case kAfterSaveAsDocSignalResponderService:
+				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), true);
 				Tell(KESDocWatch::kAfterSaveAs, signalMgr);
 				Count();
 				break;

@@ -6,6 +6,7 @@
 
 #include "VCPlugInHeaders.h"
 #include "KESWriteSafely.h"
+#include "KESWriteGate.h"			// BeforeFile
 #include "KESDiag.h"				// KIDMCP_DIAG_FAULT - the test build's switches write-replace-moved, write-move-in-fails,
 									//  write-put-back-fails
 #include <windows.h>
@@ -132,6 +133,13 @@ bool KESWriteSafely::MakeBeside(const std::wstring& target, std::wstring& fresh,
 	{
 		fresh.clear();
 		why = "its name is not one Windows keeps a file under - a colon in it, or a device's name (NUL, CON, COM1 ...):";
+		return false;
+	}
+	const std::string refused = KESWriteGate::BeforeFile(real);
+	if (!refused.empty())
+	{
+		fresh.clear();
+		why = refused;
 		return false;
 	}
 	for (unsigned attempt = 0; attempt < 16; ++attempt)

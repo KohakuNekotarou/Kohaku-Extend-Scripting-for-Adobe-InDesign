@@ -55,7 +55,7 @@
 #include "KESPythonHost.h"		// asked in front of every run, and told what the scripts hand over and say
 #include "KESPythonLang.h"
 #include "KESLog.h"				// AddOutput - what a script printed where nobody was reading
-#include "KESPythonModule.h"		// the module "indesign", as text
+#include "KESPythonModule.h"		// the modules "indesign" and "indesign_xml", as text
 #include "KESScriptingDefs.h"
 #include "KESXRefPause.h"		// InDesign's idle check of the cross-references waits while a script runs
 #include "MeasurementSystemID.h"	// kPointsBoss ... - UnitNamed
@@ -455,6 +455,19 @@ namespace
 		return true;
 	}
 
+	// _kes_host._module_text(name): a module the plug-in carries and Python reads when it is first asked for - "indesign_xml"
+	// takes 70 ms to read, and most runs never touch XML - or nothing for a name there is none of.
+	bool ModuleText(const std::vector<KESWire>& arguments, KESWire& answer)
+	{
+		answer = KESWire();
+		if (!arguments.empty() && arguments[0].kind == KESWire::kText && arguments[0].text == "indesign_xml")
+		{
+			answer.kind = KESWire::kText;
+			answer.text = KESPython::IndesignXmlModule();
+		}
+		return true;
+	}
+
 	// _kes_host._own_script(name): one of the lines of ExtendScript the module runs through app.doScript (alert, the
 	// choosers, $.locale - KESDomRequest::OwnExtendScript), or nothing for a name there is none of.
 	bool OwnScript(const std::vector<KESWire>& arguments, KESWire& answer)
@@ -720,6 +733,7 @@ namespace
 			gDoorOpen = KESPython::Provide("_dom", AskDom, detail)
 					 && KESPython::Provide("_asking", Asking, detail)
 					 && KESPython::Provide("_own_script", OwnScript, detail)
+					 && KESPython::Provide("_module_text", ModuleText, detail)
 					 && KESPython::InstallModule("indesign", KESPython::IndesignModule(), detail)
 					 && KESPython::InstallModule("_kes_names", kNamesModule, detail);
 			if (!gDoorOpen)

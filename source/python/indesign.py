@@ -30,6 +30,8 @@ What differs from ExtendScript:
     its own: indesign.session.count = 1 (ExtendScript's #targetengine "session").
   - indesign.convert(10, 'mm') is a length in points, converted as InDesign converts it (ExtendScript's UnitValue):
     convert('1p6') is 18, convert(1, 'in', 'mm') 25.4.
+  - indesign.update_xml(doc, 'new.xml', old='first.xml') brings a new XML file into a document that was made from XML:
+    only what differs, so that what was changed by hand stays. It lists; apply=True does it.
   - indesign.new_test_document() is a document to test with, for a script's own trials: single-sided
     with a one-page parent, every unit in points, the ruler's origin on each page, the layout grid hidden.
   - app.activeScript is the .py running, a pathlib.Path (app.activeScript.parent its folder); a script given as text
@@ -65,11 +67,11 @@ import types
 
 import _kes_host as _host
 
-__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read',
+__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read', 'update_xml',
            'helpers', 'keep_helper', 'retire_helper']
 
 # A traceback leaves this module's own frames out: they are not the script's, and say nothing its author can act on.
-getattr(_host, '_quiet', set()).add('<' + __name__ + '>')
+getattr(_host, '_quiet', set()).update(('<' + __name__ + '>', '<indesign_xml>'))
 
 
 class Error(Exception):
@@ -92,6 +94,16 @@ class Error(Exception):
             kind = self.object._kind if isinstance(self.object, (_Object, _Many)) else ''
             text += ' - asked for %s%s' % (kind + '.' if kind else '', self.name)
         return text + self.hint
+
+
+class _NotNow(Error, AttributeError):
+    # (2026-12-27) A property its object does not have as it stands - the overprint of a stroke there is none of. The class has the
+    # name, so asking is right; but hasattr() and getattr(x, name, default) ask just this, and an Error went through both.
+    pass
+
+
+_NotNow.__name__ = _NotNow.__qualname__ = 'Error'       # (a traceback names what a script can catch)
+_NOT_APPLICABLE = 30615
 
 
 def _ask(*wires):
@@ -118,6 +130,11 @@ def _ask_of(target, name, *wires):
     try:
         return _ask(*wires)
     except Error as error:
+        if error.code == _NOT_APPLICABLE and wires[0] == ('s', 'get'):
+            error = _NotNow(error.code, error.message)
+            error.object = target
+            error.name = name
+            raise error from None
         error.object = target
         error.name = name
         raise
@@ -149,6 +166,10 @@ _COMMON = {
 }
 
 
+# What nearly every object has: one that has none of it was not mistaken for the application or the document.
+_ANYBODYS = {'name', 'id', 'index', 'label', 'parent', 'properties', 'fullName', 'filePath', 'visible', 'selection'}
+
+
 def _hint(kind, name, table):
     # (2026-12-11) A property the object's text has, asked of the object - frame.kesAki - is sent to the text first: the
     # nearest spelling had answered "did you mean 'kesY'?" for it.
@@ -161,9 +182,9 @@ def _hint(kind, name, table):
     # (2026-12-16, a tester) The application's name asked of a document - doc.kesTaskChanges() - was answered with the
     # nearest spelling of the document's ("did you mean 'kesChangeCount'?"): say whose it is.
     try:
-        if kind != 'Application' and name in _table('Application'):
+        if kind != 'Application' and name not in _ANYBODYS and name in _table('Application'):
             return " - it is the application's: app.%s" % name
-        if kind != 'Document' and name in _table('Document'):
+        if kind != 'Document' and name not in _ANYBODYS and name in _table('Document'):
             return " - it is the document's: doc.%s" % name
     except Exception:
         pass
@@ -524,6 +545,10 @@ class _Enumeration:
         values = self._load()
         if name in values:
             return values[name]
+        # (ExtendScript answers to the older spelling of each name too: NothingEnum.nothing, SaveOptions.askUser.)
+        older = re.sub('(?<=[a-z0-9])(?=[A-Z])', '_', name).upper()
+        if name[:1].islower() and older in values:
+            return values[older]
         # (2026-11-29) ...and the values it has, said with the refusal: a name with no near one (ZoomOptions.FIT_SELECTION) was
         # refused with nothing to go on, and the next step was a guess or a call of dom.
         listed = sorted(values)
@@ -792,7 +817,10 @@ class _Method:
                              ('s', 'callc'), _asked(self._target), ('s', self._collection), ('s', self._name), record)
         else:
             answer = _ask_of(self._target, self._name, ('s', 'call'), _asked(self._target), ('s', self._name), record)
-        return _value(answer)
+        given = _value(answer)
+        if self._name == 'validate' and given == [] and not self._collection:
+            _say_nothing_was_checked(self._target)
+        return given
 
     def __repr__(self):
         return '<method %s.%s(%s)>' % (self._target._kind, (self._collection + '.' if self._collection else '') + self._name, ', '.join(self._params))
@@ -1667,6 +1695,32 @@ def _enum_hint(enumeration, value):
     return ' - it takes %s: %s' % (enumeration, _some_listed(['%s.%s' % (enumeration, one) for one in (near or values)], 12))
 
 
+def _carried(name):
+    # A module of the plug-in's own that is read when it is first needed (KESPythonLang.cpp, ModuleText).
+    module = sys.modules.get(name)
+    if module is None:
+        module = types.ModuleType(name)
+        exec(compile(_value(_host._module_text(_wire(name))), '<%s>' % name, 'exec'), module.__dict__)
+        sys.modules[name] = module
+    return module
+
+
+def update_xml(target, data, old=None, key=None, apply=False, style_sheet=None):
+    """indesign.update_xml(doc, 'new.xml', old='first.xml') - a new XML file brought into a document made from XML: only what
+    differs, so that what was changed by hand stays - formatting, frames, positions, and words the data did not change.
+    print() the answer: NEW, GONE, CHANGED, MOVED, pictures, and what needs a decision. Nothing is changed until apply=True;
+    then all of it is one step of undo, read back against the data, and taken back whole when that does not agree.
+    target: the document, or the XMLElement the data stands for. old: the XML the document was made from - with it a word
+    changed by hand is told from one the data changed, and one changed by both is left as it is and listed. key: the
+    attribute or child element that tells the records apart ('sku', or {'item': 'sku'}); id, or an attribute whose values are
+    all different, is found by itself. style_sheet: the XSLT the data goes through, False for none (by itself: the one of
+    doc.xmlImportPreferences). A new record is a copy of its neighbour with the new words in it, so it has its styles; a new
+    picture has the size of the others; a table's rows come, go and move, a new one with the look of those beside it. The
+    answer's .new, .gone, .changed ... are the lists. (Not under run_python's trial=true with apply=True: it opens and closes a
+    document of its own, which a trial cannot take back - without apply nothing is changed.)"""
+    return _carried('indesign_xml').update(sys.modules[__name__], target, data, old, key, apply, style_sheet)
+
+
 def _document_of(target):
     one = target
     for _ in range(12):
@@ -1680,6 +1734,20 @@ def _document_of(target):
     return None
 
 
+def _say_nothing_was_checked(element):
+    # (2026-12-26) validate() of an element whose document has no DTD answers [], the same as for a valid one: a script took it
+    # for a clean result until it planted a mistake.
+    try:
+        document = _document_of(element)
+        if document is None or len(document.dtds):
+            return
+    except Error:
+        return
+    import warnings
+    warnings.warn("validate() answered [] but NOTHING WAS CHECKED: %r has no DTD (document.importDtd(file) brings one in; importXML "
+                  "with xmlImportPreferences.removeUnmatchedExisting = True takes it out)" % str(document.name), stacklevel=3)
+
+
 def _swatch_hint(target):
     document = _document_of(target)
     if document is None:
@@ -1687,6 +1755,16 @@ def _swatch_hint(target):
     names = [repr(str(name)) for name in document.swatches.everyItem().name]
     return (" - the swatches of %r: %s. A colour by another name is made first: doc.colors.add(name='Red', model=ColorModel.PROCESS, "
             "space=ColorSpace.RGB, colorValue=[255, 0, 0])" % (str(document.name), _some_listed(names, 16)))
+
+
+def _font_style_hint(target):
+    # The styles this PC has of the font that is there (2026-12-27: fontStyle = 'Bold' of a font with a Regular alone was
+    # answered "The requested font style is not available").
+    font = target.appliedFont
+    family = str(font.fontFamily) if isinstance(font, _Object) else str(font).partition('\t')[0]
+    styles = [name.partition('\t')[2] for name in (str(one) for one in _application().fonts.everyItem().name)
+              if name.startswith(family + '\t')]
+    return ' - the styles of %r on this PC: %s' % (family, _some_listed([repr(one) for one in styles], 16)) if styles else ''
 
 
 def _composer_hint():
@@ -1710,6 +1788,8 @@ def _set_hint(target, name, value, error):
                 return _swatch_hint(target)
             if name == 'composer':
                 return _composer_hint()
+            if name == 'fontStyle':
+                return _font_style_hint(target)
     except Exception:
         pass
     return ''
@@ -2092,7 +2172,7 @@ def keep_helper(name, code, about, wanted, instead_of=None, stops_at=None):
     except Exception as error:
         raise Error(0, 'keep_helper() kept nothing - the code does not load: %s: %s' % (
             type(error).__name__, error)) from error
-    said = _helper_host('_helper_keep', name, text, _helper_one_line(about, 80), reaches, _helper_call(name, function))
+    said = _helper_host('_helper_keep', name, text, _helper_one_line(about, 300), reaches, _helper_call(name, function))
     _helpers_loaded.pop(name, None)
     return said
 

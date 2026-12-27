@@ -10,6 +10,7 @@
 
 // Interface includes:
 #include "IApplication.h"
+#include "IBoolData.h"				// RefusesBook - whether InDesign started the numbering itself
 #include "ICommand.h"				// RefusesSave - the command's class
 #include "ICommandSequence.h"		// IAbortableCmdSeq
 #include "IDataBase.h"
@@ -30,6 +31,8 @@
 #include "IScriptRunner.h"			// a Python function handed to kesTrial - called through its own language's runner
 #include "ScriptReturnData.h"
 #include "Utils.h"
+#include "HyperlinkID.h"			// kBookUpdateXRefCmdBoss
+#include "BookID.h"					// a book's commands - RefusesBook
 #include "DocumentID.h"				// kSaveDocCmdBoss, kSaveAsDocCmdBoss, kSaveACopyCmdBoss - refused inside a step (RefusesSave)
 
 // General includes:
@@ -62,7 +65,9 @@ namespace
 	//  signals on the main thread alone (KESDocWatch), and a trial runs there.
 	bool						gOpen = false;
 	std::vector<std::string>	gClosed;
-	std::atomic<int>			gSavesRefused(0);	// RefusesSave's count, taken by TakeSavesRefused (and by Finish)
+	std::atomic<int>			gSavesRefused(0);	// RefusesSave's count, taken by TakeRefused
+	std::atomic<int>			gBooksRefused(0);	// RefusesBook's: what a script asked of a book
+	std::atomic<int>			gNumberingsLeft(0);	// RefusesBook's: the numberings InDesign started itself, passed over
 
 	IDocumentList* QueryDocuments()
 	{
@@ -154,8 +159,9 @@ namespace
 
 	/** What differs between two readings of one document, "" when nothing does. purged: a low-memory purge came in
 		between - then an undo history that is only SHORTER (fewer undo steps, the redo as it was) is the purge's, said in
-		trimmed and not counted. */
-	std::string Differences(const KESTrial::Reading& a, const KESTrial::Reading& b, bool purged, std::string& trimmed)
+		trimmed and not counted. The steps to redo gone, and nothing else of the history changed, are counted in redoGone and are
+		no difference of the document's (2026-12-26): a command empties the redo side, and an abort does not bring it back. */
+	std::string Differences(const KESTrial::Reading& a, const KESTrial::Reading& b, bool purged, std::string& trimmed, int& redoGone)
 	{
 		std::ostringstream o;
 		const char* sep = "";
@@ -178,8 +184,12 @@ namespace
 			h << "undo history " << a.fSeal.fUndo << "/" << a.fSeal.fRedo << " -> " << b.fSeal.fUndo << "/" << b.fSeal.fRedo
 			  << " (undo/redo steps)";
 			const bool onlyShorter = a.fSeal.fRead && b.fSeal.fRead && b.fSeal.fUndo < a.fSeal.fUndo && b.fSeal.fRedo == a.fSeal.fRedo;
+			const bool onlyRedo = a.fSeal.fRead && b.fSeal.fRead && a.fSeal.fRedo > 0 && b.fSeal.fRedo == 0 && a.fSeal.fUndo == b.fSeal.fUndo
+				&& a.fSeal.fTopUndo == b.fSeal.fTopUndo;
 			if (purged && onlyShorter)
 				trimmed = h.str();
+			else if (onlyRedo)
+				redoGone = a.fSeal.fRedo;
 			else
 			{
 				o << sep << h.str();
@@ -238,6 +248,8 @@ bool KESTrial::Step::Begin(std::string& why, const char* stepName)
 	fSeq = seq;
 	gClosed.clear();
 	gSavesRefused = 0;
+	gBooksRefused = 0;
+	gNumberingsLeft = 0;
 	gOpen = true;
 	// What the command and text events record from here is the trial's (ThrownAway).
 	fCommandMark = KESCommandEvents::Recorded();
@@ -301,9 +313,70 @@ bool KESTrial::RefusesSaveCall()
 	return true;
 }
 
-int KESTrial::TakeSavesRefused()
+bool KESTrial::RefusesBook(ICommand* cmd)
 {
-	return gSavesRefused.exchange(0);
+	if (!gOpen || cmd == nil)
+		return false;
+	const ClassID c = ::GetClass(cmd);
+	if (c == kSaveBookCmdBoss || c == kSaveAsBookCmdBoss || c == kSaveACopyBookCmdBoss)
+	{
+		RefuseTheSave();
+		return true;
+	}
+	if (c == kSetRepaginationCmdBoss)
+	{
+		// THE FLAG'S TYPE IS IN NO HEADER: read as an IBoolData after a dynamic_cast says it is one (measured in 21.6.1: it
+		//  is, false in a new command). Where it is not, the numbering counts as asked for.
+		InterfacePtr<IPMUnknown> flag(static_cast<IPMUnknown*>(cmd->QueryInterface(IID_IISTRIGGEREDBYBOOKDOCOBSERVER)));
+		const IBoolData* started = nil;
+		try
+		{
+			started = dynamic_cast<const IBoolData*>(flag.get());
+		}
+		catch (...)
+		{
+		}
+		if (started != nil && started->Get() != kFalse)
+		{
+			++gNumberingsLeft;
+			return true;
+		}
+	}
+	else if (c != kBookSyncCmdBoss && c != kBookUpdateXRefCmdBoss && c != kAddDocToBookCmdBoss && c != kRemoveDocFromBookCmdBoss
+			 && c != kMoveDocInBookCmdBoss && c != kReplaceBookContentCmdBoss)
+		return false;
+	++gBooksRefused;
+	PMString words;
+	words.SetUTF8String("kes: a book's operation is refused inside a trial or a read - it changes and saves the chapters' files. Nothing "
+						"of it was done; run it outside. book.kesCheckReferences() changes nothing, and says what is out of date in the book "
+						"and which lines of its contents an update would reword.");
+	words.SetTranslatable(kFalse);
+	ErrorUtils::PMSetGlobalErrorCode(kFailure, &words);
+	return true;
+}
+
+std::string KESTrial::TakeRefused(const std::string& runTool)
+{
+	const bool read = !runTool.empty();
+	const int saves = gSavesRefused.exchange(0);
+	const int books = gBooksRefused.exchange(0);
+	const int left = gNumberingsLeft.exchange(0);
+	std::ostringstream o;
+	if (saves > 0)
+	{
+		o << "[!] SAVE REFUSED: " << saves << " save(s) the script asked for (save, save as, save a copy) did not happen - "
+		  << (read ? "a read writes nothing to disk" : "nothing is written to disk inside a trial") << ", and the script's call failed there.";
+		if (read)
+			o << " Save with " << runTool << ".";
+		o << "\n";
+	}
+	if (books > 0)
+		o << "[!] BOOK OPERATION REFUSED: " << books << " - InDesign would open, change, save and close the book's chapters, which "
+		  << (read ? "a read" : "a trial") << " cannot take back. Run it " << (read ? "with " + runTool : std::string("outside the trial")) << ".\n";
+	if (left > 0)
+		o << "[i] THE BOOK WAS NOT RENUMBERED in here. Outside a " << (read ? "read" : "trial") << " this change makes InDesign renumber the open "
+			 "book by itself: it opens, saves and closes every other chapter.\n";
+	return o.str();
 }
 
 void KESTrial::Step::PutModifiedBack() const
@@ -404,11 +477,8 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 	const std::vector<Reading>& before = was.fDocs;
 	std::ostringstream o;
 	o << "\n\n---- TRIAL ----\n";
-	// (2026-12-16) The saves refused inside it (RefusesSave) - said first: the script's call failed there.
-	const int savesRefused = gSavesRefused.exchange(0);
-	if (savesRefused > 0)
-		o << "[!] SAVE REFUSED: " << savesRefused << " save(s) the script asked for (save, save as, save a copy) did not happen - "
-			 "nothing is written to disk inside a trial, and the script's call failed there.\n";
+	// (2026-12-16) What was refused inside it - said first: the script's call failed there.
+	o << TakeRefused(std::string());
 	if (seq == nil)
 		return o.str() + "(no step was open)";
 
@@ -473,6 +543,7 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 	const uint32 purges = KESPurgeWatch::LowMemoryCountBetween(was.fPurges, now.fPurges);
 	std::ostringstream wrong;
 	std::ostringstream trimmedAll;
+	std::ostringstream redoAll;
 	for (size_t i = 0; i < before.size(); ++i)
 	{
 		for (size_t k = 0; k < after.size(); ++k)
@@ -480,7 +551,10 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 			if (after[k].fDb != before[i].fDb)
 				continue;
 			std::string trimmed;
-			const std::string d = Differences(before[i], after[k], purges > 0, trimmed);
+			int redoGone = 0;
+			const std::string d = Differences(before[i], after[k], purges > 0, trimmed, redoGone);
+			if (redoGone > 0)
+				redoAll << (redoAll.tellp() > 0 ? ", " : "") << redoGone << " step(s) in \"" << before[i].fName << "\"";
 			if (!d.empty())
 				wrong << "\n  \"" << before[i].fName << "\": " << d;
 			if (!trimmed.empty())
@@ -532,6 +606,9 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 		o << "\n[i] InDesign purged memory at a LOW-MEMORY level during the trial (" << KESPurgeWatch::LowMemoryBetween(was.fPurges, now.fPurges)
 		  << ") - that drops the oldest undo steps of every open document, trial or not; the shorter history is the "
 			 "purge's:" << trimmedAll.str();
+	if (redoAll.tellp() > 0)
+		o << "\n[!] WHAT COULD BE REDONE IS GONE: " << redoAll.str() << " - a change empties a document's redo side, a trial's too, "
+			 "and no rollback brings it back.";
 	if (opened.tellp() > 0)
 		o << "\n[i] opened or made during the trial and still open (opening a document is not undone): " << opened.str();
 	if (unread > 0)

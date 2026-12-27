@@ -633,7 +633,20 @@ enum KESScriptMembers
 	p_KESImportAlertHarmless		= 'pKEv',	// v=Verbose alert - app.kesImportAlertHarmless
 	p_KESIncludeHarmless			= 'pKEV',	// V=Verbose - kesCheckFile's second argument, "kes include harmless"
 	// A file checked against InDesign's own IDML schema (KESValidateFile), tag E. Its arguments are kesCheckFile's.
-	e_KESValidateFile			= 'eKEV'	// V=Validate - app.kesValidateFile(file, [includeHarmless])
+	e_KESValidateFile			= 'eKEV',	// V=Validate - app.kesValidateFile(file, [includeHarmless])
+	// XSLT 3.0 and XQuery 3.1 over files (KESXsltDom), tag E. "kes source", "kes to" and "kes parameters" are other methods' too,
+	//  with their codes.
+	e_KESXSLT					= 'eKEX',	// X=Xslt - app.kesXSLT(source, [stylesheet], [to], [parameters])
+	p_KESStylesheet				= 'pKEY',	// Y=stYlesheet - it (an argument, "kes stylesheet")
+	e_KESXQuery					= 'eKEQ',	// Q=xQuery - app.kesXQuery(source, query, [to], [parameters])
+	p_KESXQueryText				= 'pKEQ',	// Q=Query - it (an argument, "kes query text"; "kes query" is document.kesQuery's name)
+	p_KESXSLTMessages			= 'pKEX',	// X=Xslt messages - app.kesXSLTMessages
+	// An XML document checked against its DTD or a schema (KESXmlCheck), tag E.
+	e_KESValidateXML			= 'eKEM',	// M=xMl - app.kesValidateXML(source, [schema])
+	p_KESKeepLines				= 'pKEz',	// z=their words Zealously kept - book / document.kesUpdateReferences' argument, "kes keep lines"
+	p_KESSchema					= 'pKEM',	// M=scheMa - it (an argument, "kes schema")
+	// An XML made of a document, held against the document (KESXmlMatch), tag E.
+	e_KESCompareXML				= 'eKEW'	// W=With the XML - document.kesCompareXML(source)
 };
 
 #endif // __KESScriptingDefs_h__

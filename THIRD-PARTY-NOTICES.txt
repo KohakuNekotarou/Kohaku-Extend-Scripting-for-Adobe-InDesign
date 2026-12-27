@@ -1,6 +1,6 @@
 THIRD-PARTY NOTICES - Kohaku Extend Scripting for Adobe InDesign
 
-Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT's XPath and a part
+Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT and a part
 of the Rust standard library are built into its plug-ins; CPython - with SQLite's sqlite3.dll - is carried beside them,
 in the folder KohakuExtendScripting-python. This file goes wherever the plug-ins go.
 
@@ -785,13 +785,15 @@ SQLite is in the public domain. Its sources say, in place of a license:
 
 
 ==============================================================================
-Kohaku XSLT (its XPath and its XML reader: the crate kx)
+Kohaku XSLT (XSLT 3.0, XQuery 3.1, XPath 3.1 and an XML reader that checks: the crates kx, kx-win, kx-alloc, kx-capi)
 Its source is not published.
 
-Built into KohakuExtendScripting.pln as it is distributed. It is by the same author as this plug-in. Its Unicode tables
-are generated from the Unicode Character Database, under the Unicode License V3 (the text is in the section below).
-Used for: document.kesXPath - XPath 3.1 asked of a document's text - and app.kesValidateFile. A plug-in built from the
-published source has neither, and does not hold it.
+Built into KohakuExtendScripting.pln as it is distributed. It is by the same author as this plug-in, and uses no crate of
+anyone else's. Its Unicode tables are generated from the Unicode Character Database 16.0.0, Copyright (c) 1991-2024 Unicode,
+Inc., under the Unicode License V3 (the text is in the section below).
+Used for: app.kesXSLT, app.kesXQuery and the stylesheets of version 2.0 and later in InDesign's XML import;
+app.kesValidateXML and document.kesCompareXML; document.kesXPath and app.kesValidateFile. A plug-in built from the published
+source has none of these, and does not hold it.
 ==============================================================================
 
 

@@ -46,7 +46,8 @@
 namespace
 {
 
-const double kNearTrim = 2.0;		// points: an edge farther inside the page was not meant for the page's edge
+const double kNearTrim = 3.0;		// points: an edge farther inside the page was not meant for the page's edge
+const double kUsual = 8.504;		// points, 3 mm: what an edge is judged by where the document sets no bleed at all
 const double kReaches = 0.05;		// points: what a bleed set in millimetres and an item placed in them may differ by
 const size_t kMostRows = 20000;		// ExtendScript is slow past it
 
@@ -59,6 +60,7 @@ struct Asked
 	std::vector<double>		fRects;		// four an item
 	std::vector<uint8_t>	fSides;
 	std::vector<double>		fPages;		// eight a page
+	bool					fNoneSet = false;	// no bleed is set: judged by the usual one
 
 	void Add(UID item, const PMRect& box, uint8_t sides)
 	{
@@ -191,6 +193,7 @@ void AskOfSpread(IDataBase* db, UID spreadUID, Asked& out)
 	if (spread == nil || layers == nil)
 		return;
 	bool any = false;
+	std::vector<PageType> hands;
 	InterfacePtr<IPageList> pages(db, db->GetRootUID(), UseDefaultIID());
 	for (int32 i = 0; i < spread->GetNumPages(); ++i)
 	{
@@ -207,9 +210,17 @@ void AskOfSpread(IDataBase* db, UID spreadUID, Asked& out)
 								 bleed.fLeft, bleed.fTop, bleed.fRight, bleed.fBottom };
 		out.fPages.insert(out.fPages.end(), page, page + 8);
 		any = any || !bleed.None();
+		hands.push_back(hand);
 	}
+	// NO BLEED SET IS THE GREATER FAULT (2026-12-27, a programme on its way to the printer): a cover picture that stopped at the trim
+	//  had nothing said of it, for want of a bleed to be short of.
 	if (!any)
-		return;		// no bleed is set: nothing is short of it
+	{
+		out.fNoneSet = true;
+		for (size_t i = 0; i < hands.size(); ++i)
+			for (size_t e = 4; e < 8; ++e)
+				out.fPages[i * 8 + e] = ((e == 6 && hands[i] == kLeftPage) || (e == 4 && hands[i] == kRightPage)) ? 0 : kUsual;
+	}
 	InterfacePtr<IHierarchy> pagesLayer(spread->QueryPagesLayer());
 	const UID pagesUID = (pagesLayer != nil) ? ::GetUID(pagesLayer) : kInvalidUID;
 	for (int32 l = 0; l < layers->GetChildCount(); ++l)
@@ -297,7 +308,7 @@ ErrorCode KESShortBleed::Find(ScriptID methodID, IScriptRequestData* data, IScri
 			word.SetTranslatable(kFalse);
 			edge.SetWideString(WideString(word));
 			by.SetUnit(PMReal(answer.Real(i)), along, script, data->GetRequestContext());
-			bleed.SetUnit(PMReal(answer.Real(i + 1)), along, script, data->GetRequestContext());
+			bleed.SetUnit(PMReal(asked.fNoneSet ? 0 : answer.Real(i + 1)), along, script, data->GetRequestContext());
 			ScriptListData row;
 			row.push_back(object);
 			row.push_back(edge);

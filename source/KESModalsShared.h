@@ -61,8 +61,9 @@ namespace KESModals
 		counting, listing, capturing and dismissing all ask it. */
 	KES_API bool IsOurDialog(HWND hwnd, DWORD ownPid);
 
-	/** Whether this dialog holds the user: its owner disabled - which is how a modal dialog is made - or it has none. A
-		progress bar leaves its owner enabled and holds nobody. */
+	/** Whether this dialog holds the user: its owner disabled - which is how a modal dialog is made - or it has none - and it
+		is not disabled itself: then another dialog stands over it, and that one waits for the answer. A progress bar leaves
+		its owner enabled and holds nobody. */
 	KES_API bool IsModalDialog(HWND hwnd);
 
 	/** The application's own window - the visible top-level window of this process with no owner, not the title or the

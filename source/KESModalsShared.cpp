@@ -110,6 +110,12 @@ bool KESModals::IsOurDialog(HWND hwnd, DWORD ownPid)
 */
 bool KESModals::IsModalDialog(HWND hwnd)
 {
+	// ONE THAT IS ITSELF DISABLED TAKES NO ANSWER NOW (2026-12-26, measured): InDesign's progress bar under an alert owns the
+	//  alert and is disabled by it, and its own owner is disabled too - so by the owner alone the bar read as a dialog waiting
+	//  for a press, and a press was sent to it. What waits is the dialog over it.
+	if (!::IsWindowEnabled(hwnd))
+		return false;
+
 	const HWND owner = ::GetWindow(hwnd, GW_OWNER);
 	if (owner == nil)
 		return true;

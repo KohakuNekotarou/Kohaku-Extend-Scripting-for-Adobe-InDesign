@@ -14,6 +14,7 @@
 //    The file replaced goes aside first under "<file>.<8 hex digits>.kes-old": when Windows moves it there but cannot move the
 //    new one in, the new one is moved in after it, or it is put back - target is never left with nothing at its name.
 //  - A link (a symbolic link, a junction on the way) is followed: the file it leads to is written, and the link stays.
+//  - The host is asked first (KESWriteGate::BeforeFile): a file it refuses is not written, and nothing is made beside it.
 //
 //========================================================================================
 

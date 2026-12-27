@@ -75,4 +75,10 @@ const char* KESWriteGate::OtherWayToTake()
 	return (g != nullptr) ? g->OtherWayToTake() : nil;
 }
 
+std::string KESWriteGate::BeforeFile(const std::wstring& path)
+{
+	IKESWriteGate* const g = Gate();
+	return (g != nullptr) ? g->BeforeFile(path) : std::string();
+}
+
 // End, KESWriteGate.cpp.

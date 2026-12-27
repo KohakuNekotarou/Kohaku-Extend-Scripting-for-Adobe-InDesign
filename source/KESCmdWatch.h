@@ -449,6 +449,35 @@ namespace KESCmdWatch
 		list does not move it - which is why there is a second seal, the undo history (KESHistorySeal). */
 	KES_API uint64 Generation(IDataBase* db);
 
+	/** (2026-12-26) The document was made, opened or saved just now: where its commands and its undo history stand (ChangedSinceSaved).
+		The document watch's (KESDocWatch). saved: a save, not its opening. Main thread. */
+	void NoteSavePoint(IDataBase* db, bool saved);
+
+	/** (2026-12-26) A command that names a document and changes nothing in it, of a plug-in that stands on this one (its task start's own
+		step): ChangedSinceSaved does not count it. Main thread, at its startup. */
+	KES_API void NoChangeInIt(const ClassID& cls);
+
+	/** (2026-12-26) The save noted just now came while a call's script runs as one undo step: how many steps the document had then is
+		settled when that step closes (StepClosed) - an open one is counted, and dropped again when nothing was done in it. Main thread. */
+	KES_API void SavedInsideStep(IDataBase* db);
+
+	/** The step a call's script ran as has closed. Main thread. */
+	KES_API void StepClosed();
+
+	/** (2026-12-26, a benchmark: a job saved half way was undone, and the files kept what the undo had taken off the pages, which no
+		answer said) Whether steps made before the document's last save have been undone since: its file holds what the
+		document no longer does. False too where it cannot be told - never saved since its opening, or a low-memory purge has
+		dropped undo steps since the save. Main thread. */
+	KES_API bool BehindItsFile(IDataBase* db);
+
+	/** (2026-12-26, a benchmark: chapters saved and closed in one script were said to have closed WITH UNSAVED CHANGES, and those
+		GONE - InDesign had marked them modified after the save, with nothing done in them) Whether something was done in the
+		document since its last save, or its opening: a command named it, or its undo or redo steps moved. The modified flag alone
+		does not say so: InDesign sets it for a recomposition too. True where the save point is not known. Asked while the
+		document closes as well (its entry is read before ClearTouched lets it go).
+		@param what OUT, optional: the commands, most first: "Typing x3, Apply Attribute" - "" when none was on record. */
+	KES_API bool ChangedSinceSaved(IDataBase* db, std::string* what = nil);
+
 	/** Generation of the APPLICATION's defaults - the session workspace's database, which find/change settings, text
 		defaults and the like live in (2026-11-18): read before and after a call, it says whether a command named them in
 		between. A REDO RUNS NO COMMAND - so a step that came back on top of the application's undo history with the same

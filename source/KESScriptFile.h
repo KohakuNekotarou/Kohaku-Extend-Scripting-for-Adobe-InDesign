@@ -25,6 +25,9 @@ namespace KESScriptFile
 		ExtendScript's own form, a file that is not there and a folder. */
 	bool Given(IScriptRequestData* data, IDFile& file, std::string& why);
 
+	/** The same for the value of any argument. */
+	bool Given(IScriptRequestData* data, const ScriptData& given, IDFile& file, std::string& why);
+
 	/** The argument "kes include harmless", false when left out. False, with why, for what is neither true nor false. */
 	bool HarmlessToo(IScriptRequestData* data, bool& too, std::string& why);
 

@@ -46,6 +46,8 @@
 #include "PrintID.h"			// kEPSExColorSpaceEnumScriptElement - the colour space kesExportTIFF takes
 #include "IndexingID.h"		// kPageReferenceObjectScriptElement - text.kesPageReferences
 #include "EPSID.h"				// kSVGObjectScriptElement - a placed SVG, what kesConvertToPaths is on
+#include "XMLID.h"				// IID_IXMLTRANSFORMER / kXMLImportTransformerSignalServiceImpl, IID_IXMLACQUIRERFILTER - the XML import's transformer and acquirer
+#include "XMLParserID.h"		// IID_ISAXENTITYRESOLVER - what the import's parser asks for a DTD's files
 #include "IconPNGDefs.h"		// kHIDPIIconOffset / kHIDPIIconOffset150 - the sizes of the .py icon
 
 // Project includes:
@@ -2386,7 +2388,7 @@ resource VersionedScriptElementInfo(1)
 			kKESShortBleedsMethodScriptElement,
 			e_KESShortBleeds,
 			"kes short bleeds",				// name -> doc.kesShortBleeds()
-			"On a document - its spreads, then its parent spreads - (or one spread, or one master spread): the edges of items that were meant to run off the page and stop short of the bleed, where a hair of paper shows once the page is trimmed: [[item, edge, short, bleed], ...]. edge is \"left\", \"top\", \"right\" or \"bottom\"; short is how much is missing up to the bleed, bleed how wide it is there, both in the script's units - short is the whole bleed for an item that stops at the trim, more for one that stops inside it. Asked are edges that reach the trim or stop less than 2 points inside it, of a rectangle with a fill, a frame whose picture shows (as far as the picture goes, where the frame has no fill) and a level or upright line - not of a turned item, an oval, a frame that paints nothing, a fill of [Paper], a frame that is a line all round, text, or what does not print (hidden, non-printing, on a hidden layer). At the spine there is no bleed to reach, and a document whose bleed is 0 has none short. An empty list: none is. No window needed. Without this plug-in it is undefined.",
+			"On a document - its spreads, then its parent spreads - (or one spread, or one master spread): the edges of items that were meant to run off the page and stop short of the bleed, where a hair of paper shows once the page is trimmed: [[item, edge, short, bleed], ...]. edge is \"left\", \"top\", \"right\" or \"bottom\"; short is how much is missing up to the bleed, bleed how wide it is there, both in the script's units - short is the whole bleed for an item that stops at the trim, more for one that stops inside it. Asked are edges that reach the trim or stop less than 3 points inside it, of a rectangle with a fill, a frame whose picture shows (as far as the picture goes, where the frame has no fill) and a level or upright line - not of a turned item, an oval, a frame that paints nothing, a fill of [Paper], a frame that is a line all round, text, or what does not print (hidden, non-printing, on a hidden layer). At the spine there is no bleed to reach. With no bleed set, short is up to 3 mm past the trim and bleed is 0. An empty list: none is. No window needed. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ VariableArrayType( 4 ){ ObjectType( kAnyObjectScriptElement ), StringType, UnitType } }, "[[item, edge, short, bleed], ...]",
 			{
 			}
@@ -2406,9 +2408,10 @@ resource VersionedScriptElementInfo(1)
 			kKESUpdateReferencesMethodScriptElement,
 			e_KESUpdateReferences,
 			"kes update references",			// name -> book.kesUpdateReferences()
-			"On a book (its chapters together) or a document: the page, chapter and paragraph numbers, then the cross-references, the contents, the lists of figures and the index that no longer agree with the text (kesCheckReferences) made again, till a contents that grew by a page has moved every number after it: [[done, kind, document, page, what, was, now], ...], every one a string - done is \"updated\", \"left\" (what still does not agree: a destination that is gone, a place typed by hand that is not there, a contents that no longer fits its frames), \"failed\" or \"read\". A CONTENTS OR AN INDEX MADE AGAIN LOSES WHAT WAS TYPED INTO IT BY HAND: its rows say what each such line read. One that agrees already is not made again. A book's chapters are to be open (it is refused, with their names, when one is not); nothing is saved, and what it changes is one undo step of each document. Without this plug-in it is undefined.",
+			"On a book (its chapters together) or a document: the page, chapter and paragraph numbers, then the cross-references, the contents, the lists of figures and the index that no longer agree with the text (kesCheckReferences) made again, till a contents that grew by a page has moved every number after it: [[done, kind, document, page, what, was, now], ...], every one a string - done is \"updated\", \"kept\" (kes keep lines), \"left\" (what still does not agree: a destination that is gone, a place typed by hand that is not there, a contents that no longer fits its frames), \"failed\" or \"read\". A CONTENTS OR AN INDEX MADE AGAIN LOSES WHAT WAS TYPED INTO IT BY HAND, but for the lines kesKeepLines names: its rows say what each such line read. One that agrees already is not made again. A book's chapters are to be open (it is refused, with their names, when one is not); nothing is saved, and what it changes is one undo step of each document. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ StringArrayType( 7 ) }, "[[done, kind, document, page, what, was, now], ...]",
 			{
+				p_KESKeepLines, "kes keep lines", "Lines of a contents whose words were changed by hand and are to stay, each as kesCheckReferences gives it (now) or its beginning: they keep their words and take their new page and number. One that is no such line is refused, with nothing made again.", VariableType{ StringType, StringArrayType( kVariableLength ) }, kOptional,
 			}
 		}
 		Provider

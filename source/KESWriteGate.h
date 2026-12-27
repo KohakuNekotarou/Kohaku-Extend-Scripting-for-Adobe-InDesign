@@ -13,7 +13,7 @@
 //  WITH NO HOST KES STANDS BY ITSELF: no lazy call, nothing refused, nobody told, never untouched since a start, and no other
 //  way to take a start or to let one go.
 //
-//  What the gate throws is its own: nothing here catches it. MAIN THREAD ONLY.
+//  What the gate throws is its own: nothing here catches it. MAIN THREAD ONLY, but for BeforeFile.
 //
 //========================================================================================
 
@@ -54,6 +54,11 @@ public:
 	/** The caller's own way to take a start, in the words an answer names it ("a call's first write to the document"), or nil. */
 	virtual const char* OtherWayToTake() const = 0;
 
+	/** In front of a file this plug-in writes for a script - a picture, a transformation's result, what stood packed in a PDF - at
+		the full path it is to stand at. Of this class alone, ANY THREAD. @return "" to go on; else the file is not written, for the
+		reason in these words. */
+	virtual std::string BeforeFile(const std::wstring& path) = 0;
+
 protected:
 	virtual ~IKESWriteGate() {}
 };
@@ -69,6 +74,7 @@ namespace KESWriteGate
 	void BeforeScriptLetsGo(IDataBase* only);
 	bool UntouchedSinceStart(IDataBase* db);
 	const char* OtherWayToTake();
+	std::string BeforeFile(const std::wstring& path);
 }
 
 #endif // __KESWriteGate_h__

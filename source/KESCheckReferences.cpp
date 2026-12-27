@@ -19,13 +19,14 @@
 #include "Utils.h"
 
 #include "KESCheckReferences.h"
+#include "KESScriptingDefs.h"		// p_KESKeepLines
 
 namespace
 {
-/** The script: arguments[0] the book or the document, arguments[1] whether to make it agree. In pieces: a literal is 16,380
-	characters at most. */
+/** The script: arguments[0] the book or the document, arguments[1] whether to make it agree, arguments[2] the lines of a contents
+	whose words stay as they were typed by hand (0: none). In pieces: a literal is 16,380 characters at most. */
 const char* const kScript =
-R"KJS((function (HOLDER, UPDATE) {
+R"KJS((function (HOLDER, UPDATE, KEEP) {
 function U(n) { return String.fromCharCode(n); }
 var SPACES = new RegExp("[\\t\\n\\r" + U(0x2028) + U(0x2029) + U(0xA0) + U(0x2002) + "-" + U(0x200A) + U(0x3000) + "]+", "g");
 var MARKS = new RegExp("[\\x00-\\x08\\x0B-\\x1F" + U(0xAD) + U(0x200B) + "-" + U(0x200D) + U(0x2060) + U(0xFEFF) + U(0xFFFC) + "]+", "g");
@@ -35,7 +36,7 @@ function tidy(s) { return String(s).replace(SPACES, " ").replace(MARKS, "").repl
 function each(c) { return c.length ? c.everyItem().getElements() : []; }
 function firstPage(t) { try { var f = t.parentTextFrames; if (f && f.length) { var p = f[0].parentPage; if (p) return p.name; } } catch (e) {} return ""; }
 function clip(s) { return (s.length > 60) ? s.substr(0, 60) + "..." : s; }
-var isBook = HOLDER.constructor.name == "Book", rows = [], notes = [], lost = [], stale = null;
+var isBook = HOLDER.constructor.name == "Book", rows = [], notes = [], lost = [], stale = null, worded = [];
 function say(kind, ch, page, what, now, should) { rows.push([kind, ch ? ch.name : "", String(page), what, now, should]); }
 function query(d, sql) {
 	var out = [];
@@ -96,6 +97,7 @@ function read(chapters) {
 	rows = lost.slice(0);
 	notes = [];
 	stale = {refs: [], toc: [], index: []};
+	worded = [];
 	// ---- what the chapters hold
 	var pageOf = {};
 	for (var c = 0; c < chapters.length; c++) {
@@ -199,7 +201,7 @@ function read(chapters) {
 			}
 			for (var k = 0; k < paras.length; k++) {
 				var p = paras[k], e = to[styleOf(ch, p)], text = tidy(p[7]);
-				if (e || text != title) have.push({says: text, at: p[6], from: e ? e.from : null, how: e});
+				if (e || text != title) have.push({says: text, at: p[6], from: e ? e.from : null, how: e, raw: String(p[7])});
 			}
 			pair(want, have, function (w, h) { var pg = pageFor(h, w); return pg === w.page || (pg === "" && (!h.how || h.how.page == "NONE")); });
 			pair(want, have, function (w, h) { return pageFor(h, w) !== null; }, function (w, h) { say("contents", ch, h.at, "\"" + clip(w.says) + "\": its page", pageFor(h, w), w.page); });
@@ -214,6 +216,7 @@ function read(chapters) {
 					var w = want[a + k], h = have[b0 + k];
 					w.met = b0 + k + 1;
 					h.met = true;
+					worded.push({ch: ch, sid: sid, style: style, how: h.how, raw: h.raw, words: line(h), says: w.says});
 					say("contents", ch, h.at, "the line is not what the text says", line(h), line(w));
 				}
 				a = upto;
@@ -346,6 +349,10 @@ R"KJS(	// ---- the index
 	// (Patterns of their own, not one with "|" between them: ExtendScript finds bare digits with "(a)|((?:b|c)[0-9]+)" - measured.)
 	var TYPED = [new RegExp("\\b(?:pages?|pp?\\.|sections?|chapters?|fig\\.|figures?|tables?)" + GAP + "[0-9]+(?:[.\\-][0-9]+)*", "gi"),
 		new RegExp("[" + WIDE + "]+" + GAP + PAGE_JA, "g"), new RegExp("(?:" + ZU + "|" + HYO + ")" + GAP + "[" + WIDE + "]+", "g")];
+	// A number that was never filled in: "Figure ??" - two marks or more, one being a question's end; in Japanese one circle does.
+	var MARKS = "?#_" + U(0xFF1F) + U(0xFF03) + U(0xFF3F), CIRCLE = "[" + U(0x25CB) + U(0x25CF) + U(0x25EF) + U(0x3007) + "]";
+	var BLANK = [new RegExp("\\b(?:pages?|pp?\\.|sections?|chapters?|fig\\.|figures?|tables?)" + GAP + "[" + MARKS + "]{2,}", "gi"),
+		new RegExp("(?:" + ZU + "|" + HYO + ")" + GAP + "[" + MARKS + "]{2,}", "g"), new RegExp("(?:" + ZU + "|" + HYO + ")" + GAP + CIRCLE, "g"), new RegExp(CIRCLE + GAP + PAGE_JA, "g")];
 	// "300 pages" in Japanese is written as "page 300" is: a reference is one that says to look.
 	var LOOK = new RegExp("[" + U(0x53C2) + U(0x7167) + U(0x898B) + U(0x89A7) + U(0x793A) + U(0x2192) + U(0x21D2) + U(0x261E) + "]");
 	var LABEL = new RegExp("^(figure|fig\\.|table|" + ZU + "|" + HYO + ")" + GAP + "([" + WIDE + "]+)", "i"), words = {figure: "f", "fig.": "f", figures: "f", table: "t", tables: "t"};
@@ -397,13 +404,22 @@ R"KJS(	// ---- the index
 		for (var k = 0; k < ch.paras.length; k++) {
 			var p = ch.paras[k], m, raw = String(p[7]);
 			if (made(ch, p) || noPage(p)) continue;
+			for (var y = 0; y < BLANK.length; y++) for (BLANK[y].lastIndex = 0; (m = BLANK[y].exec(raw)) != null; )
+				say("typed to nothing", ch, p[6], "its number was never filled in: ..." + tidy(raw.substr(Math.max(0, m.index - 24), m[0].length + 40)) + "...", tidy(m[0]), "");
 			for (var y = 0; y < TYPED.length; y++) for (TYPED[y].lastIndex = 0; (m = TYPED[y].exec(raw)) != null; ) {
 				// (A caption's own number, a heading's.)
 				if (tidy(raw.substr(0, m.index)) == "" && (!p.label || isCaption(p))) continue;
 				if (y == 1 && !LOOK.test(raw.substr(Math.max(0, m.index - 3), 3) + raw.substr(m.index + m[0].length, 10))) continue;
 				var a = p[3] + m.index, b = a + m[0].length, live = false, L = (p[1] == "Story" && ch.live[p[0]]) ? ch.live[p[0]] : [];
 				for (var q = 0; q < L.length && !live; q++) live = a < L[q][1] && b > L[q][0];
-				if (!live) typed.push({ch: ch, at: p[6], says: tidy(m[0]), text: "..." + tidy(raw.substr(Math.max(0, m.index - 24), m[0].length + 40)) + "..."});
+				if (live) continue;
+				// "section 3.2 on page 47" is one place, said once.
+				var last = typed.length ? typed[typed.length - 1] : null, end = m.index + m[0].length;
+				if (last && last.p === p && last.end <= m.index && /^,? ?(?:on|at|\()?$/.test(tidy(raw.substring(last.end, m.index)))) last.parts.push(tidy(m[0]));
+				else { last = {ch: ch, at: p[6], p: p, from: m.index, parts: [tidy(m[0])]}; typed.push(last); }
+				last.end = end;
+				last.says = tidy(raw.substring(last.from, end));
+				last.text = "..." + tidy(raw.substring(Math.max(0, last.from - 24), end + 16)) + "...";
 			}
 		}
 	}
@@ -436,8 +452,9 @@ R"KJS(	// ---- the index
 		return !depths[n[0].split(/[.\-]/).length] || sections[n[0]] === true;
 	}
 	for (var i = 0; i < typed.length; i++) {
-		var gone = isBook && !isThere(typed[i].says);
-		say(gone ? "typed to nothing" : "typed", typed[i].ch, typed[i].at, (gone ? "typed by hand, and the book has no such place: " : "typed by hand, not a cross-reference: ") + typed[i].text, typed[i].says, "");
+		var gone = [];
+		for (var k = 0; isBook && k < typed[i].parts.length; k++) if (!isThere(typed[i].parts[k])) gone.push(typed[i].parts[k]);
+		say(gone.length ? "typed to nothing" : "typed", typed[i].ch, typed[i].at, (gone.length ? "the book has no " + gone.join(", no ") + ": " : "typed by hand: ") + typed[i].text, typed[i].says, "");
 	}
 }
 
@@ -446,6 +463,42 @@ R"KJS(function mine(r) { return r[0] == "reference" || r[0] == "contents" || r[0
 function same(r) { return [r[0], r[1], r[3], r[4], r[5]].join("\t"); }
 // The rows an update is to end, as one text: the same after a round, and the next would change nothing.
 function toDo() { var out = []; for (var i = 0; i < rows.length; i++) if (mine(rows[i])) out.push(same(rows[i])); return out.join("\n"); }
+
+// Lines of a contents whose words were changed by hand, kept through its being made again: their words, not their page.
+if (!(KEEP instanceof Array)) KEEP = KEEP ? [KEEP] : [];
+var kept = [], NUMBER = /^[0-9]+(?:[.\-][0-9]+)*[.)]?\s+/;
+function wordsOf(raw, how) {
+	raw = raw.replace(/[\r\n]+$/, "");
+	if (!how || how.page == "NONE") return raw;
+	return how.page == "BEFORE_ENTRY" ? raw.replace(/^\s*\S+\s+/, "") : raw.replace(/\s+\S*$/, "");
+}
+function toKeep() {
+	for (var i = 0; i < KEEP.length; i++) {
+		var asked = tidy(KEEP[i]), one = null;
+		for (var k = 0; k < worded.length && !one; k++) if (asked != "" && worded[k].words.indexOf(asked) == 0) one = worded[k];
+		if (!one) throw new Error("no line of the contents that the text says otherwise begins \"" + clip(asked) + "\" (kesCheckReferences gives each as now) - nothing was made again");
+		kept.push(one);
+	}
+}
+function keptRow(r) { for (var i = 0; i < kept.length; i++) if (r[0] == "contents" && r[1] == kept[i].ch.name && r[4] == kept[i].words) return true; return false; }
+function putBack(one) {
+	var ps = one.ch.doc.stories.itemByID(parseInt(one.sid, 10));
+	if (!ps.isValid) { var again = one.style.kesStories; ps = again.length ? again[0] : null; }
+	ps = ps ? each(ps.paragraphs) : [];
+	for (var i = 0; i < ps.length; i++) {
+		var raw = String(ps[i].contents), now = wordsOf(raw, one.how), bare = tidy(now).replace(NUMBER, "");
+		if (bare == "" || bare != one.says.replace(NUMBER, "")) continue;
+		var mine = wordsOf(one.raw, one.how).replace(NUMBER, ""), from = (NUMBER.exec(now) || [""])[0].length, at = raw.indexOf(now) + from, a = 0, z = 0;
+		now = now.substr(from);
+		// (Only what differs, so that the rest keeps its look.)
+		while (a < now.length && a < mine.length && now.charAt(a) == mine.charAt(a)) a++;
+		while (z < now.length - a && z < mine.length - a && now.charAt(now.length - 1 - z) == mine.charAt(mine.length - 1 - z)) z++;
+		if (now.length - z > a) ps[i].characters.itemByRange(at + a, at + now.length - z - 1).contents = mine.substring(a, mine.length - z);
+		else ps[i].insertionPoints[at + a].contents = mine.substring(a, mine.length - z);
+		return tidy(String(ps[i].contents));
+	}
+	return null;
+}
 
 // Every row as texts.
 function texts(list) {
@@ -470,7 +523,7 @@ try {
 		}
 		for (var c = 0; c < chapters.length; c++) chapters[c].doc.recompose();
 		read(chapters);
-		if (!first) first = rows;
+		if (!first) { first = rows; toKeep(); }
 		if (!stale.refs.length && !stale.toc.length && !stale.index.length) break;
 		if (round == 3 || toDo() === was) break;
 		was = toDo();
@@ -482,9 +535,13 @@ try {
 			how.replaceExistingIndex = replaced;
 		}
 	}
+	for (var i = 0; i < kept.length; i++) {
+		var now = putBack(kept[i]);
+		out.push([now === null ? "failed" : "kept", "contents", kept[i].ch.name, "", now === null ? "the line was not found to give it its words back" : "its words as typed by hand", kept[i].words, now === null ? "" : now]);
+	}
 	var left = {};
 	for (var i = 0; i < rows.length; i++) left[same(rows[i])] = (left[same(rows[i])] || 0) + 1;
-	for (var i = 0; i < first.length; i++) if (mine(first[i])) { if (left[same(first[i])]) left[same(first[i])]--; else out.push(["updated"].concat(first[i])); }
+	for (var i = 0; i < first.length; i++) if (mine(first[i])) { if (keptRow(first[i])) continue; if (left[same(first[i])]) left[same(first[i])]--; else out.push(["updated"].concat(first[i])); }
 	for (var i = 0; i < rows.length; i++) if (rows[i][0] != "typed") out.push(["left"].concat(rows[i]));
 	for (var f in failed) out.push(["failed", "", "", "", f, "", ""]);
 	for (var c = 0; c < chapters.length; c++) for (var sid in chapters[c].kinds) {
@@ -498,7 +555,7 @@ try {
 	for (var i = opened.length - 1; i >= 0; i--) opened[i].close(SaveOptions.NO);
 	app.scriptPreferences.userInteractionLevel = levelWas;
 }
-})(arguments[0], arguments[1])
+})(arguments[0], arguments[1], arguments[2])
 )KJS";
 
 ErrorCode Run(ScriptID methodID, IScriptRequestData* data, IScript* script, bool update, std::string& why)
@@ -512,6 +569,11 @@ ErrorCode Run(ScriptID methodID, IScriptRequestData* data, IScript* script, bool
 	ScriptListData given;
 	given.push_back(ScriptData(script));
 	given.push_back(ScriptData(static_cast<int16>(update ? 1 : 0), kTrue));
+	ScriptData keep;
+	if (update && data->ExtractRequestData(p_KESKeepLines, keep) == kSuccess && !keep.IsEmpty())
+		given.push_back(keep);
+	else
+		given.push_back(ScriptData(static_cast<int16>(0), kTrue));
 	ScriptRecordData arguments;
 	arguments.push_back(ScriptIDValuePair(ScriptID(p_Arguments), ScriptData(given)));
 
