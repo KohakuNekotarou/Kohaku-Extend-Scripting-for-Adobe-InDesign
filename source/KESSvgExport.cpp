@@ -53,6 +53,7 @@
 #include "KESTableWhere.h"			// TextFrameAt - the frame an anchored frame's anchor is laid out in
 #include "KESTrial.h"				// StepOpen - the outlined export is refused inside a trial's step
 #include "KESWriteSafely.h"			// MakeBeside / PutInPlace - the file written beside, then put in place
+#include "KESPlainText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -546,8 +547,7 @@ ErrorCode KESSvgExport::Export(const ScriptID& methodID, IScriptRequestData* dat
 	}
 
 	// .svgz: compressed, by the name asked for.
-	std::string lower = path;
-	std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const std::string lower = KESPlainText::Lower(path);
 	const bool compressed = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".svgz") == 0;
 
 	fileData->Set(KESImageExport::FileOf(beside.fPath));

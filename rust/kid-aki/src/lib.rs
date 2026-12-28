@@ -60,6 +60,23 @@ pub fn is_roman_class(class: i32) -> bool {
     matches!(class, 17 | 18 | 25 | 30 | 31 | 34 | 35)
 }
 
+/// The class of a character where the paragraph names no mojikumi set (None - what a document made by an InDesign that is not
+/// the Japanese edition starts with), as `body_by_class` and `is_roman_class` read it: opening brackets 1, closing brackets
+/// and the comma 2, middle dots and the colon 5, the period 6, kana and kanji 11, Latin letters, figures and signs 18; -1 for
+/// any other - no body is guessed for it.
+pub fn class_without_set(c: u32) -> i32 {
+    match c {
+        0x3008 | 0x300A | 0x300C | 0x300E | 0x3010 | 0x3014 | 0x3016 | 0x3018 | 0x301D | 0xFF08 | 0xFF3B | 0xFF5B | 0xFF5F => 1,
+        0x3009 | 0x300B | 0x300D | 0x300F | 0x3011 | 0x3015 | 0x3017 | 0x3019 | 0x301F | 0xFF09 | 0xFF3D | 0xFF5D | 0xFF60 | 0x3001 | 0xFF0C => 2,
+        0x30FB | 0xFF1A | 0xFF1B => 5,
+        0x3002 | 0xFF0E => 6,
+        0x3005..=0x3007 | 0x3041..=0x3096 | 0x309D..=0x309F | 0x30A1..=0x30FA | 0x30FC..=0x30FF | 0x31F0..=0x31FF => 11,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF => 11,
+        0x0020..=0x007E | 0x00A0..=0x024F => 18,
+        _ => -1,
+    }
+}
+
 /// The empty part of a full-width glyph's advance before and after its body, as fractions of the em, by its mojikumi
 /// class - for a font that holds no CID tsume data for the glyph: opening brackets the half before, closing brackets,
 /// the period and the comma the half after, middle dots and the colon a quarter each side, any other class none.
@@ -248,5 +265,14 @@ mod tests {
         assert_eq!(body_by_class(32), (0.25, 0.25));
         assert_eq!(body_by_class(11), (0.0, 0.0));
         assert!(is_roman_class(18) && is_roman_class(17) && !is_roman_class(11) && !is_roman_class(12));
+    }
+
+    #[test]
+    fn classes_without_a_set() {
+        let body = |c: char| body_by_class(class_without_set(c as u32));
+        assert_eq!((body('「'), body('」'), body('、'), body('。')), ((0.5, 0.0), (0.0, 0.5), (0.0, 0.5), (0.0, 0.5)));
+        assert_eq!((body('・'), body('あ'), body('漢')), ((0.25, 0.25), (0.0, 0.0), (0.0, 0.0)));
+        assert!(is_roman_class(class_without_set('A' as u32)) && !is_roman_class(class_without_set('あ' as u32)));
+        assert_eq!(class_without_set(0x2026), -1);
     }
 }

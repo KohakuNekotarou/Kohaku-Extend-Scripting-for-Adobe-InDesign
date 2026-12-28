@@ -26,7 +26,7 @@
 #define KES_API
 #endif
 
-#define KES_DOOR_STAMP 48
+#define KES_DOOR_STAMP 53
 
 #define KES_DOOR_JOINED(a, b) a##b
 #define KES_DOOR_JOIN(a, b) KES_DOOR_JOINED(a, b)

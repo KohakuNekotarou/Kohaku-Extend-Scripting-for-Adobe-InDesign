@@ -34,6 +34,7 @@
 #include "KESPlugInManager.h"
 #include "KESRust.h"				// the answers of rust/kid-plugcfg and kid-tables
 #include "KESScriptingDefs.h"	// KesPlugInKind's members
+#include "KESPlainText.h"
 #include "kid/kid_plugcfg.h"
 #include "kid/kid_tables.h"
 
@@ -142,12 +143,7 @@ std::vector<std::string> Lines(const std::string& text)
 
 ScriptData Str(const std::string& utf8)
 {
-	PMString text;
-	text.SetUTF8String(utf8);
-	text.SetTranslatable(kFalse);
-	ScriptData value;
-	value.SetPMString(text);
-	return value;
+	return KESPlainText::Data(utf8);
 }
 
 ScriptData Truth(bool is)

@@ -18,13 +18,13 @@ namespace
 	int							gStage = 0;		// the last moment told, 0 before the first - main thread only
 }
 
-bool KESHost::Attach(IKESHost* host)
+bool KESHost::Attach(IKESHost& host)
 {
 	if (gHost.load() != nullptr || gStage >= kStopBegins)
 		return false;
-	gHost.store(host);
+	gHost.store(&host);
 	if (gStage == kStarted)
-		host->At(kStarted);
+		host.At(kStarted);
 	return true;
 }
 

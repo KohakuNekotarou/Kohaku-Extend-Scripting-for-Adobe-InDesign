@@ -73,6 +73,7 @@
 #include "KESUIShortcuts.h"		// the Keyboard Shortcuts dialog's work (ActionShortcuts ... DeleteShortcutSet forward there)
 #include "KESUIMainWindow.h"		// InDesign's own window (AppWindow ... SetAppWindowState forward there)
 #include "KESUIRepeat.h"			// the person's recent actions (RecentActions ... WatchActions forward there)
+#include "KESUIPanelSelection.h"	// six panels' selected rows (PanelSelection / SelectInPanel forward there)
 #include "ILayoutViewUtils.h"		// IsSplitLayoutViewShown / ToggleSplitLayoutView - SplitView
 #include "IPresentationList.h"		// a document's windows in the order opened - QueryLayoutWindowInOrder
 #include "IScript.h"				// a window's scripting object - QueryLayoutWindowInOrder
@@ -96,6 +97,7 @@
 #include "KESUIPanels.h"			// a panel found, placed in words, given a size
 #include "KESUIRepeatRules.h"	// IsMinedAction
 #include "KESUIViews.h"			// LayoutViewAt
+#include "KESPlainText.h"
 
 using KESUIActionNames::DisplayName;
 using KESUIActionNames::ShownName;
@@ -173,6 +175,8 @@ public:
 	virtual void ShortcutWindowsKeys(int32 actionID, std::vector<std::pair<uint32, uint32> >& outKeys, std::vector<std::string>& outSpelled);
 	virtual void HeardActions(std::string& out);
 	virtual bool MinedAction(int32 actionID, bool forState);
+	virtual bool PanelSelection(IDataBase* db, int32 panel, std::vector<UID>& outRows, std::string& why);
+	virtual bool SelectInPanel(IDataBase* db, int32 panel, const std::vector<UID>& rows, std::string& why);
 
 private:
 	/** PointOnLayout's reading; `covered` - a pretend pointer's - skips the question of whose window is in front. */
@@ -267,11 +271,7 @@ std::string PlainPanelName(std::string s, bool folded)
 	s.erase(std::remove(s.begin(), s.end(), '&'), s.end());
 	while (!s.empty() && (s.back() == '.' || s.back() == ' '))
 		s.pop_back();
-	if (folded)
-		for (size_t i = 0; i < s.size(); ++i)
-			if (s[i] >= 'A' && s[i] <= 'Z')
-				s[i] = static_cast<char>(s[i] - 'A' + 'a');
-	return s;
+	return folded ? KESPlainText::Lower(s) : s;
 }
 
 /* The caption on the tab of the panel the list's entry stands for - "" when it has no palette. */
@@ -317,6 +317,57 @@ void PanelsMatching(IPanelMgr* panelMgr, const std::string& want, bool folded, s
 			outIDs.push_back(widgetID);
 			outShown.push_back(shown);
 		}
+	}
+	// By the tab's caption when no name of the list is it: the list may call a panel by its menu item, the tab as a person reads it.
+	for (uint32 i = 0; outIDs.empty() && i < count; ++i)
+	{
+		UID uid;
+		ActionID action;
+		WidgetID widgetID;
+		PMString raw;
+		if (!panelMgr->GetNthPanelInfo(i, uid, &action, &widgetID, &raw))
+			continue;
+		const std::string tab = TabLabelOf(panelMgr, uid);
+		if (!tab.empty() && want == PlainPanelName(tab, folded))
+		{
+			outIDs.push_back(widgetID);
+			outShown.push_back(tab);
+		}
+	}
+}
+
+/* The names of the list a mistyped `want` (plain, folded) may have meant: one holds the other, or both begin with the same four
+   letters. At most five. */
+void PanelsNear(IPanelMgr* panelMgr, const std::string& want, std::vector<std::string>& out)
+{
+	if (want.size() < 3)
+		return;
+	const uint32 count = panelMgr->GetPanelCount();
+	for (uint32 i = 0; i < count && out.size() < 5; ++i)
+	{
+		UID uid;
+		ActionID action;
+		WidgetID widgetID;
+		PMString raw;
+		if (!panelMgr->GetNthPanelInfo(i, uid, &action, &widgetID, &raw))
+			continue;
+		std::string name = TabLabelOf(panelMgr, uid);
+		if (name.empty())
+		{
+			bool composite = false;
+			name = TranslatedPanelName(raw, composite);
+			const size_t gt = name.rfind(" > ");
+			if (gt != std::string::npos)
+				name = name.substr(gt + 3);
+		}
+		name = PlainPanelName(name, false);
+		const std::string plain = PlainPanelName(name, true);
+		if (plain.size() < 3)
+			continue;
+		const bool alike = plain.find(want) != std::string::npos || want.find(plain) != std::string::npos
+						  || (want.size() >= 4 && plain.compare(0, 4, want, 0, 4) == 0);
+		if (alike && std::find(out.begin(), out.end(), name) == out.end())
+			out.push_back(name);
 	}
 }
 
@@ -583,6 +634,8 @@ void KESUIUiReader::PanelsNamed(const std::string& name, std::vector<uint32>& ou
 			outShown.push_back(name);
 		}
 	}
+	if (outWidgetIDs.empty())
+		PanelsNear(panelMgr, PlainPanelName(name, true), outShown);
 }
 
 
@@ -1487,6 +1540,16 @@ bool KESUIUiReader::MinedAction(int32 actionID, bool forState)
 		return KESUIRepeatRules::IsMinedAction(actionID);
 	InterfacePtr<IActionManager> mgr(QueryActionManager());
 	return KESUIRepeat::IsMinedForState(mgr, actionID);
+}
+
+bool KESUIUiReader::PanelSelection(IDataBase* db, int32 panel, std::vector<UID>& outRows, std::string& why)
+{
+	return KESUIPanelSelection::Read(db, panel, outRows, why);
+}
+
+bool KESUIUiReader::SelectInPanel(IDataBase* db, int32 panel, const std::vector<UID>& rows, std::string& why)
+{
+	return KESUIPanelSelection::Select(db, panel, rows, why);
 }
 
 // End, KESUIUiReader.cpp.

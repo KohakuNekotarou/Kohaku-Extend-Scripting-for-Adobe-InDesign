@@ -16,6 +16,7 @@
 #include "KESHistorySeal.h"		// the undo history's seal - what an undo or a redo moves
 #include "KESPythonLang.h"		// Folder - where the carried CPython, and its sqlite3.dll, is
 #include "KESValuesToolShared.h"	// ComposeWhatEditsLeftDamaged
+#include "KESPlainText.h"
 
 // Interface includes:
 #include "IDataBase.h"
@@ -83,10 +84,7 @@ long long MsSince(const Clock::time_point& began)
 
 std::string Lower(const std::string& s)
 {
-	std::string out(s);
-	for (size_t i = 0; i < out.size(); ++i)
-		out[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(out[i])));
-	return out;
+	return KESPlainText::Lower(s);
 }
 
 std::string Num(double v)

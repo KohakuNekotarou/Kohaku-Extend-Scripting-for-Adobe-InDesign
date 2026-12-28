@@ -140,8 +140,8 @@ struct Touch
 	*/
 	std::string			fDetail;
 
-	/** The database of the objects it named (its item list's) - nil when it named none. COMPARED, NEVER FOLLOWED: the document may
-		be closed (CommandsSince's `of`). */
+	/** The database of the objects it named (its item list's), or the one it is aimed at when it names none (ICommand::GetTarget) -
+		nil when neither is told. COMPARED, NEVER FOLLOWED: the document may be closed (CommandsSince's `of`). */
 	const IDataBase*	fDb;
 
 	Touch() : fClass(kInvalidClass), fMainThread(true), fDb(nil) {}
@@ -1066,6 +1066,11 @@ void Remember(ICommand* cmd, bool inCall)
 	// it is simply a command that does not name its objects.
 	std::unique_ptr<UIDList> labelled;
 	const UIDList* const items = IsPDFExport(touch.fClass) ? nil : ItemsOf(cmd, labelled);
+	// A COMMAND THAT NAMES NO OBJECT IS STILL AIMED AT A DATABASE: a document's own settings (its page size, its units) and the
+	//  application's are set by the same commands, and only this tells them apart - a new document's page size was said to be a default
+	//  of the application's. The processor asks the same of it next.
+	if (items == nil && !IsPDFExport(touch.fClass))
+		touch.fDb = cmd->GetTarget().GetDataBase();
 	if (items != nil)
 	{
 		const int32 count = items->Length();

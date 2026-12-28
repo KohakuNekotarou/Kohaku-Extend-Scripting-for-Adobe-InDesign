@@ -64,7 +64,7 @@ app.activeDocument.kesCompareXML(File("C:/work/article.xml"));   // what the XML
 You do not have to build it. The plug-in made from this source is in the [download](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases) of **Kohaku MCP for Adobe InDesign**, the MCP server for Claude Code that is built on it - and it works **without that server, and without any AI**.
 
 ```text
-KohakuMCPforInDesign-0.5.1.zip
+KohakuMCPforInDesign-0.5.2.zip
   Win64_KohakuMCPforInDesign
     KohakuExtendScripting      this plug-in: the script functions and Python - works alone
     KohakuMCPforInDesign       the MCP server for Claude Code - needs the folder above
@@ -77,7 +77,7 @@ This is a test version, before it goes to Adobe Exchange. It is free, and comes 
 
 ## The source
 
-This is the source of version 0.5.1, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
+This is the source of version 0.5.2, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
 
 ### What is not in it
 
@@ -85,7 +85,8 @@ The download has all of these; a plug-in built from this source does not.
 
 - **The task start, and the comparison with it:** `app.kesTaskStart()`, `app.kesTaskEnd()`, `app.kesTaskChanges()`, `story.kesTaskStartContents`, and each document's own (`document.kesTaskStart()`, `kesTaskEnd()`, `kesTaskChanges()`, `kesTaskStories()`, `kesTaskLooks()`, `kesTaskCompare()`, `kesTaskPutBack()`, `kesTaskKeep()`, `kesTaskStartStamp`). The comparison is shared with another product, and is not published.
 - **XSLT 3.0 and what else works with Kohaku XSLT**, which is not published: `app.kesXSLT()`, `app.kesXSLTMessages`, `app.kesXQuery()`, `app.kesValidateXML()`, `document.kesCompareXML()`, `document.kesXPath()`, `app.kesValidateFile()`, InDesign's XML import with a stylesheet of version 2.0 or later or with a DTD in many files, and its Export XML with such a stylesheet.
-- **What reads a PDF:** `app.kesReadPDF()` and `app.kesExportPDFPicture()`. They stand on KohakuPDF, which is not published.
+- **What reads a PDF:** `app.kesReadPDF()`, `app.kesComparePDF()`, `app.kesExportPDFPicture()`, `document.kesImportPDFComments()`, and `app.kesPDFPageCount()`, `app.kesPDFPageBoxes()`, `app.kesPDFSourcePages()` and `app.kesInflate()`, whose source was here up to 0.5.1. They stand on KohakuPDF, which is not published.
+- **Music and signals:** `app.kesPlayMusic()`, `app.kesStopMusic()`, `app.kesMusicPlaying` and `app.kesPlaySound()`. They stand on KohakuMusic, which is not published.
 - **The MCP server.** It is Kohaku MCP for Adobe InDesign's.
 
 CPython is not in the repository either, but you can have it: `third_party/cpython/fetch.ps1` fetches it from python.org.

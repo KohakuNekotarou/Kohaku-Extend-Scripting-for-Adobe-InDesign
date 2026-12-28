@@ -12,7 +12,7 @@
 //  read with bounds, so that a list shorter than expected reads as zeros and empty texts rather than past its end.
 //
 //  NOTHING OF THE SDK, and all of it inline: the offline tests of the parts include it as it is.
-//  (The PDF and SVG readers came first and have answers of their own: KESPdfRead.cpp, KESSvg.cpp.)
+//  (The SVG reader came first and has an answer of its own: KESSvg.cpp.)
 //
 //  THE HOLDER ITSELF IS rust/include/kid/kid.hpp SINCE 2026-11-25 (namespace KidRust): another Kohaku plug-in reads the
 //   same answer the same way. This header takes its names into KESRust - by using-declarations, not a

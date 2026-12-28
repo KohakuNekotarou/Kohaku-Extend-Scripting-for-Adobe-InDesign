@@ -31,6 +31,8 @@ typedef struct KidAkiGlyph
 
 /* The empty part before and after a full-width glyph's body by its mojikumi class, for a font with no CID tsume data. */
 void kid_aki_body(int32_t cls, double* before, double* after);
+/* The class of a character (a Unicode code point) where the paragraph names no mojikumi set; -1 for one not judged. */
+int32_t kid_aki_class_without_set(uint32_t code);
 /* 1 when the mojikumi class is a Roman one. */
 int  kid_aki_is_roman_class(int32_t cls);
 /* One composed line's count glyphs, in order: before[i] and after[i]. 1 when written; 0 (nothing written) when a pointer

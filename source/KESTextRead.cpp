@@ -59,6 +59,7 @@
 
 // Project includes:
 #include "KESTextRead.h"
+#include "KESUtf8.h"
 
 #include <algorithm>
 #include <cstdio>

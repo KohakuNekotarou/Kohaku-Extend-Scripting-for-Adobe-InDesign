@@ -78,6 +78,7 @@
 #include "KESScriptingDefs.h"
 #include "KESTextEvents.h"		// HistoryIs - an undo or a redo under way, for kesAfterTextChange
 #include "KESTouchedPages.h"		// ShapeWord / NameOf / LabelOf / PageOfItem - what an object was (Before)
+#include "KESPlainText.h"
 
 namespace
 {
@@ -211,10 +212,7 @@ std::string U8(const PMString& s)
 
 PMString AsPM(const std::string& s)
 {
-	PMString text;
-	text.SetUTF8String(s);
-	text.SetTranslatable(kFalse);
-	return text;
+	return KESPlainText::Of(s);
 }
 
 bool IsWatched(const std::string& name)

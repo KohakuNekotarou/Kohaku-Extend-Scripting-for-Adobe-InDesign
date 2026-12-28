@@ -221,7 +221,7 @@ void OwnText(IScript* script, InterfacePtr<ITextModel>& model, TextIndex& first,
 class Each
 {
 public:
-	Each() : fCount(0), fPlaced(false), fPictured(false), fStretch(false), fLines(0), fUx(1.0), fUy(1.0), fWord(0), fPara(0), fInWord(false)
+	Each() : fCount(0), fPlaced(false), fPictured(false), fStretch(false), fLines(0), fUx(1.0), fUy(1.0), fWord(0), fPara(0), fNumber(-1), fInWord(false)
 	{
 		fBox[0] = fBox[1] = fBox[2] = fBox[3] = 0.0;
 	}
@@ -252,7 +252,13 @@ public:
 					  K2::scoped_ptr<IDataBase::SaveRestoreModifiedState>& keepClean, std::string& why)
 	{
 		IDataBase* const db = ::GetDataBase(model);
-		fCount = count;
+		// AS A SCRIPT COUNTS THEM: a table's rows after the first each stand in the text as one more character, which the DOM's
+		//  characters do not show - with those in, every number after a table was (rows - 1) off.
+		fCount = 0;
+		TextIterator character(model, first);
+		for (int32 i = 0; i < count; ++i, ++character)
+			if ((*character).GetValue() != static_cast<uint32>(kTextChar_TableContinued))
+				++fCount;
 		bool reads = false;
 		for (size_t k = 0; k < kPlaceNameCount; ++k)
 			fPlaced = fPlaced || program.Uses(kPlaceNames[k]);
@@ -322,15 +328,20 @@ public:
 		return kSuccess;
 	}
 
+	/** The number the character given last has among the text's, as a script counts them. */
+	int32 Number() const { return fNumber; }
+
 	/** Character i's values given - the characters in their order, from the text's first. */
 	void Give(KESFormula::Program& program, int32 i, const UTF32TextChar& c)
 	{
 		const bool space = (c == kTextChar_Space || c == kTextChar_CR || c == kTextChar_Tab || c == kTextChar_SoftCR || c == 0x3000);
 		if (!space && !fInWord)
 			fInWord = true;
-		program.Give(0, static_cast<double>(i));
+		if (c.GetValue() != static_cast<uint32>(kTextChar_TableContinued) || fNumber < 0)
+			++fNumber;		// (a table's further row has its first row's number)
+		program.Give(0, static_cast<double>(fNumber));
 		program.Give(1, static_cast<double>(fCount));
-		program.Give(2, (fCount > 1) ? static_cast<double>(i) / static_cast<double>(fCount - 1) : 0.0);
+		program.Give(2, (fCount > 1) ? static_cast<double>(fNumber) / static_cast<double>(fCount - 1) : 0.0);
 		program.Give(3, static_cast<double>(c.GetValue()));
 		program.Give(4, static_cast<double>(fWord));
 		program.Give(5, static_cast<double>(fPara));
@@ -378,7 +389,7 @@ private:
 	int32								fLines;
 	double								fBox[4], fUx, fUy;
 	KESPictureRaster::Raster			fRaster;
-	int32								fWord, fPara;
+	int32								fWord, fPara, fNumber;
 	bool								fInWord;
 };
 
@@ -519,7 +530,7 @@ ErrorCode KESFormulaText::StyleEach(const ScriptID& methodID, IScriptRequestData
 				const double value = (std::isfinite(asGiven) ? std::floor(asGiven * 1.0e4 + 0.5) / 1.0e4 : asGiven) * units[k];
 				if (!std::isfinite(value))
 				{
-					why = asNamed[k] + " is not a number at character " + std::to_string(i) + " (i = " + std::to_string(i) + "): a division by 0, a square root of a negative?";
+					why = asNamed[k] + " is not a number at character " + std::to_string(each.Number()) + " (i = " + std::to_string(each.Number()) + "): a division by 0, a square root of a negative?";
 					return kInvalidParameterError;
 				}
 				one.fValues[k] = Held(value, lows[k], highs[k]);
@@ -540,14 +551,14 @@ ErrorCode KESFormulaText::StyleEach(const ScriptID& methodID, IScriptRequestData
 					const double bri = program.Gives(kHSB[2]) ? program.Value(kHSB[2]) / 100.0 : 1.0;
 					if (!std::isfinite(hue) || !std::isfinite(sat) || !std::isfinite(bri))
 					{
-						why = "the colour is not made of numbers at character " + std::to_string(i);
+						why = "the colour is not made of numbers at character " + std::to_string(each.Number());
 						return kInvalidParameterError;
 					}
 					FromHSB(hue, Held(sat, 0.0, 1.0), Held(bri, 0.0, 1.0), r, g, b);
 				}
 				if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b))
 				{
-					why = "the colour is not made of numbers at character " + std::to_string(i);
+					why = "the colour is not made of numbers at character " + std::to_string(each.Number());
 					return kInvalidParameterError;
 				}
 				// (whole steps of 255: a colour asked for twice is the same colour)
@@ -563,7 +574,7 @@ ErrorCode KESFormulaText::StyleEach(const ScriptID& methodID, IScriptRequestData
 					const double part = program.Gives(kCMYK[p]) ? program.Value(kCMYK[p]) : 0.0;
 					if (!std::isfinite(part))
 					{
-						why = "the colour is not made of numbers at character " + std::to_string(i);
+						why = "the colour is not made of numbers at character " + std::to_string(each.Number());
 						return kInvalidParameterError;
 					}
 					key = key * 1024 + static_cast<long long>(Held(part, 0.0, 100.0) * 10.0 + 0.5);		// tenths of a percent
@@ -1016,7 +1027,7 @@ ErrorCode KESFormulaText::TypeEach(const ScriptID& methodID, IScriptRequestData*
 			const double value = program.Value(asked);
 			if (!std::isfinite(value))
 			{
-				why = asked + " is not a number at character " + std::to_string(i) + " (i = " + std::to_string(i) + "): a division by 0, a square root of a negative?";
+				why = asked + " is not a number at character " + std::to_string(each.Number()) + " (i = " + std::to_string(each.Number()) + "): a division by 0, a square root of a negative?";
 				return kInvalidParameterError;
 			}
 			if (value < 0.0)

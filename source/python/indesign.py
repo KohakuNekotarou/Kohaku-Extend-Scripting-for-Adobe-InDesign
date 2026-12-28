@@ -30,6 +30,11 @@ What differs from ExtendScript:
     its own: indesign.session.count = 1 (ExtendScript's #targetengine "session").
   - indesign.convert(10, 'mm') is a length in points, converted as InDesign converts it (ExtendScript's UnitValue):
     convert('1p6') is 18, convert(1, 'in', 'mm') 25.4.
+  - indesign.fit_height(photo, below=body, gap=8) makes a frame as tall as its picture or its text, and stands it under
+    another item.
+  - indesign.flow(frame) gives text that does not fit the pages and frames it needs.
+  - indesign.path_through(points) is the smooth curve through points, for item.paths[0].entirePath.
+  - indesign.compare_text(story, 'manuscript.docx') says where a story and its manuscript differ, with the pages.
   - indesign.update_xml(doc, 'new.xml', old='first.xml') brings a new XML file into a document that was made from XML:
     only what differs, so that what was changed by hand stays. It lists; apply=True does it.
   - indesign.new_test_document() is a document to test with, for a script's own trials: single-sided
@@ -68,11 +73,19 @@ import types
 
 import _kes_host as _host
 
-__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read', 'update_xml',
+__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read', 'fit_height', 'flow', 'path_through', 'compare_text', 'update_xml',
            'helpers', 'keep_helper', 'retire_helper']
 
 # A traceback leaves this module's own frames out: they are not the script's, and say nothing its author can act on.
-getattr(_host, '_quiet', set()).update(('<' + __name__ + '>', '<indesign_xml>'))
+getattr(_host, '_quiet', set()).update(('<' + __name__ + '>', '<indesign_xml>', '<indesign_layout>'))
+
+
+# What InDesign's own words leave out.
+_ABOUT = {
+    # colors.add(name='Noir') in a document that shows no Noir (measured: Noir, Schwarz).
+    90897: ' - when the document shows no swatch of that name, it is one InDesign keeps for its own [Black] or [Paper] in another '
+           'language (Noir, Schwarz): choose another',
+}
 
 
 class Error(Exception):
@@ -94,7 +107,7 @@ class Error(Exception):
         if self.name:
             kind = self.object._kind if isinstance(self.object, (_Object, _Many)) else ''
             text += ' - asked for %s%s' % (kind + '.' if kind else '', self.name)
-        return text + self.hint
+        return text + (self.hint or _ABOUT.get(self.code, ''))
 
 
 class _NotNow(Error, AttributeError):
@@ -228,12 +241,16 @@ def _kind_makers(parent_kind, element, name):
     return " - %s are made by their kind: %s" % (element, ', '.join('%s.%s.%s()' % (owner, one, name) for one in sorted(found)[:6]))
 
 def _close(name, names):
-    names = list(names)
+    names = [one for one in names if one != name]
     common = _COMMON.get(name)
     if common is not None and common[0] in names:
         return " - did you mean %s?" % common[1]
     near = difflib.get_close_matches(name, names, 1)
-    return " - did you mean '%s'?" % near[0] if near else ''
+    if near:
+        return " - did you mean '%s'?" % near[0]
+    # A name that is part of the right one - value for dataValue - is far from it letter by letter.
+    holding = sorted((one for one in names if name.lower() in one.lower()), key=len)[:3] if len(name) > 3 else []
+    return ' - it has %s' % ', '.join("'%s'" % one for one in holding) if holding else ''
 
 
 _tables = {}
@@ -501,7 +518,7 @@ def _names_there(collection, key):
         return ''
     if not names:
         return ''
-    near = difflib.get_close_matches(str(key), names, 1)
+    near = difflib.get_close_matches(str(key), [one for one in names if one != str(key)], 1)
     most = 30
     listed = ', '.join(repr(name) for name in names[:most]) + (', ... (%d in all)' % len(names) if len(names) > most else '')
     return '%s - the names there: %s' % (' - did you mean %r?' % near[0] if near else '', listed)
@@ -1569,6 +1586,77 @@ def folder_dialog(prompt=None, folder=None):
     return pathlib.Path(chosen[0]) if chosen else None
 
 
+def fit_height(frame, below=None, gap=0):
+    """indesign.fit_height(frame) makes a frame as tall as what it holds; its width and its top stay. A picture is shown
+    whole, as wide as the frame, in its own proportions; a text frame ends at its last line. below, a page item: the frame
+    is then moved up or down to stand under it, gap apart (in the units of the script's lengths). It answers the frame's
+    geometricBounds, [top, left, bottom, right].
+
+        indesign.fit_height(body)
+        indesign.fit_height(photo, below=body, gap=8)"""
+    if below is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
+        raise ValueError('indesign.fit_height(): gap is a number, not %r' % (gap,))
+    if frame.absoluteRotationAngle or frame.absoluteShearAngle:
+        raise ValueError('indesign.fit_height(): the frame is turned or slanted - its height is not up and down on the page')
+    fit = __getattr__('FitOptions')
+    top, left, bottom, right = frame.geometricBounds
+    if type(frame).__name__ == 'TextFrame':
+        if frame.parentStory.storyPreferences.storyDirection.name == 'VERTICAL':
+            raise ValueError('indesign.fit_height(): its text is vertical - the lines take its width, not its height')
+        if frame.nextTextFrame is not None:
+            raise ValueError('indesign.fit_height(): its text goes on in the next frame - only the last frame of a story has an end to fit')
+        if frame.parentStory.length:
+            frame.parentStory.recompose()       # (lines not composed since an edit: fit() leaves the frame as it is)
+            frame.fit(fit.FRAME_TO_CONTENT)
+            fitted = frame.geometricBounds      # (narrower too, where every line is short)
+            frame.geometricBounds = [top, left, top + fitted[2] - fitted[0], right]
+    elif len(frame.graphics):
+        frame.fit(fit.PROPORTIONALLY)
+        inside = frame.graphics[0].geometricBounds
+        tall = (right - left) * (inside[2] - inside[0]) / (inside[3] - inside[1])
+        frame.geometricBounds = [top, left, top + tall, right]
+        frame.fit(fit.PROPORTIONALLY)
+        frame.fit(fit.CENTER_CONTENT)
+    elif below is None:
+        raise ValueError('indesign.fit_height(): %s %s holds no text and no picture' % (type(frame).__name__, frame.id))
+    if below is not None:
+        if below.parentPage != frame.parentPage:
+            raise ValueError('indesign.fit_height(): the two are not on the same page')
+        frame.move(None, [0, below.geometricBounds[2] + gap - frame.geometricBounds[0]])
+    return frame.geometricBounds
+
+
+def flow(target, most=100):
+    """indesign.flow(frame) - the text of a frame's story that does not fit goes on: after the page of the story's last frame a page
+    is added with a frame like that one (its columns, insets, stroke and style; on the margins where that one is, mirrored on a
+    facing page), threaded to it, and so on until all of the text is in, or most pages were added. It answers the frames it
+    added, [] when nothing was overset. One step of undo; nothing is added when the next line goes into no frame of that size."""
+    return _carried('indesign_layout').flow(sys.modules[__name__], target, most)
+
+
+def path_through(points, corners=None, closed=False):
+    """indesign.path_through([[20, 30], [60, 10], [100, 30]]) - the smooth curve that goes THROUGH the points, as the list a path's
+    entirePath takes. corners: the numbers of the points that stay corners ([0, 3]); between two in a row the line is straight.
+    closed=True: a closed shape (no last point on the first). Of a circle eight points are enough.
+
+        line = page.graphicLines.add()
+        line.paths[0].entirePath = indesign.path_through(points)
+        shape = page.polygons.add()
+        shape.paths[0].entirePath = indesign.path_through(points, corners=[0], closed=True)
+        shape.paths[0].pathType = PathType.CLOSED_PATH"""
+    return _carried('indesign_layout').path_through(points, corners, closed)
+
+
+def compare_text(target, manuscript, how='typing'):
+    """print(indesign.compare_text(story, 'manuscript.docx')) - where a story and the manuscript it was set from differ, each with its
+    page: words changed, missing here, or not in the manuscript. target: a story, a text frame (its whole story), a cell, a
+    stretch of text. manuscript: the text itself, or the path of a .docx (its changes taken as accepted), .txt or .md file. how:
+    'typing' looks past the kind of quotation marks and dashes, letter widths, spaces and empty paragraphs, 'letters' past all but
+    letters and digits, 'exact' past nothing. Notes, tables and anchored text are not part of a story's own words: compare them
+    by themselves. The answer is a list of (page, place, kind, there, manuscript), empty when the two agree."""
+    return _carried('indesign_layout').compare_text(sys.modules[__name__], target, manuscript, how)
+
+
 def new_test_document(pages=1, facing=False, width=None, height=None, units='pt', window=True):
     """indesign.new_test_document() - a document to test with, made from inside a
     script: single-sided with a one-page parent (facing=True for spreads - given to add(), so the parent has the pages its
@@ -1868,8 +1956,11 @@ def _see_font(target, value):
         now = target.appliedFont
         reads = _font_named(now)
         if reads == asked:
+            # (a font of the folder Document fonts beside the document is there for that document alone: its own fonts say so,
+            #  where the application's - what appliedFont answers - calls it not available: measured 2026-12-28)
+            document = _document_of(target)
             try:
-                if now.status.name == 'INSTALLED':      # one of the document's own folder of fonts
+                if document is not None and document.fonts.itemByName(asked).status.name == 'INSTALLED':
                     return
             except Error:
                 pass
@@ -1944,6 +2035,10 @@ def _error_hint(raised):
         if re.search(r"'(?:_Method|method)'|\b_Method\b", said):
             return ("[hint] A method used as a value - when it is one of InDesign's, call it: rows.count() (count is a method, "
                     "as in ExtendScript), or len(rows), or rows.length.")
+    if isinstance(raised, MemoryError) and not said:
+        return ("[hint] This PC has not the memory to spare: a script runs inside InDesign, and a large piece that would leave too "
+                "little for InDesign is refused. Work in smaller parts - a file read by lines, results written as they come - or "
+                "close documents that are not needed.")
     if isinstance(raised, NameError) and getattr(raised, 'name', None) and raised.name[:1].isupper():
         name = raised.name
         words = re.findall(r'[A-Z][a-z]+|[A-Z]+(?![a-z])', name)

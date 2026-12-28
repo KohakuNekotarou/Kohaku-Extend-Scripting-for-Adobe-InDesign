@@ -9,6 +9,7 @@
 #include "VCPlugInHeaders.h"
 
 #include "KESSqlite.h"
+#include "KESPlainText.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -172,10 +173,7 @@ namespace
 
 	std::string Lower(const char* text)
 	{
-		std::string out(text != nullptr ? text : "");
-		for (size_t i = 0; i < out.size(); ++i)
-			out[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(out[i])));
-		return out;
+		return KESPlainText::Lower(text != nullptr ? text : "");
 	}
 
 	const char* WordFor(int action)
@@ -201,7 +199,7 @@ namespace
 
 	/** sqlite3_set_authorizer's callback while a caller's statement is prepared: what it may not do, denied. (What it reads is
 		taken from its text - NamesIn: the authorizer does not name every table read.) */
-	int Authorize(void* context, int action, const char*, const char* a2, const char*, const char*)
+	int Authorize(void* context, int action, const char* a1, const char* a2, const char*, const char*)
 	{
 		Guard* const guard = static_cast<Guard*>(context);
 		switch (action)
@@ -219,8 +217,8 @@ namespace
 					guard->fDenied = "load_extension()";
 				return kAuthDeny;
 			default:
-				if (guard->fDenied.empty())
-					guard->fDenied = WordFor(action);
+				if (guard->fDenied.empty())		// (a CREATE or a DROP begins with a write to SQLite's own table)
+					guard->fDenied = (Lower(a1).compare(0, 7, "sqlite_") == 0) ? "CREATE or DROP" : WordFor(action);
 				return kAuthDeny;
 		}
 	}

@@ -42,6 +42,7 @@
 #include "VCPlugInHeaders.h"
 
 // Interface includes:
+#include "IDocument.h"				// QueryFont - the document's own font manager
 #include "IFontMgr.h"
 #include "IPMFont.h"
 #include "IScript.h"
@@ -113,7 +114,7 @@ public:
 		if (method.Get() != e_KESGlyphAccess && method.Get() != e_KESGlyphsOf)
 			return CScriptProvider::HandleMethod(method, data, script);
 		bool known = false;
-		InterfacePtr<IPMFont> font(QueryFont(script, known));
+		InterfacePtr<IPMFont> font(QueryFont(script, data->GetRequestContext(), known));
 		if (!known)
 			return kFontFamilyNotAvailableError;
 		const ScriptID argumentID((method.Get() == e_KESGlyphAccess) ? p_KESGlyphID : p_KESTypeCharacters);
@@ -172,7 +173,7 @@ public:
 		}
 
 		bool known = false;
-		InterfacePtr<IPMFont> font(QueryFont(script, known));
+		InterfacePtr<IPMFont> font(QueryFont(script, data->GetRequestContext(), known));
 		if (!known)
 			return kFontFamilyNotAvailableError;
 		if (font == nil || font->GetFontStatus() != IPMFont::kFontInstalled)
@@ -250,12 +251,22 @@ public:
 
 private:
 	/** The font a Font script object stands for. known: whether the object could be read as a font at all; nil with known
-		where the font manager has no such font. AddRef'd. */
-	static IPMFont* QueryFont(IScript* script, bool& known)
+		where the font manager has no such font. AddRef'd.
+		A document's font is asked of the document's own font manager: it has the fonts of the folder Document fonts beside the
+		document too, and hands every other one on to the session's (ILocalFontManager.h). */
+	static IPMFont* QueryFont(IScript* script, const ScriptInfo::RequestContext& context, bool& known)
 	{
 		InterfacePtr<IStringData> family(script, IID_ISTRINGDATA);
 		InterfacePtr<IStringData> face(script, IID_ISCRIPTFACENAME);
 		InterfacePtr<IFontMgr> fonts(GetExecutionContextSession(), UseDefaultIID());
+		InterfacePtr<IScript> parent(static_cast<IScript*>(script->QueryParent(IID_ISCRIPT, context)));
+		InterfacePtr<IDocument> document(parent, UseDefaultIID());
+		if (document != nil)
+		{
+			InterfacePtr<IFontMgr> own(document, UseDefaultIID());
+			if (own != nil)
+				fonts = own;
+		}
 		known = family != nil && face != nil && fonts != nil;
 		if (!known)
 			return nil;

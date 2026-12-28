@@ -286,6 +286,40 @@ bool KESPictureRaster::Raster::Read(int32 x0, int32 x1, int32 y0, int32 y1, int3
 }
 
 
+/* Grid
+*/
+void KESPictureRaster::Raster::Grid(std::vector<float>& dark, std::vector<float>& cover, int32& width, int32& height) const
+{
+	width = fWidth;
+	height = fHeight;
+	const size_t count = fPixels.size() / 4;
+	dark.assign(count, 0.0f);
+	cover.assign(count, 0.0f);
+	for (size_t i = 0; i < count; ++i)
+	{
+		// (as Read reads a place of one pixel: the colour on white paper at the alpha it is drawn with)
+		const uint8* const pixel = &fPixels[i * 4];
+		const double alpha = static_cast<double>(pixel[0]) / 255.0;
+		double shown[3] = { 0.0, 0.0, 0.0 };
+		for (int32 part = 0; part < 3; ++part)
+			shown[part] = static_cast<double>(pixel[1 + part]) * alpha + 255.0 * (1.0 - alpha);
+		cover[i] = static_cast<float>(alpha);
+		dark[i] = static_cast<float>(std::max(0.0, std::min(1.0, 1.0 - (0.299 * shown[0] + 0.587 * shown[1] + 0.114 * shown[2]) / 255.0)));
+	}
+}
+
+
+/* Box
+*/
+void KESPictureRaster::Raster::Box(double& left, double& top, double& right, double& bottom) const
+{
+	left = fLeft;
+	top = fTop;
+	right = fLeft + fAcross;
+	bottom = fTop + fDown;
+}
+
+
 /* ColorsAt
 */
 ErrorCode KESPictureRaster::ColorsAt(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why)

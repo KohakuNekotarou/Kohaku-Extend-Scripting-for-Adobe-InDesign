@@ -32,13 +32,16 @@
 #include "VCPlugInHeaders.h"
 
 // Interface includes:
+#include "ICommandSequence.h"	// IAbortableCmdSeq
 #include "IPMStream.h"
 #include "ITextFocus.h"
 #include "ITextFocusManager.h"
 #include "ITextModel.h"
 
 // General includes:
+#include "CmdUtils.h"			// BeginAbortableCmdSeq
 #include "CViewInterface.h"
+#include "ErrorUtils.h"
 #include "PersistUtils.h"		// PreDirtyViewInterface, GetClass
 #include "RangeData.h"
 
@@ -263,6 +266,29 @@ bool KESTextFocus::IsLost(const ITextFocus* focus)
 	if (focus == nil || ::GetClass(focus) != kKESTextFocusBoss)
 		return false;
 	return static_cast<const KESTextFocusImpl*>(focus)->IsLost();
+}
+
+namespace
+{
+	bool gMade = false;		// a focus was made since the last Settle
+}
+
+void KESTextFocus::Made()
+{
+	gMade = true;
+	Settle(false);		// (a run that is one step is not over: Settle is asked again at its end)
+}
+
+void KESTextFocus::Settle(bool last)
+{
+	// (Not under an error left raised: a sequence ended under one is a protective shutdown - CmdUtils.h.)
+	if (!gMade || ErrorUtils::PMGetGlobalErrorCode() != kSuccess)
+		return;
+	IAbortableCmdSeq* const step = CmdUtils::BeginAbortableCmdSeq("KESTextFocus");
+	if (step == nil)
+		return;
+	CmdUtils::EndCommandSequence(step);
+	gMade = !last;
 }
 
 // End, KESTextFocus.cpp.

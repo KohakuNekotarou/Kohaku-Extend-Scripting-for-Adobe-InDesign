@@ -54,10 +54,13 @@
 #include "KESPython.h"
 #include "KESPythonHost.h"		// asked in front of every run, and told what the scripts hand over and say
 #include "KESPythonLang.h"
+#include "KESTextFocus.h"		// Settle
+#include "KESTrial.h"			// StepOpen
 #include "KESLog.h"				// AddOutput - what a script printed where nobody was reading
 #include "KESPythonModule.h"		// the modules "indesign" and "indesign_xml", as text
 #include "KESScriptingDefs.h"
 #include "KESXRefPause.h"		// InDesign's idle check of the cross-references waits while a script runs
+#include "KESPlainText.h"
 #include "MeasurementSystemID.h"	// kPointsBoss ... - UnitNamed
 
 #include <windows.h>
@@ -110,10 +113,7 @@ namespace
 	// Text that is no key of a string table.
 	PMString Plain(const std::string& utf8)
 	{
-		PMString text;
-		text.SetUTF8String(utf8);
-		text.SetTranslatable(kFalse);
-		return text;
+		return KESPlainText::Of(utf8);
 	}
 
 	std::string PathOf(const IDFile& file)
@@ -455,15 +455,16 @@ namespace
 		return true;
 	}
 
-	// _kes_host._module_text(name): a module the plug-in carries and Python reads when it is first asked for - "indesign_xml"
+	// _kes_host._module_text(name): a module the plug-in carries and Python reads when it is first asked for - "indesign_layout", "indesign_xml"
 	// takes 70 ms to read, and most runs never touch XML - or nothing for a name there is none of.
 	bool ModuleText(const std::vector<KESWire>& arguments, KESWire& answer)
 	{
 		answer = KESWire();
-		if (!arguments.empty() && arguments[0].kind == KESWire::kText && arguments[0].text == "indesign_xml")
+		const std::string name = (!arguments.empty() && arguments[0].kind == KESWire::kText) ? arguments[0].text : std::string();
+		if (name == "indesign_xml" || name == "indesign_layout")
 		{
 			answer.kind = KESWire::kText;
-			answer.text = KESPython::IndesignXmlModule();
+			answer.text = (name == "indesign_xml") ? KESPython::IndesignXmlModule() : KESPython::IndesignLayoutModule();
 		}
 		return true;
 	}
@@ -1364,6 +1365,8 @@ KESPythonLang::Ran KESPythonLang::RunText(const std::string& utf8, const ScriptD
 	KESDomRequest::TakeSets();
 	runner->RunScript(Plain("run_python"), params);
 	gTool = outer;
+	if (outer == nullptr && !KESTrial::StepOpen())		// (a trial's step settles as it closes)
+		KESTextFocus::Settle();							// a text_focus pin made in this step
 	ran.stepsBack = KESDomRequest::StepsTakenBack() - stepsBack;
 	return ran;
 }
@@ -1396,6 +1399,8 @@ KESPythonLang::Ran KESPythonLang::RunFile(const std::string& utf8Path, const Scr
 	KESDomRequest::TakeSets();
 	runner->RunFile(file, params);
 	gTool = outer;
+	if (outer == nullptr && !KESTrial::StepOpen())
+		KESTextFocus::Settle();
 	ran.stepsBack = KESDomRequest::StepsTakenBack() - stepsBack;
 	return ran;
 }

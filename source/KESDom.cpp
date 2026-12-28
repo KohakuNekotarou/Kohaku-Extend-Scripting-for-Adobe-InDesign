@@ -46,12 +46,14 @@
 #include "INXCoreID.h"				// the four INX / IDML script managers
 #include "JavaScriptID.h"			// kJavaScriptMgrBoss - the ExtendScript manager this server runs under
 #include "PMString.h"
+#include "ScriptData.h"				// a parameter's default
 #include "ScriptInfo.h"				// the element classes: names, types, parameters
 #include "ScriptInfoDefs.h"			// the iterator typedefs and TypeFormattingInfo
 #include "Utils.h"
 
 #include <algorithm>
 #include <cctype>
+#include <locale>
 #include <map>
 #include <set>
 #include <sstream>
@@ -65,6 +67,7 @@
 #include "KESRust.h"			// the Japanese words a find is read through (kid_dtp_words)
 #include "kid/kid_tables.h"
 #include "KESScriptApi.h"		// the other half of what a script can reach
+#include "KESPlainText.h"
 
 
 namespace
@@ -396,6 +399,62 @@ std::string Pad(const std::string& text, size_t width)
 }
 
 
+/** What a parameter is when it is left out, as a script would write it - " = 8" - for a number, a truth value or a word; "" for no
+	default and for one a script does not write so (an enumerator, an object, a list: its help text says it). */
+std::string DefaultText(const ScriptInfo::MethodParam& parameter)
+{
+	const ScriptData& given = parameter.GetDefault();
+	std::ostringstream text;
+	switch (given.GetType())
+	{
+		case ScriptData::s_boolean:
+		{
+			bool16 yes = kFalse;
+			if (given.GetBoolean(&yes) != kSuccess)
+				return std::string();
+			text << (yes ? "true" : "false");
+			break;
+		}
+		case ScriptData::s_shortint:
+		{
+			int16 number = 0;
+			if (given.GetInt16(&number) != kSuccess)
+				return std::string();
+			text << number;
+			break;
+		}
+		case ScriptData::s_longint:
+		{
+			int32 number = 0;
+			if (given.GetInt32(&number) != kSuccess)
+				return std::string();
+			text << number;
+			break;
+		}
+		case ScriptData::s_double:
+		{
+			PMReal number = 0;
+			if (given.GetPMReal(&number) != kSuccess)
+				return std::string();
+			text.imbue(std::locale::classic());
+			text << ::ToDouble(number);
+			break;
+		}
+		case ScriptData::s_string:
+		{
+			PMString word;
+			if (given.GetPMString(word) != kSuccess || word.CharCount() > 40)
+				return std::string();
+			text << "\"" << U8(word) << "\"";
+			break;
+		}
+		default:
+			return std::string();
+	}
+	return " = " + text.str();
+}
+
+
 /** name(param: Type?, ...) as object mode has always printed it - and, since 2026-09-02, as find
 	mode prints it too. A method found by name is a method about to be called, and "exportFile()"
 	with the parameters left out sent the caller straight back for a second question (measured:
@@ -418,7 +477,10 @@ std::string Signature(IScriptManager* manager,
 		signature << FormattedName(&parameters[i], context, kMethodParameterElement) << ": "
 				  << TypeName(manager, context, parameters[i].GetParamType(object), object);
 		if (parameters[i].IsOptional())
-			signature << "?";
+		{
+			const std::string leftOut = DefaultText(parameters[i]);
+			signature << (leftOut.empty() ? std::string("?") : leftOut);
+		}
 	}
 	signature << ")";
 	return signature.str();
@@ -952,7 +1014,7 @@ bool DescribeObject(IScriptInfoManager* info,
 		{
 			// A MISSPELLING IS NOT A MISSING OBJECT (2026-11-03, the usability round: "Docment" found nothing, Document stood one
 			//  letter away). The names within a few edits - case ignored - are offered first.
-			const auto lower = [](std::string s) { for (size_t i = 0; i < s.size(); ++i) if (s[i] >= 'A' && s[i] <= 'Z') s[i] = static_cast<char>(s[i] - 'A' + 'a'); return s; };
+			const auto lower = [](const std::string& s) { return KESPlainText::Lower(s); };
 			const auto distance = [](const std::string& a, const std::string& b)
 			{
 				std::vector<size_t> row(b.size() + 1);

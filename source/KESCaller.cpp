@@ -46,12 +46,6 @@ bool KESCaller::CallInFlight()
 	return c != nullptr && c->CallInFlight();
 }
 
-bool KESCaller::PressPending()
-{
-	IKESCaller* const c = Caller();
-	return c != nullptr && c->PressPending();
-}
-
 bool KESCaller::ToolCallRunning()
 {
 	IKESCaller* const c = Caller();

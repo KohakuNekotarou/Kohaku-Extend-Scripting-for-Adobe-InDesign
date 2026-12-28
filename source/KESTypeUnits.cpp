@@ -10,6 +10,7 @@
 #include <cctype>
 
 #include "KESTypeUnits.h"
+#include "KESPlainText.h"
 
 namespace
 {
@@ -34,8 +35,7 @@ namespace
 
 	std::string Lower(std::string text)
 	{
-		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		return text;
+		return KESPlainText::Lower(text);
 	}
 }
 

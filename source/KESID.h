@@ -91,7 +91,7 @@ DECLARE_PMID(kClassIDSpace, kKESXmlEntityResolverBoss, kKESPrefix + 25)
 // next free ClassID: kKESPrefix + 26 (to + 127)
 
 // InterfaceIDs:
-// (+ 0 is IID_IKESUIREADER - KESDoorID.h)
+// (+ 0 was IID_IKESUIREADER before 2026-12-28, now + 9 - KESDoorID.h)
 // The lazy observer on a document's subject that tells kesAfterTextChange (KESTextEvents.cpp) - an IID of our own: kDocBoss
 // carries other people's IID_IOBSERVER.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESTEXTEVENTSOBSERVER, kKESPrefix + 1)
@@ -110,7 +110,7 @@ DECLARE_PMID(kInterfaceIDSpace, IID_IKESCLICKCONTROL, kKESPrefix + 6)
 // What kKESTouchedBoss is asked for by: Adobe's IDatabaseObserver, which has no IID of its own.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESTOUCHED, kKESPrefix + 7)
 // (+ 8 is IID_IKESXSLTEXPORT - KESDoorID.h)
-// next free InterfaceID: kKESPrefix + 9 (to + 127)
+// next free InterfaceID: kKESPrefix + 10 (to + 127)
 
 // MessageIDs:
 // "A person applied a style the recent actions recorded" - no payload; the UI half asks IKESRepeatControl.
@@ -210,7 +210,22 @@ DECLARE_PMID(kScriptInfoIDSpace, kKESReadPDFMethodScriptElement, kKESPrefix + 17
 DECLARE_PMID(kScriptInfoIDSpace, kKESExportPDFMethodScriptElement, kKESPrefix + 18)		// document / book.kesExportPDF() (KESExportPdf)
 DECLARE_PMID(kScriptInfoIDSpace, kKESExportPDFPictureMethodScriptElement, kKESPrefix + 19)	// app.kesExportPDFPicture() (KESPdfAsk)
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskKeepMethodScriptElement, kKESPrefix + 20)		// document.kesTaskKeep() (KESTaskPart)
-// next free ScriptInfoID: kKESPrefix + 21 (to + 255: both halves' - the UI half declares none)
+DECLARE_PMID(kScriptInfoIDSpace, kKESComparePDFMethodScriptElement, kKESPrefix + 21)	// app.kesComparePDF() (KESPdfAsk)
+DECLARE_PMID(kScriptInfoIDSpace, kKESImportPDFCommentsMethodScriptElement, kKESPrefix + 22)	// document.kesImportPDFComments() (KESPdfComments)
+DECLARE_PMID(kScriptInfoIDSpace, kKESImportStylesMethodScriptElement, kKESPrefix + 24)	// document.kesImportStyles() (KESImportStyles)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedSwatchesPropertyScriptElement, kKESPrefix + 25)	// document.kesSelectedSwatches (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedLayersPropertyScriptElement, kKESPrefix + 26)	// document.kesSelectedLayers (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedHyperlinksPropertyScriptElement, kKESPrefix + 27)	// document.kesSelectedHyperlinks (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedBookmarksPropertyScriptElement, kKESPrefix + 28)	// document.kesSelectedBookmarks (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedConditionsPropertyScriptElement, kKESPrefix + 29)	// document.kesSelectedConditions (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSelectedArticlesPropertyScriptElement, kKESPrefix + 30)	// document.kesSelectedArticles (KESPanelSelection)
+DECLARE_PMID(kScriptInfoIDSpace, kKESEngraveMethodScriptElement, kKESPrefix + 31)	// pageItem.kesEngrave() (KESEngrave)
+DECLARE_PMID(kScriptInfoIDSpace, kKESPlayMusicMethodScriptElement, kKESPrefix + 32)	// app.kesPlayMusic() (KESMusic)
+DECLARE_PMID(kScriptInfoIDSpace, kKESStopMusicMethodScriptElement, kKESPrefix + 33)	// app.kesStopMusic()
+DECLARE_PMID(kScriptInfoIDSpace, kKESPlaySoundMethodScriptElement, kKESPrefix + 34)	// app.kesPlaySound()
+DECLARE_PMID(kScriptInfoIDSpace, kKESMusicPlayingPropertyScriptElement, kKESPrefix + 35)	// app.kesMusicPlaying
+// (+ 23 is free)
+// next free ScriptInfoID: kKESPrefix + 36 (to + 255: both halves' - the UI half declares none)
 
 // app.kesTaskStart() / document.kesTaskStart() - takes the task-start copy (KESScriptingDefs.h says why it is a method).
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStartMethodScriptElement, kKESOldBand1Prefix + 10)

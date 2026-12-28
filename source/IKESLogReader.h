@@ -42,9 +42,6 @@ public:
 	virtual uint64 Lines(uint64 generation, std::vector<std::string>& texts, std::vector<int32>& kinds, std::vector<int32>& flags,
 						 std::vector<std::string>& scripts, uint64& firstSeq) = 0;
 
-	/** How many lines are held - at most 2,000 (KESLog::kKeep). */
-	virtual int32 Held() = 0;
-
 	/** Forgets every line held (the dialog's Clear). */
 	virtual void Clear() = 0;
 

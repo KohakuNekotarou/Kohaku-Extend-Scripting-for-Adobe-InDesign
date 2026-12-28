@@ -73,6 +73,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCaptionPrefs.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESFontMetrics.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESValuesToolShared.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESStyleName.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndexDom.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSqlite.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESIndexSchema.cpp" />
@@ -92,9 +93,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESCaller.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDispatch.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWriteGate.cpp" />
-    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.cpp" />
-    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESHost.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESOwnWork.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDocumentChoice.cpp" />
@@ -121,6 +120,9 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESSpatial.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMasterOverride.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESMoveInto.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPanelSelection.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESImportStyles.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESEngrave.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRecentFiles.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESRecentActions.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESImportProblems.cpp" />
@@ -193,6 +195,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPython.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPythonHost.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPythonLang.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESPythonMemory.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESTriggerResourceDeps.cpp" />
     <ClCompile Include="$(id_sdk_dir)\source\public\libs\publiclib\statics\PlugInStatics.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESEntry.cpp" />
@@ -210,6 +213,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESFactoryList.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptingDefs.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTrial.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESStyleName.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndexDom.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSqlite.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESIndexSchema.h" />
@@ -231,9 +235,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteGate.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESValuesToolShared.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESVerifyShared.h" />
-    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.h" />
-    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLoc.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTouchedPages.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMiniSave.h" />
@@ -253,9 +255,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESCmdWatch.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocWatch.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptApi.h" />
-    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfRead.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWriteSafely.h" />
-    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPdfDom.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESLoc.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESTouchedPages.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESHistorySeal.h" />
@@ -273,6 +273,9 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESSpatial.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMasterOverride.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMoveInto.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPanelSelection.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESImportStyles.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESEngrave.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRecentFiles.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESRecentActions.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESImportProblems.h" />
@@ -343,7 +346,9 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\IKESClickControl.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOverrides.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESHost.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPlainText.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESScriptThrow.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESUtf8.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESOwnWork.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDocumentChoice.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESBookOrder.h" />
@@ -362,6 +367,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonHost.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonBootstrap.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonLang.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonMemory.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESPythonModule.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESWire.h" />
   </ItemGroup>

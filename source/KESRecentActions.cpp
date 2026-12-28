@@ -32,6 +32,7 @@
 #include "KESID.h"
 #include "KESRecentActions.h"
 #include "KESScriptingDefs.h"
+#include "KESPlainText.h"
 
 namespace
 {
@@ -50,12 +51,7 @@ bool Listened()
 
 ScriptData Words(const std::string& utf8)
 {
-	PMString words;
-	words.SetUTF8String(utf8);
-	words.SetTranslatable(kFalse);
-	ScriptData out;
-	out.SetPMString(words);
-	return out;
+	return KESPlainText::Data(utf8);
 }
 
 void Book(uint32 msecs);

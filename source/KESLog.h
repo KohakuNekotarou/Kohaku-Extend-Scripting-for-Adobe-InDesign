@@ -26,10 +26,9 @@ class ICommand;
 
 namespace KESLog
 {
-	/** What a line is about. These numbers cross to the dialog (IKESLogReader): add new ones, never renumber.
-		kScript and kPerson are written by nothing now - a call's script is on its kTool line (Lines' scripts), and the
-		person's own menus, keys and clicks have no lines. */
-	enum Kind { kCommand = 1, kTool = 2, kScript = 3, kPerson = 4, kOutput = 5, kAnswer = 6 };
+	/** What a line is about. These numbers cross to the dialog (IKESLogReader): add new ones, never renumber
+		(3 and 4 were kinds that are gone: a call's script is on its kTool line, Lines' scripts). */
+	enum Kind { kCommand = 1, kTool = 2, kOutput = 5, kAnswer = 6 };
 
 	/** A command line's flags (Lines' `flags`). The dialog's main view shows a command with none of them; its All commands box
 		shows every one. These numbers cross to the dialog: add new ones, never renumber. */
@@ -94,14 +93,8 @@ namespace KESLog
 	uint64 Lines(uint64 generation, std::vector<std::string>& texts, std::vector<int32>& kinds, std::vector<int32>& flags,
 				 std::vector<std::string>& scripts, uint64& firstSeq);
 
-	/** How many lines are held (at most kKeep). */
-	int32 Held();
-
 	/** Forgets every line held (the dialog's Clear). Lines already on their way keep coming. */
 	void Clear();
-
-	/** At the plug-in's shutdown, on the main thread. Nothing to let go of now. */
-	void Shutdown();
 }
 
 #endif // __KESLog_h__

@@ -13,6 +13,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod curve;
+pub mod engrave;
 mod functions;
 use kid_order as order;
 pub mod picture;

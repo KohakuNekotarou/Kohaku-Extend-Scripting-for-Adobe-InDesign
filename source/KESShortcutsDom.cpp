@@ -19,6 +19,7 @@
 #include "IKESUiReader.h"		// the shortcut manager and the sets - the UI half's
 #include "KESScriptingDefs.h"
 #include "KESShortcutsDom.h"
+#include "KESPlainText.h"
 
 #include <string>
 #include <vector>
@@ -27,10 +28,7 @@ namespace
 {
 ScriptData Text(const std::string& utf8)
 {
-	PMString s;
-	s.SetUTF8String(utf8);
-	s.SetTranslatable(kFalse);
-	return ScriptData(s);
+	return KESPlainText::Data(utf8);
 }
 
 ScriptData Pair(const std::string& a, const std::string& b)

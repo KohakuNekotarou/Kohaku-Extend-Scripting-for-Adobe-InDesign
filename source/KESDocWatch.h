@@ -34,19 +34,6 @@
 
 class ISignalMgr;
 
-/** Hears the moments below. Implemented by what is built on the scripting side. */
-class IKESDocumentListener
-{
-public:
-	/** moment = one of KESDocWatch::Moment; signalMgr = the signal as InDesign sent it (IDocumentSignalData,
-		IExportProviderSignalData - KESDocSignal.h reads the first). A moment it does not know is ignored.
-		Must not throw: what the scripting side still has to do at that signal comes after it. */
-	virtual void At(int32 moment, ISignalMgr* signalMgr) = 0;
-
-protected:
-	virtual ~IKESDocumentListener() {}
-};
-
 namespace KESDocWatch
 {
 	/** In the order a signal tells them. A moment is added at the end, never renumbered. */
@@ -67,7 +54,23 @@ namespace KESDocWatch
 		kScriptBegins = 13,				// before a recording's own begin
 		kScriptEnds = 14				// before a recording's own end
 	};
+}
 
+/** Hears the moments above. Implemented by what is built on the scripting side. */
+class IKESDocumentListener
+{
+public:
+	/** signalMgr = the signal as InDesign sent it (IDocumentSignalData,
+		IExportProviderSignalData - KESDocSignal.h reads the first).
+		Must not throw: what the scripting side still has to do at that signal comes after it. */
+	virtual void At(KESDocWatch::Moment moment, ISignalMgr* signalMgr) = 0;
+
+protected:
+	virtual ~IKESDocumentListener() {}
+};
+
+namespace KESDocWatch
+{
 	/** How many times a document came, went or was saved - made, opened, closing, saved, saved as - while no Quiet stood.
 		FOR A PYTHON STEP (KESDomRequest): a step a document came, went or was saved in is not taken back - pass the
 		 mark to DocumentsChangedSince after it. Not the record's mark: KIDMCPDocRecord::Mark pairs with its own Since.

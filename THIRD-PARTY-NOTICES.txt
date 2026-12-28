@@ -1,8 +1,8 @@
 THIRD-PARTY NOTICES - Kohaku Extend Scripting for Adobe InDesign
 
-Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT, KohakuPDF
-and a part of the Rust standard library are built into its plug-ins; CPython - with SQLite's sqlite3.dll - is carried beside them,
-in the folder KohakuExtendScripting-python. This file goes wherever the plug-ins go.
+Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT, KohakuPDF,
+KohakuMusic and a part of the Rust standard library are built into its plug-ins; CPython - with SQLite's sqlite3.dll - is carried
+beside them, in the folder KohakuExtendScripting-python. This file goes wherever the plug-ins go.
 
 ==============================================================================
 libwebp 1.6.0
@@ -895,6 +895,16 @@ Systems has no responsibility or obligation to support the use of the AFM files.
 
 
 ==============================================================================
+KohakuMusic (what reads a tune and works out its sound: the crates kohaku-music and kohaku-music-capi)
+Its source is not published.
+
+Built into KohakuExtendScripting.pln as it is distributed. It is by the same author as this plug-in, and uses no crate of
+anyone else's.
+Used for: app.kesPlayMusic and app.kesPlaySound. A plug-in built from the published source has neither, and does not hold it.
+==============================================================================
+
+
+==============================================================================
 The Rust standard library 1.100.0
 the libraries std, core and alloc of the Rust toolchain 1.100.0 (x86_64-pc-windows-msvc), and what they are built with:
 hashbrown 0.17.1, cfg-if 1.0.4, rustc-demangle 0.1.28, windows-link, compiler_builtins
@@ -903,7 +913,7 @@ from https://www.rust-lang.org (the toolchain as rustup installs it; its own not
 Used for: the parts of the two plug-ins that are written in Rust - readers of files that come from outside, in this
 repository's rust folder. They are linked with the Rust standard library, and the parts of it they use are built into
 KohakuExtendScripting.pln and KohakuExtendScriptingUI.pln. Nothing of it is edited. The Rust code of this
-plug-in uses no crate but the standard library's, Kohaku XSLT's and KohakuPDF's (above).
+plug-in uses no crate but the standard library's, Kohaku XSLT's, KohakuPDF's and KohakuMusic's (above).
 ==============================================================================
 
 The Rust standard library is licensed under the Apache License, Version 2.0 or the MIT license, at the option of who

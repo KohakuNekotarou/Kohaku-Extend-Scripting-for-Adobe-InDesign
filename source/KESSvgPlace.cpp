@@ -26,6 +26,7 @@
 #include "ILinkResource.h"				// GetLongName - the file the link names
 #include "IMainItemTOPData.h"			// GetTOPSplineItemUID - text on the frame's path, which a frame taken away takes with it
 #include "INewPageItemCmdData.h"
+#include "IPageItemNameFacade.h"		// a shape's id is its item's name
 #include "IPageItemVisibilityFacade.h"	// GetVisibleState, Hide - a hidden SVG's paths are hidden as it was
 #include "IPathUtils.h"					// CreateSpline
 #include "IScript.h"
@@ -258,7 +259,16 @@ class Maker
 public:
 	Maker(IDataBase* db, const PMMatrix& toPasteboard, const UIDRef& parent) : fDB(db), fToPasteboard(toPasteboard), fParent(parent) {}
 
+	/** The node's item - and the node's id kept as its name for PaintAll. (A group of one shape is that shape: its own id first.) */
 	UIDRef Make(const KESSvg::Node& node, std::string& why)
+	{
+		const UIDRef made = MakeItem(node, why);
+		if (made.GetDataBase() != nil && !node.id.empty())
+			fNames.insert(std::make_pair(made.GetUID(), node.id));
+		return made;
+	}
+
+	UIDRef MakeItem(const KESSvg::Node& node, std::string& why)
 	{
 		if (!node.group)
 			return Shape(node, why);
@@ -373,6 +383,17 @@ public:
 			result = Opacities(ListOf(o->second), o->first[0], o->first[1], o->first[2]);
 		if (result != kSuccess)
 			why = "InDesign did not paint the SVG's paths (its error " + std::to_string(static_cast<int>(result)) + ")";
+		Utils<Facade::IPageItemNameFacade> naming;
+		for (std::map<UID, std::string>::const_iterator n = fNames.begin(); result == kSuccess && naming.Exists() && n != fNames.end(); ++n)
+		{
+			PMString name;
+			name.SetUTF8String(n->second);
+			name.SetTranslatable(kFalse);
+			result = naming->SetUserAssignedPageItemName(UIDRef(fDB, n->first), name);
+			if (result != kSuccess)
+				why = "InDesign did not take the name \"" + n->second + "\" for a shape of the SVG (its error " + std::to_string(static_cast<int>(result)) + ")";
+		}
+		fNames.clear();
 		fWanted.clear();
 		return result;
 	}
@@ -546,6 +567,7 @@ private:
 	UIDRef				fParent;
 	std::map<int, UID>	fColours;
 	std::vector<Wanted>	fWanted;
+	std::map<UID, std::string>	fNames;			// an item made -> the id the SVG gives its shape or group
 };
 
 /** The report written on the made item: its label kesSvgReport. Inside the caller's sequence. */

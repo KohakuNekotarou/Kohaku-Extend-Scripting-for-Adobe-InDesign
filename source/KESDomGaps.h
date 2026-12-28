@@ -144,6 +144,9 @@ namespace KESDomGaps
 		@return kInvalidParameterError with why when it is no such point. */
 	ErrorCode PointArgument(IScriptRequestData* data, ScriptID param, PMPoint& where, IDataBase*& pageDb, std::string& why);
 
+	/** [x, y, page] made [page, x, y]: the order a UXP script can give, which hands on null for everything after an object in a list. */
+	void PageFirst(ScriptListData& point);
+
 	/** app.kesKeyDown(key) (2026-11-03): whether that key is held NOW - GetAsyncKeyState,
 		which ScriptUI.environment.keyboardState is not (measured 2026-11-02: it holds the keys as they were when the script
 		began). False while another application is in front: a key pressed there is not InDesign's. kInvalidParameterError

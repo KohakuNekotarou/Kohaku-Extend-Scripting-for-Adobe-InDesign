@@ -673,7 +673,37 @@ enum KESScriptMembers
 	p_KESPDFPreset				= 'pKED',	// D=the preset it begins from, Distiller's word (an argument, "kes preset")
 	p_KESInteractive			= 'pKEJ',	// J=what Jumps when pressed (an argument, "kes interactive")
 	e_KESExportPDFPicture		= 'eKEG',	// G=Graphic - app.kesExportPDFPicture(file, picture, to, [password])
-	p_KESPDFPicture				= 'pKET'	// T=which picTure (an argument, "kes which picture")
+	p_KESPDFPicture				= 'pKET',	// T=which picTure (an argument, "kes which picture")
+
+	// Two PDFs held against each other (KESPdfAsk), tag E. The earlier one is "kes file", the pages are p_KESTaskPages's.
+	e_KESComparePDF				= 'eKEf',	// f=two Files - app.kesComparePDF(file, other, [pages])
+	p_KESPDFOther				= 'pKEa',	// a=held Against it (an argument, "kes other file")
+	// The comments of a PDF put into the document (KESPdfComments), tag E. The file and its password are app.kesReadPDF's.
+	e_KESImportPDFComments		= 'eKEN',	// N=Notes - document.kesImportPDFComments(file, [first page], [password])
+	p_KESFirstPage				= 'pKE2',	// 2=TO which page the first one goes; the letters are all taken (an argument, "kes first page")
+	// A picture engraved: lines that follow it and swell where it is dark (KESEngrave), tag W. "kes settings" is p_KESPDFSettings's.
+	e_KESEngrave				= 'eKWe',	// e=engrave - pageItem.kesEngrave([settings[, guides]])
+	p_KESEngraveGuides			= 'pKWf',	// f=flow - the paths the lines turn to follow (an argument, "kes guides")
+	// The styles named, loaded from another document (KESImportStyles), tag E. "kes names" is p_KESCommandNames's, "kes from" p_KESTaskFrom's.
+	e_KESImportStyles			= 'eKEi',	// i=import - document.kesImportStyles(format, from, names[, globalStrategy])
+	p_KESImportFormat			= 'pKEK',	// K=Kind - its format, an ImportFormat ("kes format")
+	p_KESImportGlobalStrategy	= 'pKEG',	// G=Global - a GlobalClashResolutionStrategy ("kes global strategy")
+	// The rows selected in six panels (KESPanelSelection), tag E.
+	p_KESSelectedSwatches		= 'pKEh',	// h=sHades - document.kesSelectedSwatches
+	p_KESSelectedLayers			= 'pKEL',	// L=Layers - document.kesSelectedLayers
+	p_KESSelectedHyperlinks		= 'pKEH',	// H=Hyperlinks - document.kesSelectedHyperlinks
+	p_KESSelectedBookmarks		= 'pKE1',	// the bookmarks - document.kesSelectedBookmarks
+	p_KESSelectedConditions		= 'pKEN',	// N=coNditions - document.kesSelectedConditions
+	p_KESSelectedArticles		= 'pKE0',	// the articles - document.kesSelectedArticles
+	// A tune and a signal (KESMusic), tag A=Audio.
+	e_KESPlayMusic				= 'eKAm',	// m=music - app.kesPlayMusic(abc[, loop[, voice]])
+	e_KESStopMusic				= 'eKAx',	// x=ends - app.kesStopMusic()
+	e_KESPlaySound				= 'eKAs',	// s=sound - app.kesPlaySound(sound)
+	p_KESMusicPlaying			= 'pKAp',	// p=playing - app.kesMusicPlaying
+	p_KESAbc					= 'pKAa',	// a=abc - the tune (an argument, "kes abc")
+	p_KESLoop					= 'pKAl',	// l=loop (an argument, "kes loop")
+	p_KESVoice					= 'pKAv',	// v=voice (an argument, "kes voice")
+	p_KESSound					= 'pKAw'	// w=which (an argument, "kes sound")
 };
 
 #endif // __KESScriptingDefs_h__

@@ -192,7 +192,8 @@ void ReadLine(IWaxLine* line, ITextModel* model, IComposeScanner* scanner, IFont
 			InterfacePtr<IKinsokuTable> kinsoku(paragraphMojikumi != nil ? paragraphMojikumi->QueryKinsokuTable() : nil);
 			InterfacePtr<ICompositionStyle> paragraphComposition(paragraph, UseDefaultIID());
 
-			const int32 cls = (table != nil) ? static_cast<int32>(table->GetCharacterClass(ch, vertical ? kTrue : kFalse, kinsoku, d.fGlyph, font)) : -1;
+			const int32 cls = (table != nil) ? static_cast<int32>(table->GetCharacterClass(ch, vertical ? kTrue : kFalse, kinsoku, d.fGlyph, font))
+				: kid_aki_class_without_set(static_cast<uint32_t>(ch.GetValue()));		// no set named (None): by the character itself
 			// A mark drawn as no glyph of its own (a return, a tab, the story's end) is no Japanese character beside a Roman one
 			// either: Metrics kerning against it leaves the Roman side told, as at a line's end.
 			one.roman = (Unspaced(ch) || (cls >= 0 && kid_aki_is_roman_class(cls) != 0)) ? 1 : 0;

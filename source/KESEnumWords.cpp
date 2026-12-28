@@ -9,6 +9,7 @@
 #include "ScriptData.h"
 
 #include "KESEnumWords.h"
+#include "KESPlainText.h"
 
 
 /* MemberOf
@@ -24,11 +25,7 @@ ScriptID KESEnumWords::MemberOf(const ScriptData& value, const Table& words)
 	PMString text;
 	if (value.GetPMString(text) != kSuccess)
 		return kInvalidScriptID;
-	std::string word = text.GetUTF8String();
-	for (char& c : word)
-		if (c >= 'A' && c <= 'Z')
-			c = static_cast<char>(c - 'A' + 'a');
-	words.TranslateToScriptID(member, word);
+	words.TranslateToScriptID(member, KESPlainText::Lower(text.GetUTF8String()));
 	return member;
 }
 

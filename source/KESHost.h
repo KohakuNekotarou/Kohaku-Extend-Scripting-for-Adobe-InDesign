@@ -47,12 +47,26 @@ class IKESPythonHost;
 class IKESTaskKeeper;
 class IKESWriteGate;
 
+namespace KESHost
+{
+	/** The moments, in the order they are told. */
+	enum Stage
+	{
+		kStarted = 1,				// the scripting side stands: the command watcher's guard, the import problems' handler, the purge watch
+
+		kStopBegins = 11,			// nothing has stopped: the last moment a script can still be running
+		kAfterPython = 12,			// Python has stopped: no script runs from here on
+		kAfterCommandWatch = 13,	// the index, the command watcher, the log and the event timers are gone
+		kAfterStores = 14,			// the purge watch, the kept clipboard, the pins, keep's stores and the recorder are gone
+		kLast = 15					// the task starts' sources are let go: nothing of the scripting side is left
+	};
+}
+
 /** Implemented by what is built on the scripting side. */
 class IKESHost
 {
 public:
-	/** stage = one of KESHost::Stage. A value it does not know is ignored. */
-	virtual void At(int stage) = 0;
+	virtual void At(KESHost::Stage stage) = 0;
 
 	virtual IKESDocumentListener&	Documents() = 0;
 	virtual IKESCaller&				Caller() = 0;
@@ -67,21 +81,9 @@ protected:
 
 namespace KESHost
 {
-	/** The moments, in the order they are told. */
-	enum Stage
-	{
-		kStarted = 1,				// the scripting side stands: the command watcher's guard, the import problems' handler, the purge watch
-
-		kStopBegins = 11,			// nothing has stopped: the last moment a script can still be running
-		kAfterPython = 12,			// Python has stopped: no script runs from here on
-		kAfterCommandWatch = 13,	// the index, the command watcher, the log and the event timers are gone
-		kAfterStores = 14,			// the purge watch, the kept clipboard, the pins, keep's stores and the recorder are gone
-		kLast = 15					// the task starts' sources are let go: nothing of the scripting side is left
-	};
-
-	/** The host is told and asked from now on, until kLast. Never nil; not owned.
+	/** The host is told and asked from now on, until kLast. Not owned.
 		@return false when it is not taken: a host is attached already, or the scripting side has begun to stop. */
-	KES_API bool Attach(IKESHost* host);
+	KES_API bool Attach(IKESHost& host);
 
 	/** The host, or nil: none is attached, or the scripting side has stopped. */
 	IKESHost* Get();

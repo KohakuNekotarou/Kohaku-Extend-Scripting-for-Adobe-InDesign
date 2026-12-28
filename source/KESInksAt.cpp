@@ -27,6 +27,7 @@
 
 #include "KESInksAt.h"
 #include "KESOwnWork.h"				// OwnRasterisation - this plug-in's own page mark is not drawn into it
+#include "KESDomGaps.h"		// PageFirst
 #include "KESScriptingDefs.h"
 
 #include <cmath>
@@ -69,6 +70,7 @@ ErrorCode KESInksAt::At(IScriptRequestData* data, IScript* script, std::string& 
 		why = kGivePoint;
 		return kInvalidParameterError;
 	}
+	KESDomGaps::PageFirst(list);
 	size_t at = 0;
 	if (list.size() >= 3 && list[0].GetType() == ScriptData::s_object
 		&& (list.size() <= 4 || (list.size() == 6 && list[4].GetType() == ScriptData::s_string)))

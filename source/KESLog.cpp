@@ -387,14 +387,6 @@ uint64 KESLog::Lines(uint64 generation, std::vector<std::string>& texts, std::ve
 	return gGeneration;
 }
 
-/* Held
-*/
-int32 KESLog::Held()
-{
-	std::lock_guard<std::mutex> lock(gMutex);
-	return static_cast<int32>(gLines.size());
-}
-
 /* Clear
 */
 void KESLog::Clear()
@@ -402,13 +394,6 @@ void KESLog::Clear()
 	std::lock_guard<std::mutex> lock(gMutex);
 	gLines.clear();
 	++gGeneration;
-}
-
-/* Shutdown
-*/
-void KESLog::Shutdown()
-{
-	// (Nothing is held any more; the function stays until KESLog.h, which the MCP side includes, changes for another reason.)
 }
 
 // End, KESLog.cpp.

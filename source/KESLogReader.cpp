@@ -40,11 +40,6 @@ public:
 		}
 	}
 
-	virtual int32 Held() override
-	{
-		return KESLog::Held();
-	}
-
 	virtual void Clear() override
 	{
 		KESLog::Clear();

@@ -82,6 +82,7 @@
     <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIRepeatWatch.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIUiReader.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIPanels.cpp" />
+    <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIPanelSelection.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIViews.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\source\KESDoor.cpp" />
     <ClCompile Include="..\..\..\source\sdksamples\KES\ui\KESUIAbout.cpp" />
@@ -102,6 +103,7 @@
     <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIBookPanel.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIShortcuts.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIPanels.h" />
+    <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIPanelSelection.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\ui\KESUIViews.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESDoor.h" />
     <ClInclude Include="..\..\..\source\sdksamples\KES\source\KESMixedUp.h" />

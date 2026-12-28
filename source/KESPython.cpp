@@ -34,6 +34,7 @@
 
 #include "KESPython.h"
 #include "KESPythonBootstrap.h"
+#include "KESPythonMemory.h"
 
 #include <windows.h>
 
@@ -988,6 +989,7 @@ namespace KESPython
 		}
 		gThread = ::GetCurrentThreadId();
 		gDll = module;
+		KESPythonMemory::Guard(module);
 		typedef void* (*Event)();
 		const Event event = reinterpret_cast<Event>(::GetProcAddress(module, "_PyOS_SigintEvent"));
 		gWake = (event != nullptr) ? static_cast<HANDLE>(event()) : nullptr;

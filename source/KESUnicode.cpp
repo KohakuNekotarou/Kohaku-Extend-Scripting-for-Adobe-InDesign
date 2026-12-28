@@ -20,6 +20,7 @@
 
 #include "KESScriptingDefs.h"
 #include "KESUnicode.h"
+#include "KESPlainText.h"
 
 #include <windows.h>
 
@@ -84,12 +85,7 @@ bool FindDetector(Detector& d)
 
 ScriptData Str(const std::string& utf8)
 {
-	PMString text;
-	text.SetUTF8String(utf8);
-	text.SetTranslatable(kFalse);
-	ScriptData value;
-	value.SetPMString(text);
-	return value;
+	return KESPlainText::Data(utf8);
 }
 
 /** The name ExtendScript's File.encoding takes for one of ICU's. Most it takes as they are; A NAME IT DOES NOT KNOW IT REPLACES

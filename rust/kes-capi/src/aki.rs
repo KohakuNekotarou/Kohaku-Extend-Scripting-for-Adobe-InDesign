@@ -67,6 +67,12 @@ pub unsafe extern "C" fn kid_aki_body(class: i32, before: *mut f64, after: *mut 
     }
 }
 
+/// The class of a character (a Unicode code point) where the paragraph names no mojikumi set; -1 for one not judged.
+#[unsafe(no_mangle)]
+pub extern "C" fn kid_aki_class_without_set(code: u32) -> i32 {
+    kid_aki::class_without_set(code)
+}
+
 /// 1 when the mojikumi class is a Roman one.
 #[unsafe(no_mangle)]
 pub extern "C" fn kid_aki_is_roman_class(class: i32) -> c_int {

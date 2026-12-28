@@ -62,13 +62,14 @@
 #include "KESPythonLang.h"		// app.kesDoPython(script ...)
 #include "KESTextEvents.h"		// story.kesLastChange
 #include "KESImageExport.h"		// page / spread / pageItem .kesExportTIFF - a TIFF file of it
-#include "KESPdfDom.h"			// app.kesPDFPageCount / kesPDFPageBoxes / kesPDFSourcePages / kesInflate
 #include "KESShortcutsDom.h"		// the Keyboard Shortcuts dialog's work - menuAction.kesShortcuts, app.kesAllShortcuts ...
 #include "KESLayoutWindowsDom.h"	// layoutWindow.kesSplit, document.kesLayoutWindow(n)
 #include "KESShortBleed.h"		// document.kesShortBleeds
 #include "KESSpatial.h"			// document / pageItem.kesOverlappingItems, kesNearestItems, kesItemsLeaving, kesDuplicateItems
 #include "KESGeometry.h"			// pageItem.kesContains / kesOverlaps - hit tests and geometry without drawing
 #include "KESMasterOverride.h"		// pageItem.kesOverride(page) - a master item overridden where InDesign's own UI puts it
+#include "KESImportStyles.h"		// document.kesImportStyles(format, from, names) - the styles named, from another document
+#include "KESPanelSelection.h"	// document.kesSelectedSwatches and its five siblings - six panels' selected rows
 #include "KESMoveInto.h"			// pageItem.kesMoveInto(into) - into a group, onto a layer, into an empty frame (2026-12-11)
 #include "KESOffsetPath.h"			// pageItem.kesOffsetPath / kesOutlineStroke
 #include "KESRunInStyles.h"			// text / story.kesRunInStyles - what nested, nested line and GREP styles format
@@ -112,6 +113,7 @@
 #include "KESAppWindow.h"		// app.kesWindowBounds / kesWindowState / kesRememberWindowPlace - InDesign's own window (2026-12-11)
 #include "KESRecentActions.h"	// app.kesWatchActions / kesRecentActions / kesRepeatAction - the person's recent actions (2026-12-13)
 #include "KESImportProblems.h"	// app.kesImportProblems / kesImportAlert / kesCheckFile - what InDesign skipped reading an IDML or a snippet (2026-12-17)
+#include "KESEngrave.h"			// pageItem.kesEngrave - a picture as engraving lines
 #include "KESPlugInManager.h"	// app.kesPlugInList / kesPlugInDetails (2026-11-25)
 #include "KESSvgExport.h"		// pageItem.kesExportSVG (2026-11-10)
 #include "KESSvgPlace.h"		// page.kesPlaceSVG (2026-11-16)
@@ -793,6 +795,26 @@ ErrorCode KESScriptProvider::AccessProperty(ScriptID propID, IScriptRequestData*
 		}
 
 
+		case p_KESSelectedSwatches:
+		case p_KESSelectedLayers:
+		case p_KESSelectedHyperlinks:
+		case p_KESSelectedBookmarks:
+		case p_KESSelectedConditions:
+		case p_KESSelectedArticles:
+		{
+			// document.kesSelectedSwatches and its five siblings (KESPanelSelection): the rows selected in six of
+			// InDesign's panels, read and written. What cannot be done is thrown in words.
+			const int32 panel = (propID.Get() == p_KESSelectedSwatches) ? KESPanelSelection::kSwatches
+							  : (propID.Get() == p_KESSelectedLayers) ? KESPanelSelection::kLayers
+							  : (propID.Get() == p_KESSelectedHyperlinks) ? KESPanelSelection::kHyperlinks
+							  : (propID.Get() == p_KESSelectedBookmarks) ? KESPanelSelection::kBookmarks
+							  : (propID.Get() == p_KESSelectedConditions) ? KESPanelSelection::kConditions
+																		   : KESPanelSelection::kArticles;
+			std::string why;
+			const ErrorCode result = KESPanelSelection::Access(data, script, panel, why);
+			return Thrown(result, why);
+		}
+
 		case p_KESLabels:
 		case p_KESSelectedPages:
 		case p_KESSelectedLinks:
@@ -1108,6 +1130,14 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		return Thrown(result, why);
 	}
 
+	if (methodID.Get() == e_KESEngrave)
+	{
+		// pageItem.kesEngrave([settings[, guides]]) (KESEngrave); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = KESEngrave::Engrave(methodID, data, script, why);
+		return Thrown(result, why);
+	}
+
 	if (methodID.Get() == e_KESTaper)
 	{
 		// pageItem.kesTaper(formula[, of]) (2026-11-12 - KESFormulaPath); what is refused is thrown in words.
@@ -1345,6 +1375,14 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 	}
 
 
+	if (methodID.Get() == e_KESImportStyles)
+	{
+		// document.kesImportStyles(format, from, names[, globalStrategy]) (KESImportStyles); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = KESImportStyles::ImportStyles(data, script, why);
+		return Thrown(result, why);
+	}
+
 	if (methodID.Get() == e_KESRepeatAction)
 	{
 		// app.kesRepeatAction([number]) (2026-12-13 - KESRecentActions): a row of the person's recent actions done again by the UI
@@ -1366,23 +1404,6 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		return kSuccess;
 	}
 
-	if (methodID.Get() == e_KESPDFPageCount || methodID.Get() == e_KESInflate || methodID.Get() == e_KESPDFPageBoxes
-		|| methodID.Get() == e_KESPDFSourcePages)
-	{
-		// app.kesPDFPageCount(file) / kesPDFPageBoxes(file, page) / kesPDFSourcePages(file) / kesInflate(file, to[, at][, length])
-		// (2026-11-12 - KESPdfDom: the file's own bytes, read with no importer and no document); what is refused is thrown in words.
-		std::string why;
-		ErrorCode result;
-		if (methodID.Get() == e_KESPDFPageCount)
-			result = KESPdfDom::PageCount(methodID, data, script, why);
-		else if (methodID.Get() == e_KESPDFPageBoxes)
-			result = KESPdfDom::PageBoxes(methodID, data, script, why);
-		else if (methodID.Get() == e_KESPDFSourcePages)
-			result = KESPdfDom::SourcePages(methodID, data, script, why);
-		else
-			result = KESPdfDom::Inflate(methodID, data, script, why);
-		return Thrown(result, why);
-	}
 
 	if (methodID.Get() == e_KESOverlappingItems || methodID.Get() == e_KESNearestItems || methodID.Get() == e_KESItemsLeaving
 		|| methodID.Get() == e_KESDuplicateItems || methodID.Get() == e_KESShortBleeds)

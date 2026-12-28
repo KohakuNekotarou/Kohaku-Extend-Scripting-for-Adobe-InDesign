@@ -62,6 +62,15 @@ namespace KidRust
 			return (text != nullptr && length > 0) ? std::string(reinterpret_cast<const char*>(text), length) : std::string();
 		}
 
+		/** Text i where it lies, for one too big to copy; gone with this. */
+		const uint8_t* TextAt(size_t i, size_t& length) const
+		{
+			const uint8_t* text = nullptr;
+			length = 0;
+			::kid_text(fAnswer, i, &text, &length);
+			return text;
+		}
+
 		/** The lists read in order, each call taking the next entry: how an answer laid out as records is read. */
 		long long NextInt() { return Int(fNextInt++); }
 		int NextInt32() { return static_cast<int>(Int(fNextInt++)); }

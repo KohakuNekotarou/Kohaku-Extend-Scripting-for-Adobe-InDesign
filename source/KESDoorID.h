@@ -22,7 +22,7 @@ DECLARE_PMID(kClassIDSpace, kKESPythonMgrBoss, kKESPrefix + 16)
 // InDesign's own user interface for the kes names - the front layout view, panels by name, the Book, Pages and Links panels,
 // the shortcuts - implemented in the UI half and queried from here (IKESUiReader.h): these readings call UI components, which a
 // model plug-in may not.
-DECLARE_PMID(kInterfaceIDSpace, IID_IKESUIREADER, kKESPrefix + 0)
+DECLARE_PMID(kInterfaceIDSpace, IID_IKESUIREADER, kKESPrefix + 9)	// (+ 0 was its number before two functions were added at its end)
 // The command log (KESLog.h): what the UI half's log dialog reads it through (IKESLogReader.h). On
 // kSessionBoss, where the log window finds it.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESLOGREADER, kKESPrefix + 2)

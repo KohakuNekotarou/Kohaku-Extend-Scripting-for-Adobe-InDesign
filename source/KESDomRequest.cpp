@@ -62,6 +62,8 @@
 #include "KESCommandEvents.h"	// Recorded / ThrowAwaySince - a step taken back tells none of its commands (2026-11-22, O2)
 #include "KESTypeUnits.h"		// a type size given in words ("13Q") - the units it knows
 #include "KESDom.h"			// what the DOM says of a class, in the dom tool's words - a script's help()
+#include "KESPlainText.h"
+#include "KESUtf8.h"
 
 #include <algorithm>
 #include <charconv>		// a type size written as "<points>pt", read from "13Q" - whatever the C locale says
@@ -194,26 +196,7 @@ namespace
 				c = 0x10000 + ((c - 0xD800) << 10) + (static_cast<uint32>(units[at + 1]) - 0xDC00);
 				++at;
 			}
-			if (c < 0x80)
-				out += static_cast<char>(c);
-			else if (c < 0x800)
-			{
-				out += static_cast<char>(0xC0 | (c >> 6));
-				out += static_cast<char>(0x80 | (c & 0x3F));
-			}
-			else if (c < 0x10000)		// a lone surrogate among these
-			{
-				out += static_cast<char>(0xE0 | (c >> 12));
-				out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-				out += static_cast<char>(0x80 | (c & 0x3F));
-			}
-			else
-			{
-				out += static_cast<char>(0xF0 | (c >> 18));
-				out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-				out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-				out += static_cast<char>(0x80 | (c & 0x3F));
-			}
+			KESUtf8::Append(out, static_cast<unsigned long>(c));
 		}
 		return out;
 	}
@@ -270,10 +253,7 @@ namespace
 
 	PMString Plain(const std::string& utf8)
 	{
-		PMString text;
-		text.SetUTF8String(utf8);
-		text.SetTranslatable(kFalse);
-		return text;
+		return KESPlainText::Of(utf8);
 	}
 
 	// A text a script handed over. One that begins with "$ID/" is a key of InDesign's string table and is translated -

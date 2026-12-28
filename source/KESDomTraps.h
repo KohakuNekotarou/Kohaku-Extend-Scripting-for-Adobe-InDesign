@@ -61,7 +61,14 @@ inline const std::vector<Trap>& All()
 		  "a table under a hidden condition leaves story.tables: until the condition is shown it is in story.hiddenTexts[i].texts[0].tables." },
 		{ "page spread layer masterspread pageitem", "pageitems stacking order front behind above below bringtofront sendtoback",
 		  "pageItems is grouped by kind, and an item's index counts within its kind; the stacking order is allPageItems, the front one first (compare "
-		  "items of one parent)." },
+		  "items of one parent). To put one just in front of another, item.bringToFront(other); just behind it, item.sendToBack(other) - "
+		  "move(LocationOptions.AFTER, other) moves its place on the page, not its order." },
+		{ "textframe story page document", "overflows overset overflow pages fit flow autoflow thread nexttextframe",
+		  "text that does not fit gets no page by itself: in Python indesign.flow(frame) adds the pages it needs, each with a frame like the last one "
+		  "threaded to it." },
+		{ "path pageitem graphicline polygon pathpoint", "entirepath pathpoints smooth curve curves spline bezier through",
+		  "entirePath draws straight lines through bare [x, y] points. The smooth curve through them, in Python: "
+		  "item.paths[0].entirePath = indesign.path_through(points, corners=[0], closed=False)." },
 		{ "pageitem masterspread page rectangle textframe", "override shifted shift",
 		  "item.override(page) can stand off by the translation of page.masterPageTransform (after the page size was changed, for one): "
 		  "item.kesOverride(page) places it as the Pages panel does." },
@@ -69,6 +76,15 @@ inline const std::vector<Trap>& All()
 		  "geometricBounds of a turned item is the box around it. Its own width and height are the distances between corners: resolve([[x, y], "
 		  "BoundingBoxLimits.GEOMETRIC_PATH_BOUNDS, CoordinateSpaces.INNER_COORDINATES], CoordinateSpaces.PASTEBOARD_COORDINATES) for [0, 0], [1, 0], [0, 1] - "
 		  "in points whatever the ruler." },
+		{ "textframe pageitem rectangle", "fit frame_to_content fitoptions proportionally height",
+		  "fit(FitOptions.FRAME_TO_CONTENT) leaves a text frame as it is when its lines were not composed since the edit (story.recompose() first), and "
+		  "makes it narrower too when every line is short; fit(PROPORTIONALLY) stands a picture in the middle of a taller frame. In Python "
+		  "indesign.fit_height(frame, below=other, gap=8) makes a frame as tall as its text, or as its picture at the frame's width, its top kept." },
+		{ "pageitem rectangle textframe group polygon oval graphicline", "resize transform scale scaling horizontalscale verticalscale shrink enlarge smaller larger",
+		  "resize() changes the frame or the path alone, a group's items too: the type, the stroke and the picture inside keep their size. To scale "
+		  "all of it, item.transform(CoordinateSpaces.PASTEBOARD_COORDINATES, AnchorPoint.CENTER_ANCHOR, app.transformationMatrices.add("
+		  "{horizontalScaleFactor: 0.5, verticalScaleFactor: 0.5})): 24 pt type becomes 12, a 4 pt line 2. horizontalScale and verticalScale set one "
+		  "after the other scale the stroke twice (4 to 1)." },
 		{ "findtextpreference findgreppreference changetextpreference changegreppreference", "pointsize leading",
 		  "a size in the find and change preferences is in the APPLICATION's type unit (app.viewPreferences.textSizeMeasurementUnits); a text's own "
 		  "pointSize is in its document's: the same 5 pt can read as 7.06 and 5." },

@@ -73,7 +73,7 @@ void Tell(KESDocWatch::Moment moment, ISignalMgr* signalMgr)
 {
 	IKESHost* const host = KESHost::Get();
 	if (host != nullptr)
-		host->Documents().At(static_cast<int32>(moment), signalMgr);
+		host->Documents().At(moment, signalMgr);
 }
 
 /** THE COPY A SAVE A COPY WRITES IS NOBODY'S DOCUMENT (measured in 21.6.1): between its before and after signals - both the

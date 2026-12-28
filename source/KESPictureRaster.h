@@ -69,6 +69,15 @@ namespace KESPictureRaster
 			frame's character, one on a curve). false, as Over, where the place's middle is off the box. */
 		bool OverCorners(const double corners[8], Seen& seen, int32 samples = 16) const;
 
+		/** (2026-12-14, for pageItem.kesEngrave) Every pixel as two grids, rows from the top: how dark it shows on white paper and
+			how much of it the picture covers, 0 to 1 each - Seen's fDark and fCover for one pixel. Empty when nothing was drawn. */
+		void Grid(std::vector<float>& dark, std::vector<float>& cover, int32& width, int32& height) const;
+
+		/** (2026-12-14) The box the raster fills, in the plane it is drawn in - the picture's spread's coordinates - and how a
+			place on the pasteboard is brought into that plane. */
+		void Box(double& left, double& top, double& right, double& bottom) const;
+		const PMMatrix& ToPlane() const { return fToSpread; }
+
 	private:
 		/** The pixels x0..x1 by y0..y1 read into seen, every few of them when there are more than `samples` each way;
 			corners (nil: all of them) - the four corners, in pixels, the pixels' middles must lie inside. false when no

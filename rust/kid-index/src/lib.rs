@@ -73,7 +73,7 @@ const DEFAULTS: [(&str, &str, &str, &str); 17] = [
         "stories/textStyleRanges + stories/tables/cells/textStyleRanges + stories/tables/cells/tables/cells/textStyleRanges + stories/footnotes/textStyleRanges",
         "story, part, part_of, part_id, n",
         "story=parentStory.id, part=parent.class, part_of=parent.parent.id, part_id=parent.id, n=#, start=index, length, \
-         font=appliedFont.fontFamily, font_style=fontStyle, size=pointSize, char_style=appliedCharacterStyle.name, \
+         font=appliedFont.fontFamily, font_style=fontStyle, size=pointSize, leading, char_style=appliedCharacterStyle.name, \
          para_style=appliedParagraphStyle.name, fill=fillColor.name, contents",
     ),
     (

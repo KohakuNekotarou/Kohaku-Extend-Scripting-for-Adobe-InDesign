@@ -131,6 +131,7 @@
 #include "KESStoryLock.h"			// HeldWords - kesPutBack into a locked story, refused as InDesign does
 #include "KESScriptingDefs.h"
 #include "KESScriptText.h"		// ThreadTextEnd
+#include "KESPlainText.h"
 
 namespace
 {
@@ -144,10 +145,7 @@ ScriptData TextValue(const PMString& s)		// (Text until 2026-11-03: TextIterator
 
 ScriptData TextUtf8(const std::string& s)
 {
-	PMString p;
-	p.SetUTF8String(s);
-	p.SetTranslatable(kFalse);
-	return TextValue(p);
+	return TextValue(KESPlainText::Of(s));
 }
 
 ScriptData Object(const UIDRef& ref)
@@ -1822,6 +1820,16 @@ ErrorCode KESDomGaps::NoteNumber(const ScriptID& propID, IScriptRequestData* dat
 }
 
 
+void KESDomGaps::PageFirst(ScriptListData& point)
+{
+	if (point.size() != 3 || point[2].GetType() != ScriptData::s_object || point[0].GetType() == ScriptData::s_object)
+		return;
+	const ScriptData page = point[2];
+	point.pop_back();
+	point.insert(point.begin(), page);
+}
+
+
 ErrorCode KESDomGaps::PointArgument(IScriptRequestData* data, ScriptID param, PMPoint& where, IDataBase*& pageDb,
 										std::string& why)
 {
@@ -1832,12 +1840,14 @@ ErrorCode KESDomGaps::PointArgument(IScriptRequestData* data, ScriptID param, PM
 	// app.kesPointer's answer is FOUR long - [page, x, y, item] - taken as it is: the item, the selection tool's, is not read.
 	//  app.kesLastClick's is SIX - [page, x, y, item, how, keys] (2026-12-11) - taken the same way: how and keys are not read.
 	const bool pointGiven = (data->ExtractRequestData(param, pointData) == kSuccess && pointData.GetList(list) == kSuccess);
+	PageFirst(list);
 	const bool onPage = pointGiven && list.size() >= 3 && list[0].GetType() == ScriptData::s_object;
 	const bool clickGiven = onPage && list.size() == 6 && list[4].GetType() == ScriptData::s_string;
 	if (!pointGiven || !(list.size() == 2 || (onPage && list.size() <= 4) || clickGiven))
 	{
 		why = "give the point as [x, y] in pasteboard points (as kesViewCenter reads), or [page, x, y] from the page's top-left (as "
-			  "app.kesPointer or app.kesLastClick gives it - an empty one, the pointer off the layout or no click told, is no point)";
+			  "app.kesPointer or app.kesLastClick gives it - an empty one, the pointer off the layout or no click told, is no point); in UXP, "
+			  "which hands on nothing after an object in a list, [x, y, page]";
 		return kInvalidParameterError;
 	}
 	PMReal xy[2] = { 0, 0 };
@@ -2254,9 +2264,7 @@ namespace
 /* A key's name as kesKeyDown takes it, to its virtual-key code; 0 when it names none. */
 int VirtualKeyOf(std::string name)
 {
-	for (size_t i = 0; i < name.size(); ++i)
-		if (name[i] >= 'A' && name[i] <= 'Z')
-			name[i] = static_cast<char>(name[i] - 'A' + 'a');
+	name = KESPlainText::Lower(name);
 	static const struct { const char* fName; int fKey; } kNames[] = {
 		{ "shift", VK_SHIFT }, { "ctrl", VK_CONTROL }, { "control", VK_CONTROL }, { "alt", VK_MENU },
 		{ "escape", VK_ESCAPE }, { "esc", VK_ESCAPE }, { "space", VK_SPACE }, { "enter", VK_RETURN }, { "return", VK_RETURN },

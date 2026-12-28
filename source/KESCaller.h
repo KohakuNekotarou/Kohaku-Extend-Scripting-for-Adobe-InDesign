@@ -41,10 +41,6 @@ public:
 		run - CallsOnMainThread has that one. Any thread. */
 	virtual bool CallInFlight() const = 0;
 
-	/** A click or a key a call sends is on its way: the call runs, or InDesign has not taken it yet, or took it a moment ago.
-		Any thread. */
-	virtual bool PressPending() const = 0;
-
 	/** A call of one of the server's tools is running. Any thread. */
 	virtual bool ToolCallRunning() const = 0;
 
@@ -98,7 +94,6 @@ namespace KESCaller
 	// ---- the questions (IKESCaller); with no host: 0, false, nil ----
 	int CallsOnMainThread();
 	bool CallInFlight();
-	bool PressPending();
 	bool ToolCallRunning();
 	const char* HeldBack(const std::string& engine);
 	bool IsOwnWindow(void* hwnd);

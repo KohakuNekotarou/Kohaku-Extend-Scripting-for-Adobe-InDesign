@@ -298,6 +298,14 @@ def _hiding(names):
     own = builtins.__dict__
     return {name for name, value in names.items() if name in own and not name.startswith('_') and value is not own[name]}
 
+def _own_again(was):
+    # What a run replaced or took away of Python's own - builtins.len = ... - is put back when it ends: every later run, of
+    # everybody, would stand on it. (Nothing of builtins is called here: the run may have left it broken.) The names it was.
+    own = builtins.__dict__
+    changed = [name for name in was if name not in own or own[name] is not was[name]]
+    own.update(was)
+    return changed
+
 def _settle():
     # After a run, however it ended: __main__ is the kept module, and what a file's run lent to sys is taken back.
     global _lent
@@ -448,6 +456,8 @@ def _run(source, label, path, fresh, given=(), as_text=False):
     text = ''
     reread = None
     hid = None
+    own = None
+    replaced = []
     note = ''
     text_note = ''
     had = _busy()
@@ -479,9 +489,16 @@ def _run(source, label, path, fresh, given=(), as_text=False):
         last = None
         if tree.body and isinstance(tree.body[-1], ast.Expr):
             last = ast.Expression(tree.body.pop().value)
-        exec(compile(tree, label, 'exec'), names)
+        code = compile(tree, label, 'exec')
+        end = compile(last, label, 'eval') if last is not None else None
+        own = dict(builtins.__dict__)
+        try:
+            exec(code, names)
+            if last is not None:
+                result = eval(end, names)
+        finally:
+            replaced = _own_again(own)
         if last is not None:
-            result = eval(compile(last, label, 'eval'), names)
             if result is None:
                 none = True
             else:
@@ -507,6 +524,9 @@ def _run(source, label, path, fresh, given=(), as_text=False):
     if reread is not None:
         note = _said(reread)
     note += text_note
+    if replaced:
+        note += ("[i] THE SCRIPT REPLACED PYTHON'S OWN %s in builtins: put back as it was when the script ended, for the calls that come "
+                 "after. For a name of the script's own, leave builtins out.\n") % _some(sorted(replaced), 12)
     try:
         note += _left(had)
     except Exception:

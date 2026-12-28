@@ -19,10 +19,10 @@ use crate::bytes_arg;
 /// `KidPaths` of kid_curve.h: paths, or lines of straight pieces, as the caller holds them.
 #[repr(C)]
 pub struct KidPaths {
-    ints: *const i64,
-    int_count: usize,
-    reals: *const f64,
-    real_count: usize,
+    pub(crate) ints: *const i64,
+    pub(crate) int_count: usize,
+    pub(crate) reals: *const f64,
+    pub(crate) real_count: usize,
 }
 
 /// The point at t of the caller's curve, written through x and y: 1 where it has one.

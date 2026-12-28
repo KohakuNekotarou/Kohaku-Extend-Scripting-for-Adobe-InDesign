@@ -39,6 +39,7 @@
 #include "KESTextFoci.h"
 #include "KESTextFocus.h"		// IsLost
 #include "KESTextRead.h"			// WholeCodePoints - one entry a text index
+#include "KESUtf8.h"
 
 namespace
 {
@@ -168,26 +169,8 @@ namespace
 
 	void AppendUtf8(std::string& s, uint32 cp)
 	{
-		if (cp < 0x80)
-			s += static_cast<char>(cp);
-		else if (cp < 0x800)
-		{
-			s += static_cast<char>(0xC0 | (cp >> 6));
-			s += static_cast<char>(0x80 | (cp & 0x3F));
-		}
-		else if (cp < 0x10000)
-		{
-			s += static_cast<char>(0xE0 | (cp >> 12));
-			s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-			s += static_cast<char>(0x80 | (cp & 0x3F));
-		}
-		else if (cp < 0x110000)
-		{
-			s += static_cast<char>(0xF0 | (cp >> 18));
-			s += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-			s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-			s += static_cast<char>(0x80 | (cp & 0x3F));
-		}
+		if (cp < 0x110000)
+			KESUtf8::Append(s, static_cast<unsigned long>(cp));
 	}
 
 	/** The text of [from, to) as one line: a paragraph's end <para>, a tab <tab>, a forced line break <line>, every other
@@ -317,6 +300,7 @@ namespace
 		InterfacePtr<IViewObjectChanges> view(focus, UseDefaultIID());
 		if (view != nil)
 			view->SetTargetDB(db);
+		KESTextFocus::Made();
 
 		Mark m;
 		m.name = name;

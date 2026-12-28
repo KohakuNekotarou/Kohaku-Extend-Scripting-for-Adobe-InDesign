@@ -13,6 +13,7 @@
 #include "GUID.h"						// DECLARE_GUID - what KESScriptingDefs.h's CLSIDs need first
 #include "KESID.h"
 #include "KESScriptingDefs.h"		// p_KESQuerySql ...
+#include "KESPlainText.h"
 
 // Interface includes:
 #include "IDataBase.h"
@@ -46,10 +47,7 @@ namespace
 
 	PMString Words(const std::string& utf8)
 	{
-		PMString s;
-		s.SetUTF8String(utf8);
-		s.SetTranslatable(kFalse);
-		return s;
+		return KESPlainText::Of(utf8);
 	}
 
 	ScriptData Out(const KESSqlite::Value& v)

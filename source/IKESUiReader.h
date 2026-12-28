@@ -110,7 +110,9 @@ public:
 	/** (2026-11-03, the panel tool's target and with by name) The panels a name a caller typed
 		names: compared as a person reads it - a menu's "(&T)" and "&" and a trailing "..." left out, ASCII letters in either case -
 		with each panel's key, its translated name and that name's last part (the name the panels listing shows), as PanelPlacement
-		finds one; a book's panel by its book's file name. Each match's widgetID and the name the listing shows. APPENDED LAST. */
+		finds one; a book's panel by its book's file name; and with the caption on its tab when none of those is it. Each match's widgetID
+		and the name the listing shows. With no match outWidgetIDs is empty and outShown holds the names that may have been meant (at
+		most five). APPENDED LAST. */
 	virtual void PanelsNamed(const std::string& name, std::vector<uint32>& outWidgetIDs, std::vector<std::string>& outShown) = 0;
 
 	/** (2026-11-03, layoutWindow.kesViewCenter / kesViewOrigin - KohakuExtendScriptLayoutViewLocation) Where a layout
@@ -442,6 +444,19 @@ public:
 		@param forState IN true asks for the reading of a state: the rest of that plug-in's actions are left alone too
 		       (KESUIRepeat::IsMinedForState). */
 	virtual bool MinedAction(int32 actionID, bool forState) = 0;
+
+	/** (document.kesSelectedSwatches and its five siblings - KESPanelSelection) The UIDs of the rows selected in
+		one of six panels - panel is a KESPanelSelection::Panel - in the panel's order; whether each is of the panel's kind is
+		the caller's question. Main thread only.
+		@return false with `why` empty when the panel is not shown or shows another document (an empty answer); false with `why`
+				when its rows do not say what they stand for in this version of InDesign. */
+	virtual bool PanelSelection(IDataBase* db, int32 panel, std::vector<UID>& outRows, std::string& why) = 0;
+
+	/** These rows selected in that panel and no other ([] none) - the panel shown first, a closed parent opened, nothing told to
+		the panel that would apply a swatch or a condition. db must be the front document's; every UID must have a row, or
+		nothing is selected. Main thread only.
+		@return false with `why` when it is not done. */
+	virtual bool SelectInPanel(IDataBase* db, int32 panel, const std::vector<UID>& rows, std::string& why) = 0;
 };
 
 /** ShortcutSets' flags (2026-11-03). */

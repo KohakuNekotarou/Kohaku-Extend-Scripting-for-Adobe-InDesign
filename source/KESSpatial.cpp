@@ -41,6 +41,7 @@
 #include "KESScriptingDefs.h"
 #include "KESRust.h"
 #include "KESSpatial.h"
+#include "KESPlainText.h"
 #include "kid/kid_spatial.h"
 
 #include <algorithm>
@@ -282,10 +283,7 @@ namespace
 		std::string word;
 		if (d.GetPMString(text) == kSuccess)
 			word = text.GetUTF8String();
-		for (size_t i = 0; i < word.size(); ++i)
-			if (word[i] >= 'A' && word[i] <= 'Z')
-				word[i] = static_cast<char>(word[i] - 'A' + 'a');
-		return word;
+		return KESPlainText::Lower(word);
 	}
 
 	/** by, stroke and touch, as the header says them; left out, the defaults stand. */

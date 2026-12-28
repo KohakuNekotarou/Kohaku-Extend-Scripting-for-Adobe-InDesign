@@ -28,7 +28,6 @@
 #include "KESClickEvents.h"			// Shutdown - the click events' timer
 #include "KESRecentActions.h"		// Shutdown - the recent actions' event timer
 #include "KESCommandEvents.h"		// Shutdown - the command event's timer
-#include "KESLog.h"			// Shutdown - the command log's held command
 #include "KESIndex.h"
 #include "KESPurgeWatch.h"	// InDesign's memory purges, counted - a low-memory one trims every undo history (kesTrial reads them too)
 #include "KESDefaultsSize.h"	// the Defaults' size at startup, for ping
@@ -83,7 +82,6 @@ public:
 		KESIndex::Shutdown();		// the document indexes' databases - after the door, so no statement can come
 		KESImportProblems::Shutdown();	// the INX error handler's creator - a function of this DLL's - taken out
 		KESCmdWatch::Shutdown();
-		KESLog::Shutdown();			// the command log - after the interceptor is gone
 		KESCommandEvents::Shutdown();	// the command event's timer - it holds a function of this DLL's
 		KESClickEvents::Shutdown();		// the click events' timer - the same
 		KESRecentActions::Shutdown();	// the recent actions' event timer - the same

@@ -40,6 +40,8 @@
 #include "LinguisticID.h"		// kLanguageObjectScriptElement / kVendorLanguageObjectScriptElement - a language's words
 #include "CelStyID.h"			// kCellStyleObjectScriptElement - cellStyle.kesShortcut
 #include "ActionID.h"			// kMenuActionObjectScriptElement - menuAction.kesShortcuts
+#include "ArticleID.h"			// kArticleObjectScriptElement - document.kesSelectedArticles
+#include "ConditionalTextScriptID.h"	// kConditionTagObjectScriptElement - document.kesSelectedConditions
 #include "MasterPageID.h"		// kMasterSpreadObjectScriptElement - masterSpread.kesUsesTransparency
 #include "SplineID.h"			// kPathPointObjectScriptElement - pathPoint.kesSelected
 #include "PNGFilterID.h"		// kPNGExportPreferenceObjectScriptElement - the names kesExportTIFF's options carry; kPNGExportColorSpaceEnumScriptElement
@@ -566,62 +568,6 @@ resource VersionedScriptElementInfo(1)
 			{}
 			kNoAttributeClass,
 		}
-		// app.kesPDFPageCount(file): a script can ask for page N of a PDF and nothing more - InDesign places page 1 instead of a page
-		// the file does not have, silently. The count is read from the file's own structure (KESPdfRead - no importer, no sheet); a
-		// file it cannot follow to the end is refused, not counted another way.
-		Method
-		{
-			kKESPDFPageCountMethodScriptElement,
-			e_KESPDFPageCount,
-			"kes p d f page count",			// name -> app.kesPDFPageCount(File("~/Desktop/a.pdf"))
-			"How many pages a PDF file has, read from the file's own structure - its cross-reference and its page tree. Nothing is placed and no document is made: it works with no document open and inside a trial, and takes milliseconds. The number is given only when the page tree, walked, holds as many pages as it states. Throws, saying why, for a file that is not there or is not a PDF, and for one whose structure cannot be followed to the end - cut short or damaged, or encrypted with its page tree in a compressed part (an encrypted PDF whose page tree is in the clear is counted). Without this plug-in it is undefined.",
-			Int32Type, "the number of pages",
-			{
-				p_KESPDFFile, "kes file", "The PDF: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-			}
-		}
-		// app.kesInflate(file, to[, at][, length]): the inflate KESPdfRead reads a PDF's cross-reference with, given
-		// to scripts - ExtendScript has none, and what a PDF, a PNG and many another file hold compressed is a zlib stream.
-		Method
-		{
-			kKESInflateMethodScriptElement,
-			e_KESInflate,
-			"kes inflate",						// name -> var n = app.kesInflate(File(pdf), File(out), 1234);
-			"Inflates a zlib stream that stands in a file and writes what comes out as another file; answers the number of bytes written. A zlib stream is what a PDF's FlateDecode streams and a PNG's IDAT data are (RFC 1950: a two-byte header, deflate data, a checksum of what comes out) - not a .zip file (app.unpackageUCF opens those) and not a .gz file. at is the byte of the file the stream begins at; what stands after the stream's own end is not read, so where it begins is enough to know. Strict: unless the header, every block and the checksum are right it throws, saying what was wrong, and writes nothing; so it does for a stream that would inflate past 1 GB. A PDF's predictor (DecodeParms) is not undone. No document is touched: it works with none open and inside a trial - where the file written stays, as files do. Without this plug-in it is undefined.",
-			Int32Type, "the number of bytes written",
-			{
-				p_KESPDFFile, "kes file", "The file that holds the stream: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. It is replaced if it is there; its folder must be there.", VariableType { FileType, StringType }, kRequired,
-				p_KESInflateAt, "kes at", "The byte of the file the stream begins at; 0, the default, is the file's first.", Int32MinMaxDefaultType(0, 2147483647, 0), kOptional,
-				p_KESInflateLength, "kes length", "How many bytes of the file may belong to the stream. Left out: all that follow at.", Int32MinMaxType(1, 2147483647), kOptional,
-			}
-		}
-		// app.kesPDFPageBoxes(file, page) / kesPDFSourcePages(file): what KESPdfRead finds on the way to a page -
-		// its boxes, and what InDesign wrote into a PDF it exported about the pages it came from. A script could learn a box only by
-		// placing the page with each crop in turn, and the page ids not at all.
-		Method
-		{
-			kKESPDFPageBoxesMethodScriptElement,
-			e_KESPDFPageBoxes,
-			"kes p d f page boxes",			// name -> var b = app.kesPDFPageBoxes(File(pdf), 1); if (b[2].length) ... it has a trim box
-			"The boxes of one page of a PDF file, read from the file's own structure - nothing is placed: [mediaBox, cropBox, trimBox, bleedBox, artBox, rotation, userUnit]. A box is its four numbers as the file states them, in PDF units (points times userUnit, measured from the lower left) - usually left, bottom, right, top, and not put in order here - or an empty array when the page states no such box. The media box, the crop box and the rotation are inherited down the page tree, as the format has it; nothing is filled in for a box that is not stated (a viewer takes the media box for a missing crop box, and the crop box for the others). rotation is 0, 90, 180 or 270, as a viewer takes /Rotate; userUnit is 1 unless the page states another. Throws, saying why, where kesPDFPageCount does, for a page the file does not have, and for a box that is not four numbers. Without this plug-in it is undefined.",
-			VariableArrayType( 7 ){ VariableArrayType( kVariableLength ){ RealType }, RealType }, "the five boxes, the rotation and the user unit",
-			{
-				p_KESPDFFile, "kes file", "The PDF: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-				p_KESPDFPageNumber, "kes page number", "Which page, counting from 1.", Int32MinMaxType(1, 2147483647), kRequired,
-			}
-		}
-		Method
-		{
-			kKESPDFSourcePagesMethodScriptElement,
-			e_KESPDFSourcePages,
-			"kes p d f source pages",			// name -> var s = app.kesPDFSourcePages(File(pdf)); doc.pages.itemByID(s[0][0][0])
-			"What InDesign wrote into a PDF it exported about where each page came from: one entry for every page of the PDF, in page order - [[ids], documentID, originalDocumentID]. ids are the ids of the InDesign pages the PDF page was made from, as document.pages.itemByID() takes them - one for a page, and in a PDF exported as spreads one for each page of the spread, left to right as they lie on it (so a document bound on the right lists them against its page order); documentID is the document's XMP DocumentID. A page that carries nothing of InDesign's - a PDF made elsewhere, or one another program has written again - gets [[], \"\", \"\"]. Read from the file's own structure; nothing is placed. Throws, saying why, where kesPDFPageCount does, and for an encrypted PDF. Without this plug-in it is undefined.",
-			VariableArrayType( kVariableLength ){ VariableArrayType( 3 ){ VariableArrayType( kVariableLength ){ Int32Type, RealType }, StringType } }, "one entry a page",
-			{
-				p_KESPDFFile, "kes file", "The PDF: a File, or its full Windows path as a string.", VariableType { FileType, StringType }, kRequired,
-			}
-		}
 		// app.kesIdmlValue / kesSetIdmlValue: what InDesign keeps, an IDML carries and the DOM has no name for, by its IDML name,
 		// through InDesign's own IDML export and import DOM (KESIdmlValue).
 		Method
@@ -962,10 +908,6 @@ resource VersionedScriptElementInfo(1)
 				Property{ kKESClipboardTextPropertyScriptElement, kReadWrite },
 				Property{ kKESDefaultsSizePropertyScriptElement, kReadOnly },
 				Property{ kKESFrontBookPropertyScriptElement, kReadWrite },
-				Method{ kKESPDFPageCountMethodScriptElement },
-				Method{ kKESInflateMethodScriptElement },
-				Method{ kKESPDFPageBoxesMethodScriptElement },
-				Method{ kKESPDFSourcePagesMethodScriptElement },
 				Property{ kKESMiniSaveIntervalPropertyScriptElement, kReadWrite },
 				Property{ kKESSelectedPathPointsPropertyScriptElement, kReadWrite },
 				Method{ kKESIdmlValueMethodScriptElement },
@@ -1511,6 +1453,21 @@ resource VersionedScriptElementInfo(1)
 				p_KESIndexColumns, "kes columns", "Its columns: paths - [\"id\", \"contents\", \"row=parentRow.index\"].", VariableType{ StringType, StringArrayType( kVariableLength ) }, kOptional,
 			}
 		}
+		// THE STYLES NAMED, AND ONLY THOSE, LOADED FROM ANOTHER DOCUMENT (KESImportStyles).
+		Method
+		{
+			kKESImportStylesMethodScriptElement,
+			e_KESImportStyles,
+			"kes import styles",			// name -> doc.kesImportStyles(ImportFormat.PARAGRAPH_STYLES_FORMAT, file, ["Body", "Heads:Head 1"])
+			"Loads the styles named, and only those, from another InDesign document or template - the DOM's importStyles, which loads every style of the kind, with the choice the Load Styles dialog gives a person. A style a chosen one is based on, or names as its next style, comes with it when this document has none of that name. A style in a group is named by its path, its groups joined by a colon (Heads:Head 1); [Basic Paragraph] is so named in every language - the names KES's XPath tree gives. A name without a colon that is no path is a style of that name in any group: two of one kind are refused, with their paths. Any name not in the source refuses the whole call, and nothing is loaded. The source is the document open in InDesign whose file it is (its styles as they stand, saved or not), or else the file, opened without a window and closed again. One undo step. Returns nothing. Without this plug-in it is undefined.",
+			VoidType,
+			{
+				p_KESImportFormat, "kes format", "The kind: ImportFormat.PARAGRAPH_STYLES_FORMAT, CHARACTER_STYLES_FORMAT, TEXT_STYLES_FORMAT (both) or OBJECT_STYLES_FORMAT. The other kinds are refused - load them with importStyles.", EnumType( kLoadStylesFormatEnumScriptElement ), kRequired,
+				p_KESTaskFrom, "kes from", "The InDesign document or template to load from: a File, or its full Windows path as a string (File.fsName). Not this document itself.", VariableType { FileType, StringType }, kRequired,
+				p_KESCommandNames, "kes names", "The styles to load: an array of their names (or one name).", VariableType{ StringType, StringArrayType( kVariableLength ) }, kRequired,
+				p_KESImportGlobalStrategy, "kes global strategy", "When a style of the same name is here already: GlobalClashResolutionStrategy.LOAD_ALL_WITH_OVERWRITE (the default - its definition replaced), LOAD_ALL_WITH_RENAME (loaded as a copy, renamed) or DO_NOT_LOAD_THE_STYLE (it is left as it is). Styles not named are never touched.", EnumType( kClashResolutionStrategyEnumScriptElement ), kOptional,
+			}
+		}
 		// How much of its document's text a style is applied to - 0 for an unused one (KESStyleUse).
 		Provider
 		{
@@ -1841,6 +1798,7 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESRoundPathMethodScriptElement },
 				Method{ kKESWarpMethodScriptElement },
 				Method{ kKESTaperMethodScriptElement },
+				Method{ kKESEngraveMethodScriptElement },
 				Method{ kKESDotsMethodScriptElement },
 				Method{ kKESTurnMethodScriptElement },
 			}
@@ -1979,7 +1937,7 @@ resource VersionedScriptElementInfo(1)
 			kKESPlaceSvgMethodScriptElement,
 			e_KESPlaceSvg,
 			"kes place s v g",				// name -> page.kesPlaceSVG(svgText)   /   page.kesPlaceSVG(File("C:/art/logo.svg"), ["20mm", "30mm"])
-			"Draws an SVG - its text, or its file - as InDesign's own paths on this page, in the document's active layer: every shape a path item (a compound path for a shape of several paths), every group of two or more a group, painted as the SVG says - fill and stroke colours (as unnamed colours, no swatch added), stroke weight, caps, joins and miter limit, the even-odd fill rule (which a script cannot set), and the object's, the fill's and the stroke's opacity. Read: path data of every command, rect (rounded), circle, ellipse, line, polyline, polygon, use, transforms, viewBox and preserveAspectRatio, style attributes and style sheets (element, class and id rules). Not drawn, and said: text, images and other content; a gradient is drawn flat in its first colour; clip-path, mask, filter and markers are left out. One SVG pixel is one point - the size InDesign places an SVG at. What was drawn and what was not is in the made item's label kesSvgReport (item.extractLabel(\"kesSvgReport\")). One undo step, Place SVG as Paths. A stroke is no heavier than 800 pt. Refused in words: text that is no SVG, a file not there, an SVG that draws nothing, a locked active layer, a drawing that would stand more than 15552 pt past the spread (nothing is made). Without this plug-in it is undefined.",
+			"Draws an SVG - its text, or its file - as InDesign's own paths on this page, in the document's active layer: every shape a path item (a compound path for a shape of several paths), every group of two or more a group, painted as the SVG says - fill and stroke colours (as unnamed colours, no swatch added), stroke weight, caps, joins and miter limit, the even-odd fill rule (which a script cannot set), and the object's, the fill's and the stroke's opacity. Read: path data of every command, rect (rounded), circle, ellipse, line, polyline, polygon, use, transforms, viewBox and preserveAspectRatio, style attributes and style sheets (element, class and id rules). Not drawn, and said: text, images and other content; a gradient is drawn flat in its first colour; clip-path, mask, filter and markers are left out. One SVG pixel is one point - the size InDesign places an SVG at. An id of the SVG's is its item's name, so allPageItems is searched by .name - what the SVG draws last stands in front, first in that list. What was drawn and what was not is in the made item's label kesSvgReport (item.extractLabel(\"kesSvgReport\")). One undo step, Place SVG as Paths. A stroke is no heavier than 800 pt. Refused in words: text that is no SVG, a file not there, an SVG that draws nothing, a locked active layer, a drawing that would stand more than 15552 pt past the spread (nothing is made). Without this plug-in it is undefined.",
 			ObjectType( kPageItemObjectScriptElement ), "the item made: one path item, or a group of what the SVG holds",
 			{
 				p_KESSvgSource, "kes source", "The SVG: its text (beginning with '<'), a File, or the file's full Windows path (what File.fsName gives).", VariableType { StringType, FileType }, kRequired,
@@ -2261,6 +2219,18 @@ resource VersionedScriptElementInfo(1)
 		}
 		Method
 		{
+			kKESEngraveMethodScriptElement,
+			e_KESEngrave,
+			"kes engrave",					// name -> var made = picture.kesEngrave("spacing = 2", guide)
+			"Makes, just in front of this page item - a frame with an image, a shape, a group: a picture - one compound path of lines that follow the picture's shapes and are as wide as it is dark there: a wood engraving's lines, as InDesign's own paths, which scale without blurring, take any colour and go into a PDF as they are. The picture is drawn by itself, as it prints, and is left as it is. The lines run along the places of equal darkness, evenly apart; near a guide - another page item, or an array of them, given as the second argument - they turn to follow the guide's path instead, so a flow drawn by hand steers them (a hidden guide steers as well). settings is a string of names and values, \"spacing = 2; angle = 30\": spacing - how far apart the lines are, in the rulers' units (1.5 pt when left out); thin and thick - the thinnest and the thickest line, in the unit a stroke's weight is in (0.1 pt, and 0.8 of the spacing; never more than 0.95 of it); follow - how wide a stretch of the picture a line's way is read over, in the rulers' units (6 spacings: larger follows only the large shapes); reach - how far a guide pulls (30 pt); angle - the lines' way where neither the picture nor a guide gives one, in degrees counterclockwise, 0 across; gap - where the picture is lighter than this (0 to 1) a line is cut (0.02); seed - where the first line begins: another seed, another set of lines, and the same settings make the same paths every time (1); width - a formula of dark and cover (how dark the place shows on white paper and how much of it the picture covers, 0 to 1), x and y (where it is from the picture's top left, in the rulers' units) and the names above, giving the line's width: thin + (thick - thin) * dark when left out. The item made stands on the picture's layer (in front of the group the picture is in), is filled with [Black] with no stroke, is named after the picture and keeps two labels: kesEngrave, the settings, and kesEngraveMade, how many lines and points. One undo step, Engrave Picture. Refused in words, with nothing made: settings that cannot be read or that name what is none of these; a guide with no path, the picture itself as a guide, or one of another document; a picture with no size, anchored in text, or on a locked layer; nothing darker than gap; an engraving that needs more than 300000 points - a spacing that would do is named. Without this plug-in it is undefined.",
+			ObjectType( kPageItemObjectScriptElement ), "the item made: one compound path, just in front of the picture",
+			{
+				p_KESPDFSettings, "kes settings", "The settings, as a string of names and values: \"spacing = 2; angle = 30\". Left out, or empty: each as it is when left out.", StringType, kOptional,
+				p_KESEngraveGuides, "kes guides", "Guides: a page item of this document, or an array of them, whose paths the lines turn to follow near them. Left out: the lines follow the picture alone.", VariableType{ ObjectType( kPageItemObjectScriptElement ), ObjectArrayType( kPageItemObjectScriptElement, kVariableLength ) }, kOptional,
+			}
+		}
+		Method
+		{
 			kKESDotsMethodScriptElement,
 			e_KESDots,
 			"kes dots",					// name -> shape.kesDots([[100, 100, 6], [110, 100, 3]])
@@ -2367,7 +2337,7 @@ resource VersionedScriptElementInfo(1)
 			kKESPixelHashMethodScriptElement,
 			e_KESPixelHash,
 			"kes pixel hash",					// name -> document.pages[0].kesPixelHash() / .kesPixelHash(item.geometricBounds)
-			"A hash of how this page - or an area of it - prints, as 16 hex digits: rendered as kesInksAt renders it (CMYK, overprints and transparency put together, what does not print left out, the marks of Kohaku MCP for Adobe InDesign with it) and its pixels hashed (FNV-1a, 64 bits). The same look gives the same hash: take one before a script and one after to know whether the page LOOKS different - a story composed again, a font put in for a missing one or a link brought up to date changes how it looks and no value a script reads. The document's modified state is kept. Not undoable: it changes nothing. Without this plug-in it is undefined.",
+			"A hash of how this page - or an area of it - prints, as 16 hex digits: rendered as kesInksAt renders it (CMYK, overprints and transparency put together, what does not print left out, the marks of Kohaku MCP for Adobe InDesign with it) and its pixels hashed (FNV-1a, 64 bits). The same look gives the same hash: take one before a script and one after to know whether the page LOOKS different - a story composed again, a font put in for a missing one or a link brought up to date changes how it looks and no value a script reads. The page alone when no area is given: for its bleed too, give bounds that reach past the page. The document's modified state is kept. Not undoable: it changes nothing. Without this plug-in it is undefined.",
 			StringType, "the hash, 16 hex digits",
 			{
 				p_KESPixelBounds, "kes bounds", "The area: [y1, x1, y2, x2] where geometricBounds measures - an item's geometricBounds as it is, in the script's units (or strings with a unit, \"20mm\"), 15552 points a side at the most. The page's own box when left out.", AnyType, kOptional,
@@ -2625,6 +2595,15 @@ resource VersionedScriptElementInfo(1)
 				Method{ kKESPutBackMethodScriptElement },
 				Method{ kKESDropKeptMethodScriptElement },
 				Property{ kKESKeptPropertyScriptElement, kReadOnly },
+			}
+		}
+		// Styles named, and only those, loaded from another document (KESImportStyles).
+		Provider
+		{
+			kKESScriptProviderBoss,
+			{
+				Object{ kDocumentObjectScriptElement },
+				Method{ kKESImportStylesMethodScriptElement },
 			}
 		}
 		Provider
@@ -3574,7 +3553,7 @@ resource VersionedScriptElementInfo(1)
 			kKESAddContentMethodScriptElement,
 			e_KESAddContent,
 			"kes add content",
-			"Puts page items into this assignment, as Add to Assignment in the Assignments panel does: a text frame whose story is not InCopy content yet is exported first, the way the panel does it - as ICML into the content folder beside the assignment's file, named after the document and the story's first characters, and linked - a frame anchored in text going out as the story it stands in - and an item in another assignment moves here. A graphic frame with content, or a group, is taken once it is InCopy content (its own exportFile as InCopy markup makes it that): this does not export those. Returns what was exported and how many were taken, by what the assignment holds afterwards, and what was left out. Save the document afterwards for InCopy users to see the stories linked.",
+			"Puts page items into this assignment, as Add to Assignment in the Assignments panel does: a text frame whose story is not InCopy content yet is exported first, the way the panel does it - as ICML into the content folder beside the assignment's file, named after the document and the story's first characters, and linked - a frame anchored in text going out as the story it stands in - and an item in another assignment moves here. A graphic frame with content, or a group, is taken once it is InCopy content (its own exportFile as InCopy markup makes it that): this does not export those. Returns what was exported and how many were taken, by what the assignment holds afterwards, and what was left out. Save the document afterwards for InCopy users to see the stories linked. An export is an undo step of its own, before the assignment's.",
 			StringType,
 			"What was done.",
 			{
@@ -4089,6 +4068,12 @@ resource VersionedScriptElementInfo(1)
 				Object{ kDocumentObjectScriptElement },
 				Property{ kKESSelectedPagesPropertyScriptElement, kReadWrite },
 				Property{ kKESSelectedLinksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedSwatchesPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedLayersPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedHyperlinksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedBookmarksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedConditionsPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedArticlesPropertyScriptElement, kReadWrite },
 			}
 		}
 		Property
@@ -4109,6 +4094,67 @@ resource VersionedScriptElementInfo(1)
 			"kes selected links",
 			"The links selected in the Links panel while it shows this document, in the panel's order - what a script could not read (\"is it possible to know what link is selected in the Links palette?\" was answered no in 2009 and 2024). Empty when the panel is hidden, shows another document, or has nothing selected; a placed item selected on the layout selects its link there. Set it - an array of this document's links - to select those in the Links panel (the panel shown first when hidden; this document must be in front, as the panel shows the front document's links); [] selects none. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
 			ObjectArrayType( kLinkObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		// The rows selected in six more panels (KESPanelSelection) - the same panel-selection kind as the links above.
+		Property
+		{
+			kKESSelectedSwatchesPropertyScriptElement,
+			p_KESSelectedSwatches,
+			"kes selected swatches",
+			"The swatches selected in the Swatches panel while it shows this document, in the panel's order - what a script could not know (the DOM's Panel has a name and visible, nothing more). [] when none is, when the panel is hidden or shows another document; a swatch group's own row is no swatch. Set it - an array of this document's swatches - to select those in the Swatches panel (the panel shown first when hidden; this document must be in front, as the panel shows the front document's swatches; a closed group holding one is opened); [] selects none. Selecting there applies no swatch to anything. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kSwatchObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		Property
+		{
+			kKESSelectedLayersPropertyScriptElement,
+			p_KESSelectedLayers,
+			"kes selected layers",
+			"The layers selected in the Layers panel while it shows this document, in the panel's order - the layers' own rows, not their items'. [] when none is, when the panel is hidden or shows another document. Set it - an array of this document's layers - to select those rows in the Layers panel (the panel shown first when hidden; this document must be in front); [] selects none. The active layer stays as it is. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kLayerObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		Property
+		{
+			kKESSelectedHyperlinksPropertyScriptElement,
+			p_KESSelectedHyperlinks,
+			"kes selected hyperlinks",
+			"The hyperlinks selected in the Hyperlinks panel while it shows this document, in the panel's order. [] when none is, when the panel is hidden or shows another document. A cross-reference is in the Cross-References panel, not this one. Set it - an array of this document's hyperlinks - to select those in the Hyperlinks panel (the panel shown first when hidden; this document must be in front); [] selects none. Selecting there goes to nothing. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kHyperlinkObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		Property
+		{
+			kKESSelectedBookmarksPropertyScriptElement,
+			p_KESSelectedBookmarks,
+			"kes selected bookmarks",
+			"The bookmarks selected in the Bookmarks panel while it shows this document, in the panel's order - a bookmark inside another one too. [] when none is, when the panel is hidden or shows another document. Set it - an array of this document's bookmarks, at any depth - to select those in the Bookmarks panel (the panel shown first when hidden; this document must be in front; a closed bookmark holding one is opened); [] selects none. Selecting there goes to nothing. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kBookmarkObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		Property
+		{
+			kKESSelectedConditionsPropertyScriptElement,
+			p_KESSelectedConditions,
+			"kes selected conditions",
+			"The conditions selected in the Conditional Text panel while it shows this document, in the panel's order. [] when none is, when the panel is hidden or shows another document. Set it - an array of this document's conditions - to select those in the Conditional Text panel (the panel shown first when hidden; this document must be in front); [] selects none. Selecting there applies no condition to the selected text, and shows or hides none. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kConditionTagObjectScriptElement, kVariableLength ),
+			{}
+			kNoAttributeClass,
+		}
+		Property
+		{
+			kKESSelectedArticlesPropertyScriptElement,
+			p_KESSelectedArticles,
+			"kes selected articles",
+			"The articles selected in the Articles panel while it shows this document, in the panel's order - the articles' own rows, not the items in them. [] when none is, when the panel is hidden or shows another document. Set it - an array of this document's articles - to select those in the Articles panel (the panel shown first when hidden; this document must be in front); [] selects none. Selecting there leaves the layout's selection as it is. Without this plug-in it is undefined.",
+			ObjectArrayType( kArticleObjectScriptElement, kVariableLength ),
 			{}
 			kNoAttributeClass,
 		}
@@ -4196,7 +4242,7 @@ resource VersionedScriptElementInfo(1)
 			kKESGlyphsOfMethodScriptElement,
 			e_KESGlyphsOf,
 			"kes glyphs of",					// name -> font.kesGlyphsOf("ffi")   // [71, 71, 74]
-			"This font's own glyph of each character of a string, as set horizontally with no feature applied: one glyph ID a character (a character past U+FFFF is one), 20,000 characters at most at once. 0 for a character the font has no glyph for. What text.kesGlyphs reads where nothing was substituted. A composite font answers the index of the entry that draws the character x 65536 + the glyph's ID in that entry's font. NothingEnum.NOTHING for a font that is not on this computer. Without this plug-in it is undefined.",
+			"This font's own glyph of each character of a string, as set horizontally with no feature applied: one glyph ID a character (a character past U+FFFF is one), 20,000 characters at most at once. 0 for a character the font has no glyph for. What text.kesGlyphs reads where nothing was substituted. A composite font answers the index of the entry that draws the character x 65536 + the glyph's ID in that entry's font. NothingEnum.NOTHING for a font that is not on this computer; a font of the folder Document fonts beside a document is asked of document.fonts. Without this plug-in it is undefined.",
 			VariableType{ Int32ArrayType( kVariableLength ), EnumType( kNothingEnumScriptElement ) }, "one glyph ID a character",
 			{
 				p_KESTypeCharacters, "kes characters", "The characters asked.", StringType, kRequired,
@@ -5046,6 +5092,12 @@ resource VersionedScriptElementInfo(2)
 				Object{ kDocumentObjectScriptElement },
 				Property{ kKESSelectedPagesPropertyScriptElement, kReadWrite },
 				Property{ kKESSelectedLinksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedSwatchesPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedLayersPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedHyperlinksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedBookmarksPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedConditionsPropertyScriptElement, kReadWrite },
+				Property{ kKESSelectedArticlesPropertyScriptElement, kReadWrite },
 			}
 		}
 		// ...and its change count is not a property of the document's to write either.

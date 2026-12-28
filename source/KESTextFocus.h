@@ -31,6 +31,16 @@ namespace KESTextFocus
 {
 	/** Has this focus met an Undo or a Redo it could not follow (ResetView)? false for a focus of any other class. */
 	bool IsLost(const ITextFocus* focus);
+
+	/** A NEW FOCUS IS SETTLED BY AN EMPTY STEP OF UNDO ENDED AFTER IT (2026-12-28, measured). Without one, the step that first
+		changes its text can be taken for the step the focus was made in: the snapshot is written, but the Undo of that step calls
+		ResetView, not the snapshot - and a pin read LOST of an edit younger than itself (pinned by one run_python, edited by the
+		next). A step ended inside the one the focus was made in settles nothing: a run that is one step ends it after itself.
+		An empty step leaves nothing on the undo history, and the steps to redo stay.
+		Made: a focus was given its target database - call it then. Settle: a run that was one step is over; last false for a
+		trial's step, which can stand inside such a run. Nothing when no focus was made since the last one. */
+	void Made();
+	void Settle(bool last = true);
 }
 
 #endif // __KESTextFocus_h__

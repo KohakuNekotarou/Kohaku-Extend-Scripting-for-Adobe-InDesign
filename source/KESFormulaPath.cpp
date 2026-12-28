@@ -2376,7 +2376,10 @@ ErrorCode KESFormulaPath::Warp(const ScriptID& methodID, IScriptRequestData* dat
 	names.push_back("p");
 	KESFormula::Program program;
 	if (!program.CompileValues(formula, names, why))
+	{
+		why += " - for example \"dy = -20*sin(pi*x/w)\"";
 		return kInvalidParameterError;
+	}
 	const bool across = program.Gives("dx"), up = program.Gives("dy");
 	if (!across && !up)
 	{
@@ -2496,7 +2499,10 @@ ErrorCode KESFormulaPath::Taper(const ScriptID& methodID, IScriptRequestData* da
 	names.push_back("p");
 	KESFormula::Program program;
 	if (!program.CompileValues(formula, names, why))
+	{
+		why += " - for example \"width = 8*sin(pi*u)\"";
 		return kInvalidParameterError;
+	}
 	if (!program.Gives("width"))
 	{
 		why = "the formula gives no width - how wide the line is at a place, in the unit a stroke's weight is in, from u (how far along its path the place is, 0 to 1), s (the length up to it) and len (the path's whole length), both in the rulers' units, and p (its path's number) - \"width = 8*sin(pi*u)\" swells in the middle and comes to a point at both ends";
@@ -2781,7 +2787,10 @@ ErrorCode KESFormulaPath::WorkOut(const ScriptID& methodID, IScriptRequestData* 
 	names.push_back("u");
 	KESFormula::Program program;
 	if (!program.CompileValues(formula, names, why))
+	{
+		why += " - for example \"x = 100 + 50*cos(2*pi*u); y = 200 + 50*sin(2*pi*u)\"";
 		return kInvalidParameterError;
+	}
 
 	const std::vector<std::string> gives = program.Names();
 	ScriptListData all, head;

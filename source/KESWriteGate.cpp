@@ -72,7 +72,7 @@ bool KESWriteGate::UntouchedSinceStart(IDataBase* db)
 const char* KESWriteGate::OtherWayToTake()
 {
 	IKESWriteGate* const g = Gate();
-	return (g != nullptr) ? g->OtherWayToTake() : nil;
+	return (g != nullptr) ? g->OtherWayToTake() : nullptr;
 }
 
 std::string KESWriteGate::BeforeFile(const std::wstring& path)

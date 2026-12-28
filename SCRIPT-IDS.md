@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-490 codes in version 0.5.1: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 83 not
+513 codes in version 0.5.2: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 106 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -32,6 +32,9 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `cKMl` | Object | kes caption line |  | Registered (2026-12-11) |  |
 | `cKMp` | Object | kes caption preference |  | Registered (2026-12-11) |  |
 | `cKMs` | Collection | kes caption lines |  | Registered (2026-12-11) |  |
+| `eKAm` | Method | kes play music | Application | Not registered yet |  |
+| `eKAs` | Method | kes play sound | Application | Not registered yet |  |
+| `eKAx` | Method | kes stop music | Application | Not registered yet |  |
 | `eKDA` | Method | kes action i d for shortcut | Application | Registered (2026-12-11) |  |
 | `eKDO` | Method | kes override | PageItem | Registered (2026-12-11) |  |
 | `eKDa` | Method | kes add shortcut | MenuAction | Registered (2026-12-11) |  |
@@ -56,6 +59,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKEG` | Method | kes export p d f picture | Application | Not registered yet |  |
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
 | `eKEM` | Method | kes validate x m l | Application | Not registered yet |  |
+| `eKEN` | Method | kes import p d f comments | Document | Not registered yet |  |
 | `eKEP` | Method | kes read p d f | Application | Not registered yet |  |
 | `eKEQ` | Method | kes x query | Application | Not registered yet |  |
 | `eKEU` | Method | kes update references | Book, Document | Not registered yet |  |
@@ -66,7 +70,9 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKEb` | Method | kes short bleeds | Document, Spread, MasterSpread | Not registered yet |  |
 | `eKEc` | Event | kes after double click | Application | Not registered yet |  |
 | `eKEd` | Method | kes duplicate items | Document, Spread, MasterSpread | Registered (2026-12-11) |  |
+| `eKEf` | Method | kes compare p d f | Application | Not registered yet |  |
 | `eKEh` | Method | kes with views held | Application | Registered (2026-12-11) |  |
+| `eKEi` | Method | kes import styles | Document | Not registered yet |  |
 | `eKEl` | Method | kes items leaving | Document, Spread, MasterSpread | Registered (2026-12-11) |  |
 | `eKEm` | Event | kes after middle click | Application | Not registered yet |  |
 | `eKEn` | Method | kes nearest items | PageItem | Registered (2026-12-11) |  |
@@ -151,6 +157,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKWA` | Method | kes bend all again | Document | Not registered yet |  |
 | `eKWa` | Method | kes bend again | PageItem | Not registered yet |  |
 | `eKWb` | Method | kes bend along | PageItem | Not registered yet |  |
+| `eKWe` | Method | kes engrave | PageItem | Not registered yet |  |
 | `eKWp` | Method | kes place s v g | Page | Registered (2026-12-11) |  |
 | `eKWs` | Method | kes solid | Group | Registered (2026-12-11) |  |
 | `eKWt` | Method | kes turn | PageItem | Registered (2026-12-11) |  |
@@ -252,6 +259,11 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `nKWz` | Enumerator | zigzag | kes shape name | Registered (2026-12-11) |  |
 | `none` | Enumerator | none |  | InDesign's own |  |
 | `norm` | Enumerator | normal |  | InDesign's own |  |
+| `pKAa` | Parameter | kes abc | kesPlayMusic | Not registered yet |  |
+| `pKAl` | Parameter | kes loop | kesPlayMusic | Not registered yet |  |
+| `pKAp` | Property | kes music playing | Application | Not registered yet |  |
+| `pKAv` | Parameter | kes voice | kesPlayMusic | Not registered yet |  |
+| `pKAw` | Parameter | kes sound | kesPlaySound | Not registered yet |  |
 | `pKD1` | Property | kes x | PageItem | Registered (2026-12-11) |  |
 | `pKD2` | Property | kes y | PageItem | Registered (2026-12-11) |  |
 | `pKD3` | Property | kes pixel width | Image | Registered (2026-12-11) |  |
@@ -303,14 +315,22 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKDx` | Property | kes alt text | Hyperlink | Registered (2026-12-11) |  |
 | `pKDy` | Parameter | kes shortcut | kes style for shortcut, kes add shortcut, kes remove shortcut, kes action i d for shortcut | Registered (2026-12-11) | registered as "kes shortcut_k" |
 | `pKDz` | Parameter | kes other | kes overlaps | Registered (2026-12-11) |  |
+| `pKE0` | Property | kes selected articles | Document | Not registered yet |  |
+| `pKE1` | Property | kes selected bookmarks | Document | Not registered yet |  |
+| `pKE2` | Parameter | kes first page | kesImportPDFComments | Not registered yet |  |
 | `pKEA` | Property | kes recent actions | Application | Not registered yet |  |
 | `pKEB` | Property | kes window bounds | Application | Not registered yet |  |
 | `pKED` | Parameter | kes preset | kesExportPDF | Not registered yet |  |
 | `pKEE` | Parameter | kes settings | kesExportPDF | Not registered yet |  |
 | `pKEF` | Property (argument) | kes files | argument of kesAddRecentFiles, kesRemoveRecentFiles | Not registered yet |  |
+| `pKEG` | Parameter | kes global strategy | kesImportStyles | Not registered yet |  |
+| `pKEH` | Property | kes selected hyperlinks | Document | Not registered yet |  |
 | `pKEI` | Property | kes import alert | Application | Not registered yet |  |
 | `pKEJ` | Parameter | kes interactive | kesExportPDF | Not registered yet |  |
-| `pKEM` | Property | kes schema | Document | Not registered yet |  |
+| `pKEK` | Parameter | kes format | kesImportStyles | Not registered yet |  |
+| `pKEL` | Property | kes selected layers | Document | Not registered yet |  |
+| `pKEM` | Parameter | kes schema | kesValidateXML | Not registered yet |  |
+| `pKEN` | Property | kes selected conditions | Document | Not registered yet |  |
 | `pKEP` | Property | kes remember window place | Application | Not registered yet |  |
 | `pKEQ` | Parameter | kes query text | kesXQuery | Not registered yet |  |
 | `pKER` | Property | kes page references | Story, Text (characters, words, insertion points, paragraphs...), TextStyleRange | Not registered yet |  |
@@ -321,11 +341,13 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKEX` | Property | kes x s l t messages | Application | Not registered yet |  |
 | `pKEY` | Parameter | kes stylesheet | kesXSLT | Not registered yet |  |
 | `pKEZ` | Parameter | kes password | kesReadPDF | Not registered yet |  |
+| `pKEa` | Parameter | kes other file | kesComparePDF | Not registered yet |  |
 | `pKEb` | Parameter | kes by | kes overlapping items | Registered (2026-12-11) |  |
 | `pKEc` | Parameter | kes columns | kes index table | Registered (2026-12-11) |  |
 | `pKEd` | Property | kes import messages | Application | Not registered yet |  |
 | `pKEe` | Parameter | kes edge | kes items leaving | Registered (2026-12-11) |  |
 | `pKEf` | Property | kes recent files | Application | Not registered yet |  |
+| `pKEh` | Property | kes selected swatches | Document | Not registered yet |  |
 | `pKEi` | Property | kes import problems | Application | Not registered yet |  |
 | `pKEj` | Parameter | kes job | kes trial, kes with views held | Registered (2026-12-11) |  |
 | `pKEk` | Parameter | kes stroke | kes overlapping items, kes items leaving | Registered (2026-12-11) |  |
@@ -504,6 +526,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKWb` | Parameter | kes back | kes plot, kes shape | Registered (2026-12-11) |  |
 | `pKWc` | Parameter | kes sides | kes solid | Registered (2026-12-11) |  |
 | `pKWd` | Parameter | kes distance | kes turn, kes solid | Registered (2026-12-11) |  |
+| `pKWf` | Property (argument) | kes guides | argument of kesEngrave | Not registered yet |  |
 | `pKWg` | Parameter | kes source | kes place s v g | Registered (2026-12-11) |  |
 | `pKWi` | Parameter | kes flip | kesBendAlong | Not registered yet |  |
 | `pKWj` | Property | kes aki | Text (Story, Paragraph, Line, Character and the other ranges of text) | Not registered yet |  |

@@ -8,8 +8,6 @@
 #   kid-glyphs  what a composed line draws for its characters
 #   kid-index  the document index's tables: a table's objects and columns read, and the SQL of what changed
 #   kid-order  std::sort's own order for things that compare equal, which some of what was moved depends on
-#   kid-pdf   a PDF's page count, page boxes and InDesign's own page records, read from the file's structure
-#             (no unsafe code, no other crates)
 #   kid-plugcfg  InDesign's PluginConfig.txt read: what it leaves out at the next start, and the folders it loads plug-ins
 #             from (2026-11-25)
 #   kid-repeat  Repeat Last Action's rules (the UI plug-in's): what may be recorded, the words shown
@@ -21,7 +19,7 @@
 # What goes here: code that reads somebody else's bytes, or is arithmetic, and needs nothing of the InDesign SDK.
 [workspace]
 resolver = "3"
-members = ["kid-aki", "kid-ffi", "kid-formula", "kid-glyphs", "kid-index", "kid-order", "kid-pdf", "kid-plugcfg", "kid-repeat", "kid-spatial", "kid-svg", "kid-tables", "kes-capi"]
+members = ["kid-aki", "kid-ffi", "kid-formula", "kid-glyphs", "kid-index", "kid-order", "kid-plugcfg", "kid-repeat", "kid-spatial", "kid-svg", "kid-tables", "kes-capi"]
 
 [workspace.package]
 version = "0.1.0"

@@ -51,6 +51,7 @@
 #include "KESCmdWatch.h"			// Quiet - app.kesTrial's job is not the calling script's work (RunForScript)
 #include "KESCommandEvents.h"	// Recorded / ThrowAwaySince / Aborting - a trial's commands are not told (2026-11-17)
 #include "KESTextEvents.h"		// TrialBegan / TrialAborting / TrialThrownAway / TrialKept - nor its text edits
+#include "KESTextFocus.h"		// Settle
 #include "KESTextRead.h"			// WholeCodePoints
 #include "KESOwnWork.h"			// Housekeeping - nor by what records on top
 #include "KESPythonLang.h"		// CalledForValue - a Python function's value and failure come back to the trial
@@ -425,6 +426,7 @@ void KESTrial::Step::Keep()
 		return;
 	(void)CmdUtils::EndCommandSequence(seq);
 	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+	KESTextFocus::Settle(false);		// (a text_focus pin made in the step)
 	fKept.clear();
 	KESTextEvents::TrialKept();		// what the step did stands: its edits are told as they are
 }
@@ -451,6 +453,7 @@ bool KESTrial::Step::Discard()
 		CmdUtils::EndCommandSequence(seq);
 	gClosed.clear();
 	ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+	KESTextFocus::Settle(false);
 	if (aborting)
 	{
 		PutModifiedBack();
@@ -492,6 +495,7 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 		// Not aborted: the step can hold changes of a database that is gone (KESTrial.h).
 		const ErrorCode ended = CmdUtils::EndCommandSequence(seq);
 		ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+		KESTextFocus::Settle(false);
 		fKept.clear();
 		KESTextEvents::TrialKept();		// what the trial did stands: its edits are told as they are
 		o << "[!] NOT ROLLED BACK: a document was closed during the trial (a revert closes and opens again):";
@@ -514,6 +518,7 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 
 	const ErrorCode aborted = Abort(seq);
 	ErrorUtils::PMSetGlobalErrorCode(kSuccess);		// cleared only after the abort put the documents back
+	KESTextFocus::Settle(false);
 	for (size_t i = 0; i < before.size(); ++i)
 		if (!before[i].fModified)
 			before[i].fDb->SetModified(kFalse);		// an abort leaves the flag set; a document clean before is clean again
