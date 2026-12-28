@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-467 codes in version 0.5.0: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 60 not
+490 codes in version 0.5.1: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 83 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -52,8 +52,11 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKDw` | Method | kes pinned | Application | Registered (2026-12-11) |  |
 | `eKDx` | Method | kes delete shortcut set | Application | Registered (2026-12-11) |  |
 | `eKEC` | Method | kes check references | Book, Document | Not registered yet |  |
+| `eKEE` | Method | kes export p d f | Document, Book | Not registered yet |  |
+| `eKEG` | Method | kes export p d f picture | Application | Not registered yet |  |
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
 | `eKEM` | Method | kes validate x m l | Application | Not registered yet |  |
+| `eKEP` | Method | kes read p d f | Application | Not registered yet |  |
 | `eKEQ` | Method | kes x query | Application | Not registered yet |  |
 | `eKEU` | Method | kes update references | Book, Document | Not registered yet |  |
 | `eKEV` | Method | kes validate file | Application | Not registered yet |  |
@@ -88,6 +91,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKIF` | Method | kes glyphs of | Font | Not registered yet |  |
 | `eKIG` | Method | kes glyph access | Font | Not registered yet |  |
 | `eKIH` | Method | kes hyphenate | Language, VendorLanguage | Registered (2026-12-11) |  |
+| `eKIK` | Method | kes task keep | Document | Not registered yet |  |
 | `eKIL` | Method | kes task looks | Document | Not registered yet |  |
 | `eKIP` | Method | kes export web p | Spread, MasterSpread, Page, PageItem | Registered (2026-12-11) |  |
 | `eKIS` | Method | kes outline stroke | PageItem | Registered (2026-12-11) |  |
@@ -96,6 +100,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKIW` | Method | kes set idml value | Application | Registered (2026-12-11) |  |
 | `eKIY` | Method | kes task stories | Document | Not registered yet |  |
 | `eKIa` | Method | kes antonyms | Language, VendorLanguage | Registered (2026-12-11) |  |
+| `eKIb` | Method | kes task put back | Document | Not registered yet |  |
 | `eKIc` | Method | kes is word correct | Language, VendorLanguage | Registered (2026-12-11) |  |
 | `eKId` | Method | kes duplicate | Row, Column | Registered (2026-12-11) |  |
 | `eKIe` | Method | kes task end | Application | Registered (2026-12-11) |  |
@@ -106,6 +111,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKIm` | Method | kes move | Row, Column | Registered (2026-12-11) |  |
 | `eKIn` | Method | kes on command | Application | Registered (2026-12-11) |  |
 | `eKIo` | Method | kes offset path | PageItem | Registered (2026-12-11) |  |
+| `eKIp` | Method | kes task compare | Document | Not registered yet |  |
 | `eKIr` | Method | kes reset warning dialogs | Application | Registered (2026-12-11) |  |
 | `eKIs` | Method | kes spelling suggestions | Language, VendorLanguage | Registered (2026-12-11) |  |
 | `eKIu` | Method | kes unwatch command | Application | Registered (2026-12-11) |  |
@@ -142,9 +148,13 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKVu` | Method | kes work out | Application | Registered (2026-12-11) |  |
 | `eKVw` | Method | kes show now | Application | Registered (2026-12-11) |  |
 | `eKVx` | Method | kes warp | PageItem | Registered (2026-12-11) |  |
+| `eKWA` | Method | kes bend all again | Document | Not registered yet |  |
+| `eKWa` | Method | kes bend again | PageItem | Not registered yet |  |
+| `eKWb` | Method | kes bend along | PageItem | Not registered yet |  |
 | `eKWp` | Method | kes place s v g | Page | Registered (2026-12-11) |  |
 | `eKWs` | Method | kes solid | Group | Registered (2026-12-11) |  |
 | `eKWt` | Method | kes turn | PageItem | Registered (2026-12-11) |  |
+| `eKWu` | Method | kes unbend | PageItem | Not registered yet |  |
 | `eKWv` | Method | kes convert to paths | SVG | Registered (2026-12-11) |  |
 | `nKDK` | Enumeration | kes kinsoku |  | Not registered yet |  |
 | `nKDh` | Enumerator | hanging | kes kinsoku | Not registered yet |  |
@@ -295,17 +305,22 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKDz` | Parameter | kes other | kes overlaps | Registered (2026-12-11) |  |
 | `pKEA` | Property | kes recent actions | Application | Not registered yet |  |
 | `pKEB` | Property | kes window bounds | Application | Not registered yet |  |
+| `pKED` | Parameter | kes preset | kesExportPDF | Not registered yet |  |
+| `pKEE` | Parameter | kes settings | kesExportPDF | Not registered yet |  |
 | `pKEF` | Property (argument) | kes files | argument of kesAddRecentFiles, kesRemoveRecentFiles | Not registered yet |  |
 | `pKEI` | Property | kes import alert | Application | Not registered yet |  |
+| `pKEJ` | Parameter | kes interactive | kesExportPDF | Not registered yet |  |
 | `pKEM` | Property | kes schema | Document | Not registered yet |  |
 | `pKEP` | Property | kes remember window place | Application | Not registered yet |  |
 | `pKEQ` | Parameter | kes query text | kesXQuery | Not registered yet |  |
 | `pKER` | Property | kes page references | Story, Text (characters, words, insertion points, paragraphs...), TextStyleRange | Not registered yet |  |
 | `pKES` | Property | kes window state | Application | Not registered yet |  |
+| `pKET` | Parameter | kes which picture | kesExportPDFPicture | Not registered yet |  |
 | `pKEV` | Parameter | kes include harmless | kesCheckFile | Not registered yet |  |
 | `pKEW` | Property | kes watch actions | Application | Not registered yet |  |
 | `pKEX` | Property | kes x s l t messages | Application | Not registered yet |  |
 | `pKEY` | Parameter | kes stylesheet | kesXSLT | Not registered yet |  |
+| `pKEZ` | Parameter | kes password | kesReadPDF | Not registered yet |  |
 | `pKEb` | Parameter | kes by | kes overlapping items | Registered (2026-12-11) |  |
 | `pKEc` | Parameter | kes columns | kes index table | Registered (2026-12-11) |  |
 | `pKEd` | Property | kes import messages | Application | Not registered yet |  |
@@ -319,6 +334,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKEn` | Parameter | kes table | kes index table | Registered (2026-12-11) |  |
 | `pKEo` | Parameter | kes objects | kes index table | Registered (2026-12-11) |  |
 | `pKEp` | Parameter | kes parameters | kes query | Registered (2026-12-11) |  |
+| `pKEq` | Parameter | kes question | kesReadPDF | Not registered yet |  |
 | `pKEr` | Parameter | kes reach | kes nearest items | Registered (2026-12-11) |  |
 | `pKEs` | Parameter | kes sql | kes query | Registered (2026-12-11) |  |
 | `pKEt` | Parameter | kes touch | kes overlapping items | Registered (2026-12-11) |  |
@@ -333,6 +349,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKFN` | Parameter | kes plug in | kes plug in details | Registered (2026-12-11) |  |
 | `pKFS` | Property | kes task start stamp | Document | Not registered yet |  |
 | `pKFU` | Property | kes underline offset | Font | Not registered yet |  |
+| `pKFV` | Property (argument) | kes from | argument of kesTaskCompare, kesTaskPutBack | Not registered yet |  |
 | `pKFW` | Property | kes underline weight | Font | Not registered yet |  |
 | `pKFa` | Property | kes from adobe fonts | Font | Registered (2026-12-11) |  |
 | `pKFb` | Property | kes epub page break source | Document | Registered (2026-12-11) | registered as "kes epub page break source_k" |
@@ -480,11 +497,15 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKVv` | Parameter | kes values | kes shape | Registered (2026-12-11) |  |
 | `pKVw` | Parameter | kes loops | kes record web p | Registered (2026-12-11) |  |
 | `pKVy` | Property | kes vertical | Story | Registered (2026-12-11) |  |
+| `pKWB` | Property | kes bent | PageItem | Not registered yet |  |
+| `pKWF` | Parameter | kes force | kesBendAgain, kesUnbend | Not registered yet |  |
+| `pKWL` | Parameter | kes line | kesBendAlong | Not registered yet |  |
 | `pKWa` | Parameter | kes angles | kes turn, kes solid | Registered (2026-12-11) |  |
 | `pKWb` | Parameter | kes back | kes plot, kes shape | Registered (2026-12-11) |  |
 | `pKWc` | Parameter | kes sides | kes solid | Registered (2026-12-11) |  |
 | `pKWd` | Parameter | kes distance | kes turn, kes solid | Registered (2026-12-11) |  |
 | `pKWg` | Parameter | kes source | kes place s v g | Registered (2026-12-11) |  |
+| `pKWi` | Parameter | kes flip | kesBendAlong | Not registered yet |  |
 | `pKWj` | Property | kes aki | Text (Story, Paragraph, Line, Character and the other ranges of text) | Not registered yet |  |
 | `pKWk` | Property | kes kinsoku | Line | Not registered yet |  |
 | `pKWl` | Parameter | kes light | kes solid | Registered (2026-12-11) |  |
@@ -492,3 +513,5 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKWo` | Parameter | kes origin | kes place s v g | Registered (2026-12-11) |  |
 | `pKWs` | Parameter | kes zoom | kes turn, kes solid | Registered (2026-12-11) |  |
 | `pKWt` | Parameter | kes thickness | kes solid | Registered (2026-12-11) |  |
+| `pKWv` | Parameter | kes level | kesBendAlong | Not registered yet |  |
+| `pKWw` | Parameter | kes twist | kesBendAlong | Not registered yet |  |

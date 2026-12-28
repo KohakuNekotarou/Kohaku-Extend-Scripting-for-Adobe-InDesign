@@ -311,7 +311,7 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				Count();
 				break;
 
-			// Export, including the failure - which nothing else reports. The scripting side has nothing of its own to do.
+			// Export, including the failure - which nothing else reports.
 			case kBeforeExportSignalResponderService:
 				Tell(KESDocWatch::kBeforeExport, signalMgr);
 				break;

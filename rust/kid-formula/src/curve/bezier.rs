@@ -112,7 +112,7 @@ pub(crate) fn sub(b: &Bezier, u0: f64, u1: f64) -> Bezier {
 
 /// The length from u0 to u1 by five points of Gauss and Legendre.
 #[allow(clippy::excessive_precision)]
-fn gauss(b: &Bezier, u0: f64, u1: f64) -> f64 {
+pub(crate) fn gauss(b: &Bezier, u0: f64, u1: f64) -> f64 {
     const AT: [f64; 5] = [0.0, -0.5384693101056831, 0.5384693101056831, -0.9061798459386640, 0.9061798459386640];
     const WEIGHT: [f64; 5] = [0.5688888888888889, 0.4786286704993665, 0.4786286704993665, 0.2369268850561891, 0.2369268850561891];
     let (half, mid) = ((u1 - u0) / 2.0, (u0 + u1) / 2.0);

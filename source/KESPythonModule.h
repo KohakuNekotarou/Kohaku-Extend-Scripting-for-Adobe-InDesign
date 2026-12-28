@@ -84,6 +84,7 @@ What differs from ExtendScript:
 """
 
 import builtins
+import contextlib
 import datetime
 import difflib
 import os
@@ -216,7 +217,25 @@ def _hint(kind, name, table):
             return " - it is the document's: doc.%s" % name
     except Exception:
         pass
+    # (2026-12-28, a benchmark) A preset lacks a few settings of the preferences it is kept from: preset.viewPDF = False was refused
+    # with nothing said of where it is.
+    beside = {'PDFExportPreset': ('PDFExportPreference', 'app.pdfExportPreferences', ", and one export takes it alone: doc.kesExportPDF(path, {'%s': ...}, preset)"),
+              'PrinterPreset': ('PrintPreference', 'doc.printPreferences', '')}.get(kind)
+    try:
+        if beside is not None and name in _table(beside[0]):
+            return ' - a preset does not hold it: %s.%s does%s' % (beside[1], name, beside[2] % name if beside[2] else '')
+    except Exception:
+        pass
     return _close(name, table)
+
+
+def _not_set(kind, name, entry):
+    # A method or a collection given a value: what takes one in its place.
+    said = '%s.%s is a %s and cannot be set' % (kind, name, 'method' if entry[0] == 'm' else 'collection')
+    if name == 'tabStops':
+        return said + " - tabList takes them all: tabList = [{'position': 40, 'alignment': TabStopAlignment.RIGHT_ALIGN}, ...]"
+)KESPY",
+R"KESPY(    return said + (' - %s.add() makes one' % name if entry[0] == 'c' and 'add' in entry[2] else '')
 
 
 def _kind_makers(parent_kind, element, name):
@@ -241,8 +260,7 @@ def _close(name, names):
     names = list(names)
     common = _COMMON.get(name)
     if common is not None and common[0] in names:
-)KESPY",
-R"KESPY(        return " - did you mean %s?" % common[1]
+        return " - did you mean %s?" % common[1]
     near = difflib.get_close_matches(name, names, 1)
     return " - did you mean '%s'?" % near[0] if near else ''
 
@@ -466,7 +484,8 @@ def _where(one):
     parent = getattr(collection, '_parent', None)
     path = '%s.%s' % (parent._kind, collection._name) if parent is not None else collection._name
     if form == 'name':
-        return '%s.itemByName(%r)' % (path, key)
+)KESPY",
+R"KESPY(        return '%s.itemByName(%r)' % (path, key)
     if form == 'id':
         return '%s.itemByID(%r)' % (path, key)
     return '%s[%s]' % (path, '?' if key is None else key)
@@ -494,8 +513,7 @@ def _gone(one):
 def _names_there(collection, key):
     # The names the collection holds, when its objects have one and it holds few enough to list - the nearest first.
     try:
-)KESPY",
-R"KESPY(        if _table(collection._element).get('name', ('',))[0] != 'p':
+        if _table(collection._element).get('name', ('',))[0] != 'p':
             return ''
         count = len(collection)
         if count == 0:
@@ -660,7 +678,7 @@ class _Object:
         if entry is None:
             raise _no("%s has no '%s'%s" % (self._kind, name, _hint(self._kind, name, table)))
         if entry[0] != 'p':
-            raise AttributeError("%s.%s is a %s and cannot be set" % (self._kind, name, 'method' if entry[0] == 'm' else 'collection'))
+            raise AttributeError(_not_set(self._kind, name, entry))
         if not entry[1]:
             raise AttributeError('%s.%s is read-only' % (self._kind, name))
         ranged = name == 'pageString' and self._kind in _RANGED_EXPORTS
@@ -671,6 +689,10 @@ class _Object:
         except Error as error:
             error.hint = _set_hint(self, name, value, error)
             raise
+        if name == 'appliedFont':
+            _see_font(self, value)
+        elif name == 'properties' and isinstance(value, dict) and 'appliedFont' in value:
+            _see_font(self, value['appliedFont'])
         if ranged:
             if value and str(value) != _ranged_found.get(self._kind):
                 _ranged_pages[self._kind] = str(value)
@@ -743,12 +765,17 @@ _RANGED_EXPORTS = {
 }
 _ranged_pages = {}      # the preference's class -> the pageString a script set, until that format is exported
 _ranged_found = {}      # the preference's class -> the pageString the run found before its first set (a set back to it is no intent)
+_fonts_here = set()     # the fonts this run set that are on this PC (_see_font)
+)KESPY",
+R"KESPY(_fonts_listed = []      # this run's (family, style, script) of each font, read when a hint first needs them (_styles_said)
 
 
 def _new_run():
     """A run begins (_kes_names' _begin): what an earlier run set is not this one's intent."""
     _ranged_pages.clear()
     _ranged_found.clear()
+    _fonts_here.clear()
+    _fonts_listed.clear()
 
 
 def _check_ranged_export(fmt):
@@ -774,13 +801,61 @@ def _check_ranged_export(fmt):
                     % (prefs, pages, range_name, prefs, range_name))
 
 
+_FROM_A_VERSION = ('kesTaskCompare', 'kesTaskPutBack')
+
+
+def _copy_before(document, request):
+    # The copy of this document written before a request, by the request's name - as it was given, or as the list of copies shows it
+    # ('before "New prices, tint and b..."').
+    own = os.path.join(os.path.dirname(str(document.fullName)), 'KIDMCPTask', os.path.splitext(document.name)[0]).lower() + '_'
+    copies = [line.split('\t', 1) for line in (_value(_host._named_copies()) or '').split('\n') if line]
+    copies = [(path, name) for path, name in copies if path.lower().startswith(own) and os.path.isfile(path)]
+    wanted = re.sub(r'^before\s+', '', request.strip()).strip('"')
+    found = [path for path, name in copies if name == wanted] or [
+        path for path, name in copies if wanted.endswith('...') and name.startswith(wanted[:-3])]
+    if len(found) == 1:
+        return found[0]
+    if not found and os.path.splitext(request)[1].lower() in ('.indd', '.indt'):
+        return request
+    raise FileNotFoundError('kesFrom: %s "%s"%s' % (
+        'more than one copy was written before' if found else 'there is no file and no request', wanted,
+        ' - the copies of this document: ' + ', '.join('%s = before "%s"' % one for one in copies) if copies else ''))
+
+
+@contextlib.contextmanager
+def _version(document, path):
+    # The document a file is: the one open from it, or opened with no window and closed again. A name alone is looked for beside the
+    # document's own file, in the folder of the copies the task starts leave there, and as the request one of them was written before.
+    application = globals().get('app') or __getattr__('app')
+    if not _ABSOLUTE_PATH.match(path) and document.saved:
+        folder = os.path.dirname(str(document.fullName))
+        for one in (os.path.join(folder, path), os.path.join(folder, 'KIDMCPTask', path)):
+            if os.path.isfile(one):
+                path = one
+                break
+        else:
+            path = _copy_before(document, path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError('kesFrom: there is no file %s' % path)
+    if os.path.splitext(path)[1].lower() not in ('.indd', '.indt'):		# (a PDF would be converted into a new document first)
+        raise ValueError('kesFrom takes an .indd - an earlier version of this document - not %s' % os.path.basename(path))
+    for one in application.documents:
+        if one.saved and os.path.normcase(os.path.abspath(str(one.fullName))) == os.path.normcase(os.path.abspath(path)):
+            yield one
+            return
+    opened = application.open(path, False)
+    try:
+        yield opened
+    finally:
+        opened.close(__getattr__('SaveOptions').NO)
+
+
 # A path of this PC as text: C:\..., C:/..., or \\server\share (_Method: relink).
 _ABSOLUTE_PATH = re.compile(r'^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])')
 
 
 class _Method:
-)KESPY",
-R"KESPY(    """A method of an object, or of one of its collections (add), ready to be called."""
+    """A method of an object, or of one of its collections (add), ready to be called."""
 
     __slots__ = ('_target', '_name', '_params', '_collection', '_element')
 
@@ -841,6 +916,11 @@ R"KESPY(    """A method of an object, or of one of its collections (add), ready 
         # writes that item alone, whatever pageString says - and was refused here as a document's was.
         if self._name == 'exportFile' and not self._collection and params and self._target._kind == 'Document':
             _check_ranged_export(named.get(params[0]))
+        # An earlier version of the document given by its file (2026-12-28, a benchmark: the copy a request leaves was opened, compared
+        # value by value in a script and put back by hand): opened for this call, and closed after it.
+        if self._name in _FROM_A_VERSION and not self._collection and isinstance(named.get('kesFrom'), (str, os.PathLike)):
+            with _version(self._target, os.fspath(named['kesFrom'])) as named['kesFrom']:
+                return self(**named)
         # An argument given as None is not given, as undefined is in ExtendScript: add(None, None, reference).
         record = ('r', tuple((key, _wire(value)) for key, value in named.items() if value is not None))
         if self._collection:
@@ -851,6 +931,8 @@ R"KESPY(    """A method of an object, or of one of its collections (add), ready 
         given = _value(answer)
         if self._name == 'validate' and given == [] and not self._collection:
             _say_nothing_was_checked(self._target)
+        if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict) and 'appliedFont' in named['withProperties']:
+            _see_font(given, named['withProperties']['appliedFont'])
         return given
 
     def __repr__(self):
@@ -905,7 +987,8 @@ class _Collection:
 
     def __getitem__(self, key):
         key = _whole(key)
-        if isinstance(key, slice):
+)KESPY",
+R"KESPY(        if isinstance(key, slice):
             start, stop, step = key.indices(len(self))
             if step != 1:
                 return self._all()[key]
@@ -1037,8 +1120,7 @@ class _Collections:
 
     def __getitem__(self, key):
         key = _whole(key)
-)KESPY",
-R"KESPY(        if isinstance(key, slice):
+        if isinstance(key, slice):
             return self._all()[key]
         if isinstance(key, str):
             for part in self._parts:
@@ -1197,7 +1279,8 @@ class _Many:
                 return _Collections(values, name, values[0]._element)
             return values
         if found[1][0] == 'm':
-            together = _Method(self, name, found[1][1])
+)KESPY",
+R"KESPY(            together = _Method(self, name, found[1][1])
 
             def call(*args, **kwargs):
                 try:
@@ -1226,7 +1309,7 @@ class _Many:
         if found is not None:
             kind, entry = found
             if entry[0] != 'p':
-                raise AttributeError("%s.%s is a %s and cannot be set" % (kind, name, 'method' if entry[0] == 'm' else 'collection'))
+                raise AttributeError(_not_set(kind, name, entry))
             if not entry[1]:
                 raise AttributeError('%s.%s is read-only' % (kind, name))
         if self._empty():
@@ -1234,6 +1317,8 @@ class _Many:
         if found is not None and name != 'properties':
             try:
                 _ask_of(self, name, ('s', 'set'), _asked(self), ('s', name), _wire(value))
+                if name == 'appliedFont':
+                    _see_font(self._items[0], value)
                 return
             except Error as error:
                 if not _apart(error):
@@ -1310,8 +1395,7 @@ def read(things, *names):
         plural = things.everyItem()
         items = list(plural._items)
     elif isinstance(things, _Many):
-)KESPY",
-R"KESPY(        plural = things if things._reference() is not None else None
+        plural = things if things._reference() is not None else None
         items = list(things._items)
     else:
         items = list(things)
@@ -1445,7 +1529,8 @@ def convert(value, from_unit=None, to_unit='pt'):
             from_unit = given.group(2)
         value = float(given.group(1))
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError('indesign.convert() takes a number or a length in text, not %s' % type(value).__name__)
+)KESPY",
+R"KESPY(        raise TypeError('indesign.convert() takes a number or a length in text, not %s' % type(value).__name__)
     return float(value) * _POINTS_IN[_unit('pt' if from_unit is None else from_unit)] / _POINTS_IN[_unit(to_unit)]
 
 
@@ -1524,8 +1609,7 @@ def new_test_document(pages=1, facing=False, width=None, height=None, units='pt'
     spreads have; set afterwards, facingPages leaves a two-page parent the pages show one of), every unit in points
     (pointSize = 12 is 12 pt) and the ruler's origin on each page (units='as_is': the application's own), the layout grid
     hidden. width and height in points, 1 to 15552 (InDesign ignores a size outside them without a word). window=False: no
-)KESPY",
-R"KESPY(    window - name it (app.documents.itemByName), app.activeDocument does not reach it. The Document; close it yourself."""
+    window - name it (app.documents.itemByName), app.activeDocument does not reach it. The Document; close it yourself."""
     if units not in ('pt', 'as_is'):
         raise ValueError("indesign.new_test_document(): units is 'pt' or 'as_is', not %r" % (units,))
     if isinstance(pages, bool) or not isinstance(pages, int) or not 1 <= pages <= 9999:
@@ -1655,7 +1739,8 @@ def _apart(error):
 def _help(thing, words=''):
     # help(thing) for what is this module's: the DOM's own words - a class's properties, methods, collections and events
     # with their types and what InDesign says of each; of a method, the method; with words, the members that hold them
-    # (help(frame, 'bounds')). None for what is not this module's: Python's own help says that.
+)KESPY",
+R"KESPY(    # (help(frame, 'bounds')). None for what is not this module's: Python's own help says that.
     if not isinstance(words, str):
         return None
     if getattr(thing, '__dict__', None) is globals():
@@ -1750,8 +1835,7 @@ def update_xml(target, data, old=None, key=None, apply=False, style_sheet=None):
     all different, is found by itself. style_sheet: the XSLT the data goes through, False for none (by itself: the one of
     doc.xmlImportPreferences). A new record is a copy of its neighbour with the new words in it, so it has its styles; a new
     picture has the size of the others; a table's rows come, go and move, a new one with the look of those beside it. The
-)KESPY",
-R"KESPY(    answer's .new, .gone, .changed ... are the lists. (Not under run_python's trial=true with apply=True: it opens and closes a
+    answer's .new, .gone, .changed ... are the lists. (Not under run_python's trial=true with apply=True: it opens and closes a
     document of its own, which a trial cannot take back - without apply nothing is changed.)"""
     return _carried('indesign_xml').update(sys.modules[__name__], target, data, old, key, apply, style_sheet)
 
@@ -1792,14 +1876,62 @@ def _swatch_hint(target):
             "space=ColorSpace.RGB, colorValue=[255, 0, 0])" % (str(document.name), _some_listed(names, 16)))
 
 
-def _font_style_hint(target):
+def _font_style_hint(target, wanted=None):
     # The styles this PC has of the font that is there (2026-12-27: fontStyle = 'Bold' of a font with a Regular alone was
     # answered "The requested font style is not available").
     font = target.appliedFont
-    family = str(font.fontFamily) if isinstance(font, _Object) else str(font).partition('\t')[0]
-    styles = [name.partition('\t')[2] for name in (str(one) for one in _application().fonts.everyItem().name)
-              if name.startswith(family + '\t')]
-    return ' - the styles of %r on this PC: %s' % (family, _some_listed([repr(one) for one in styles], 16)) if styles else ''
+    return _styles_said(str(font.fontFamily) if isinstance(font, _Object) else str(font).partition('\t')[0], wanted)
+
+
+def _font_named(value):
+    # The name a font was asked for by, or None.
+    if isinstance(value, str):
+        return value
+    found = re.search(r'/font\[@name="([^"]*)"\]$', value._spec or '') if isinstance(value, _Object) and value._kind == 'Font' else None
+    return found.group(1) if found else None
+
+
+def _see_font(target, value):
+    # A style its family has not is no error to InDesign: text keeps the style it had, a style and some text take a font this PC has not.
+    asked = _font_named(value)
+    if not asked or asked in _fonts_here or target._kind.startswith('Find'):
+        return
+    try:
+        if _application().fonts.itemByName(asked).status.name != 'NOT_AVAILABLE':
+            _fonts_here.add(asked)
+            return
+        now = target.appliedFont
+        reads = _font_named(now)
+        if reads == asked:
+            try:
+                if now.status.name == 'INSTALLED':      # one of the document's own folder of fonts
+                    return
+            except Error:
+                pass
+            said = 'taken as a font this PC has not: its text is drawn in a stand-in'
+        else:
+            said = 'reads %r' % (reads or str(now))
+        family, _, style = asked.partition('\t')
+        _ask(('s', 'untaken'), ('s', '%s.appliedFont = %r - %s%s' % (target._kind, asked, said, _styles_said(family, style))))
+    except Error:
+        return
+
+
+def _styles_said(family, wanted=None):
+    if not _fonts_listed:
+        fonts = _application().fonts.everyItem()
+        _fonts_listed.extend((*str(name).partition('\t')[::2], script) for name, script in zip(fonts.name, fonts.writingScript))
+    styles = [style for one, style, _script in _fonts_listed if one == family]
+    if not styles:
+        return ''
+    said = ' - the styles of %r on this PC: %s' % (family, _some_listed([repr(one) for one in styles], 16))
+    if wanted and wanted not in styles:
+        # (and the families that have it, of the same script: a font for Japanese is no help to an English line, nor the other way)
+        mine = [script for one, _style, script in _fonts_listed if one == family][0]
+        have = sorted({one for one, style, script in _fonts_listed if style == wanted and script == mine})
+        if have:
+            said += '. Families that have %r: %s' % (wanted, _some_listed([repr(one) for one in have], 6))
+    return said
 
 
 def _composer_hint():
@@ -1813,6 +1945,8 @@ def _composer_hint():
 def _set_hint(target, name, value, error):
     try:
         message = error.message or ''
+        if error.code == 15875 and _font_named(value):
+            return _font_hint(_font_named(value))
         if isinstance(value, str):
             if error.code == 15875 or (name == 'appliedFont' and 'font' in message.lower()):
                 return _font_hint(value)
@@ -1824,7 +1958,7 @@ def _set_hint(target, name, value, error):
             if name == 'composer':
                 return _composer_hint()
             if name == 'fontStyle':
-                return _font_style_hint(target)
+                return _font_style_hint(target, value)
     except Exception:
         pass
     return ''
@@ -1847,7 +1981,8 @@ def _error_hint(raised):
                     "as in ExtendScript), or len(rows), or rows.length.")
     if isinstance(raised, NameError) and getattr(raised, 'name', None) and raised.name[:1].isupper():
         name = raised.name
-        words = re.findall(r'[A-Z][a-z]+|[A-Z]+(?![a-z])', name)
+)KESPY",
+R"KESPY(        words = re.findall(r'[A-Z][a-z]+|[A-Z]+(?![a-z])', name)
         scored = sorted(((sum(1 for word in words if word in one), one) for one in _enumeration_names()), reverse=True)
         near = [one for score, one in scored if score > 0][:6]
         if not near:
@@ -2000,8 +2135,7 @@ def _helper_fault(body):
             if node.decorator_list:
                 return (node.decorator_list[0].lineno, 'a decorator runs as the file loads')
             given = node.args
-)KESPY",
-R"KESPY(            for value in list(given.defaults) + [value for value in given.kw_defaults if value is not None]:
+            for value in list(given.defaults) + [value for value in given.kw_defaults if value is not None]:
                 if not _helper_plain(value):
                     return (value.lineno, 'a default value that is not a literal is worked out as the file loads')
             notes = [one.annotation for one in given.posonlyargs + given.args + given.kwonlyargs]
@@ -2096,7 +2230,8 @@ def _helper_reaches(text):
             continue
         called = node.func
         if isinstance(called, ast.Name):
-            if called.id in taken or (called.id == 'open' and _helper_opens_to_write(node, 1)):
+)KESPY",
+R"KESPY(            if called.id in taken or (called.id == 'open' and _helper_opens_to_write(node, 1)):
                 found.add('writes')
         elif isinstance(called, ast.Attribute):
             owner = called.value.id if isinstance(called.value, ast.Name) else ''
@@ -2214,8 +2349,7 @@ def keep_helper(name, code, about, wanted, instead_of=None, stops_at=None):
 
 
 def retire_helper(name, why):
-)KESPY",
-R"KESPY(    """indesign.retire_helper('fit_captions', 'page.kesFitCaptions does it now') takes a helper out of use: its file
+    """indesign.retire_helper('fit_captions', 'page.kesFitCaptions does it now') takes a helper out of use: its file
     moves to (retired) beside the others, and using it says why. Nothing is deleted - the person can move it back."""
     if not isinstance(name, str) or not isinstance(why, str):
         raise TypeError('retire_helper() takes the name and why, two texts')

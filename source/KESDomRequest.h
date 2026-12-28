@@ -114,6 +114,20 @@ namespace KESDomRequest
 	// run's - what its answer has to say of the changes it lists (they are not there). The main thread only.
 	size_t StepsTakenBack();
 
+	// The enumerators and fonts that were set, with no error raised, and read as another right after, in words, one a line - "" when
+	// there are none (a Japanese line-breaking set where InDesign's language version has none: the property stays as it was, and says
+	// nothing). Told once; a script's run begins with none. The main thread only.
+	KES_API std::string TakeNotTaken();
+
+	// The first few properties a script set, each once - "ViewPreference.horizontalMeasurementUnits = MeasurementUnits.MILLIMETERS,
+	// ..." - "" for none. Told once; a script's run begins with none. The main thread only.
+	KES_API std::string TakeSets();
+
+	// The documents that had none of InDesign's own line-breaking (kinsoku) or spacing (mojikumi) sets, which were brought in
+	// because a script set a property to one of them, a line each with what is taken now - "" for none. An English InDesign makes
+	// documents without them. Told once; a script's run begins with none. The main thread only.
+	KES_API std::string TakeBroughtIn();
+
 	// WHAT INDESIGN HANDS A FUNCTION IT CALLS BACK - an event's listener is handed the event - lives for the call, and an
 	// object of that kind need not be found again by a reference (an event is in no collection). So the runner makes one of
 	// these around the call and makes the call's values ready through it: every object in them is held to the scope's end,

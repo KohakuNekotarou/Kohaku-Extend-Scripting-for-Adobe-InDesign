@@ -65,7 +65,7 @@
 #include "KESScriptFile.h"		// Given / HarmlessToo / Lines - the arguments and the answer app.kesValidateFile shares
 #include "KESAppLabel.h"
 #include "KESCommandEvents.h"	// AtTheTop / Quitting - when the person's warning may be shown
-#include "IKESUiReader.h"		// ShowImportProblems - the person's warning is the UI half's
+#include "IKESUiReader.h"		// Warn - the person's warning is the UI half's
 #include "CAlert.h"					// GetShowAlerts - whether InDesign shows alerts where the reading ran (read, never shown here)
 #include "KESCmdWatch.h"			// AnyScriptRunning - a warning waits for a script's end however long it runs
 #include "KESQuietDoc.h"			// a file opened with no window, and closed
@@ -426,7 +426,7 @@ uint32 AlertFired(void* /*refPtr*/)
 			gAlertText.clear();
 			InterfacePtr<IKESUiReader> ui(GetExecutionContextSession(), UseDefaultIID());
 			if (ui != nil)
-				ui->ShowImportProblems(text);
+				ui->Warn(text);
 		}
 	}
 	catch (...)

@@ -338,6 +338,13 @@ struct SinceSaved
 };
 std::map<IDataBase*, SinceSaved>	gSinceSaved;
 
+/** WHAT WAS NAMED WHILE NO TOOL CALL RAN (NamedOutsideCalls), by document: kept while a task start is held, from that document's own
+	start. The record of the calls cannot tell it: an object a call named, and a person moved afterwards, read as the call's
+	alone. Addresses, never followed; let go with gGeneration's, on the close signal. */
+std::map<IDataBase*, std::set<uint32> >	gOutsideCalls;
+const size_t kOutsideCallsKept = 20000;		///< objects a document; past it nothing more is kept, and those lines go unmarked
+std::map<IDataBase*, std::set<uint32> >	gOutsideLately;		///< of those, what TakeNamedOutsideCalls has not handed out yet
+
 /** The answer for the document closing now, taken before its entry went (ClearTouched): what is asked while it closes. */
 const void*	gClosingDb = nil;
 bool		gClosingChanged = true;
@@ -1253,6 +1260,29 @@ void CountGeneration(ICommand* cmd)
 }
 
 
+/** Keeps the objects a command names while no tool call runs (gOutsideCalls). Called with gMutex held. */
+void NoteOutsideCall(ICommand* cmd)
+{
+	if (!gKeep || gOwnWorkDepth > 0)
+		return;
+	const ClassID cls = ::GetClass(cmd);
+	if (cls == kCloneDocCmdBoss || IsPDFExport(cls) || OnlyShowsOrSaves(cls))
+		return;
+	std::unique_ptr<UIDList> labelled;
+	const UIDList* const items = ItemsOf(cmd, labelled);
+	IDataBase* const db = (items != nil) ? items->GetDataBase() : nil;
+	if (db == nil)
+		return;
+	std::set<uint32>& named = gOutsideCalls[db];
+	std::set<uint32>& lately = gOutsideLately[db];
+	for (int32 i = 0; i < items->Length() && named.size() < kOutsideCallsKept; ++i)
+	{
+		named.insert(items->At(i).Get());
+		lately.insert(items->At(i).Get());
+	}
+}
+
+
 /** The installed interceptor, or nil. Held so it can be deinstalled: the processor keeps a raw
 	pointer, so releasing this while installed would leave InDesign calling into freed memory.
 */
@@ -1343,6 +1373,8 @@ public:
 				{
 					CountGeneration(cmd);
 					NoteOwnWork(cmd);
+					if (!inCall)
+						NoteOutsideCall(cmd);
 				}
 
 				// THE LAYOUT VIEW ASKED TO MOVE (gViewMoves): the page a view shows, or where it stands and at what zoom, about to change.
@@ -1575,6 +1607,45 @@ void KESCmdWatch::KeepAcrossCalls(bool keep)
 {
 	std::lock_guard<std::mutex> lock(gMutex);
 	gKeep = keep;
+	if (!keep)
+	{
+		gOutsideCalls.clear();
+		gOutsideLately.clear();
+	}
+}
+
+
+/* NamedOutsideCalls
+*/
+bool KESCmdWatch::NamedOutsideCalls(IDataBase* db, uint32 uid)
+{
+	std::lock_guard<std::mutex> lock(gMutex);
+	const std::map<IDataBase*, std::set<uint32> >::const_iterator it = gOutsideCalls.find(db);
+	return it != gOutsideCalls.end() && it->second.count(uid) != 0;
+}
+
+
+/* TakeNamedOutsideCalls
+*/
+void KESCmdWatch::TakeNamedOutsideCalls(IDataBase* db, std::set<uint32>& named)
+{
+	named.clear();
+	std::lock_guard<std::mutex> lock(gMutex);
+	const std::map<IDataBase*, std::set<uint32> >::iterator it = gOutsideLately.find(db);
+	if (it == gOutsideLately.end())
+		return;
+	named.swap(it->second);
+	gOutsideLately.erase(it);
+}
+
+
+/* ForgetOutsideCalls
+*/
+void KESCmdWatch::ForgetOutsideCalls(IDataBase* db)
+{
+	std::lock_guard<std::mutex> lock(gMutex);
+	gOutsideCalls.erase(db);
+	gOutsideLately.erase(db);
 }
 
 
@@ -2336,6 +2407,8 @@ void KESCmdWatch::Shutdown()
 	gLookAheadPlaced  = 0;
 	gTouchedByUs.clear();
 	gGeneration.clear();
+	gOutsideCalls.clear();
+	gOutsideLately.clear();
 	gOwnWorkDepth = 0;
 }
 
@@ -2397,6 +2470,8 @@ void KESCmdWatch::ClearTouched(IDataBase* db)
 	gTouchedByUs.erase(db);
 	gGeneration.erase(db);		// the generation's address is no less reusable
 	gSinceSaved.erase(db);
+	gOutsideCalls.erase(db);
+	gOutsideLately.erase(db);
 }
 
 

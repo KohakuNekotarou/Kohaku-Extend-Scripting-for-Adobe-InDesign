@@ -423,6 +423,10 @@ enum KESScriptMembers
 	e_KESTaskChanges				= 'eKIC',	// C=Changes - app.kesTaskChanges(): every value since the task start (KESValuesTool)
 	e_KESTaskLooks				= 'eKIL',	// L=Looks - document.kesTaskLooks([pages][, to]) (KESTaskCompareDom)
 	e_KESTaskStories				= 'eKIY',	// Y=storY - document.kesTaskStories()
+	e_KESTaskCompare				= 'eKIp',	// p=Part - document.kesTaskCompare(items) (KESTaskPart); its argument is p_KESContentItems
+	p_KESTaskFrom				= 'pKFV',	// V=an earlier Version - the document kesTaskCompare and kesTaskPutBack take for the task start (an argument)
+	e_KESTaskPutBack				= 'eKIb',	// b=Back - document.kesTaskPutBack(items)
+	e_KESTaskKeep				= 'eKIK',	// K=Keep - document.kesTaskKeep(items): its argument is p_KESContentItems
 	p_KESTaskPages				= 'pKEy',	// y=anY pages named - the ones kesTaskLooks compares; its to is p_KESExportTo
 	p_KESMiniSaveInterval		= 'pKIv',	// v=interVal - document / app.kesMiniSaveInterval (KESMiniSave)
 	p_KESSpotChannels			= 'pKIp',	// p=plates - image.kesSpotChannels (KESItemFacts)
@@ -634,6 +638,18 @@ enum KESScriptMembers
 	p_KESIncludeHarmless			= 'pKEV',	// V=Verbose - kesCheckFile's second argument, "kes include harmless"
 	// A file checked against InDesign's own IDML schema (KESValidateFile), tag E. Its arguments are kesCheckFile's.
 	e_KESValidateFile			= 'eKEV',	// V=Validate - app.kesValidateFile(file, [includeHarmless])
+	// Page items bent along a line (KESBend), tag W. kesBendAlong's stretch and offset are kesPlot's and
+	//  kesOffsetPath's (p_KESPlotStretch, p_KESOffsetAmount).
+	e_KESBendAlong				= 'eKWb',	// b=bend - pageItem.kesBendAlong(line[, stretch[, level[, offset[, flip[, twist]]]]])
+	e_KESBendAgain				= 'eKWa',	// a=again - pageItem.kesBendAgain([force])
+	e_KESUnbend					= 'eKWu',	// u=unbend - pageItem.kesUnbend([force])
+	e_KESBendAllAgain			= 'eKWA',	// A=All again - document.kesBendAllAgain()
+	p_KESBent					= 'pKWB',	// B=Bent - pageItem.kesBent
+	p_KESBendLine				= 'pKWL',	// L=Line - the line bent along (an argument, "kes line"; 'pKWl' is kesSolid's light)
+	p_KESBendLevel				= 'pKWv',	// v=leVel - what of the item lies on the line (an argument, "kes level")
+	p_KESBendFlip				= 'pKWi',	// i=flIp - the line followed from its end (an argument, "kes flip")
+	p_KESBendTwist				= 'pKWw',	// w=tWist - half turns about the line (an argument, "kes twist")
+	p_KESBendForce				= 'pKWF',	// F=Force - a change by hand written over (an argument of both, "kes force")
 	// XSLT 3.0 and XQuery 3.1 over files (KESXsltDom), tag E. "kes source", "kes to" and "kes parameters" are other methods' too,
 	//  with their codes.
 	e_KESXSLT					= 'eKEX',	// X=Xslt - app.kesXSLT(source, [stylesheet], [to], [parameters])
@@ -641,12 +657,23 @@ enum KESScriptMembers
 	e_KESXQuery					= 'eKEQ',	// Q=xQuery - app.kesXQuery(source, query, [to], [parameters])
 	p_KESXQueryText				= 'pKEQ',	// Q=Query - it (an argument, "kes query text"; "kes query" is document.kesQuery's name)
 	p_KESXSLTMessages			= 'pKEX',	// X=Xslt messages - app.kesXSLTMessages
+	// What is in a PDF (KESPdfAsk), tag E. "kes file" and "kes pages" are other methods' too, with their codes.
+	e_KESReadPDF				= 'eKEP',	// P=Pdf - app.kesReadPDF(file, question, [pages], [password])
+	p_KESPDFQuestion			= 'pKEq',	// q=question - it (an argument, "kes question")
+	p_KESPDFPassword			= 'pKEZ',	// Z=what the file is sealed with - it (an argument, "kes password")
 	// An XML document checked against its DTD or a schema (KESXmlCheck), tag E.
 	e_KESValidateXML			= 'eKEM',	// M=xMl - app.kesValidateXML(source, [schema])
 	p_KESKeepLines				= 'pKEz',	// z=their words Zealously kept - book / document.kesUpdateReferences' argument, "kes keep lines"
 	p_KESSchema					= 'pKEM',	// M=scheMa - it (an argument, "kes schema")
 	// An XML made of a document, held against the document (KESXmlMatch), tag E.
-	e_KESCompareXML				= 'eKEW'	// W=With the XML - document.kesCompareXML(source)
+	e_KESCompareXML				= 'eKEW',	// W=With the XML - document.kesCompareXML(source)
+	// A PDF exported with settings of its own (KESExportPdf), and a picture out of a PDF (KESPdfAsk), tag E. "kes to" is p_KESExportTo's.
+	e_KESExportPDF				= 'eKEE',	// E=Export - document / book.kesExportPDF(to, [settings], [preset], [interactive])
+	p_KESPDFSettings			= 'pKEE',	// E=its sEttings (an argument, "kes settings")
+	p_KESPDFPreset				= 'pKED',	// D=the preset it begins from, Distiller's word (an argument, "kes preset")
+	p_KESInteractive			= 'pKEJ',	// J=what Jumps when pressed (an argument, "kes interactive")
+	e_KESExportPDFPicture		= 'eKEG',	// G=Graphic - app.kesExportPDFPicture(file, picture, to, [password])
+	p_KESPDFPicture				= 'pKET'	// T=which picTure (an argument, "kes which picture")
 };
 
 #endif // __KESScriptingDefs_h__

@@ -38,6 +38,12 @@ inline const std::vector<Trap>& All()
 		{ "book bookcontent", "bookcontents chapter chapters",
 		  "bookContents.add(file, at) puts the chapter AFTER the chapter of that index: 0 is second place; left out or -1 is the end. To have it "
 		  "first, add it, then bookContents[i].move(LocationOptions.AT_BEGINNING)." },
+		{ "document book pdfexportpreference pdfexportpreset", "exportfile pdf preset pagerange settings",
+		  "exportFile with a PDF preset still takes pageRange, viewPDF and useSecurity from app.pdfExportPreferences - a range an export before it "
+		  "left there writes those pages alone - and leaves the preset's values in them. kesExportPDF(file, {pageRange: \"1-3\"}, preset) takes the "
+		  "settings of one export and puts everything back." },
+		{ "application font", "fonts itembyname isvalid status missing installed",
+		  "app.fonts.itemByName(name).isValid is true for a font that is not there: ask .status == FontStatus.INSTALLED." },
 		{ "cell table row column", "overflows overset overflow",
 		  "cell.overflows read right after an edit of the same script can be the answer from before it: document.recompose() first." },
 		{ "document textframe", "overflows overset overflow anchored inline textframes",

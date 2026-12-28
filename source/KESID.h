@@ -109,7 +109,8 @@ DECLARE_PMID(kInterfaceIDSpace, IID_IKESREPEATCONTROL, kKESPrefix + 5)
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESCLICKCONTROL, kKESPrefix + 6)
 // What kKESTouchedBoss is asked for by: Adobe's IDatabaseObserver, which has no IID of its own.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESTOUCHED, kKESPrefix + 7)
-// next free InterfaceID: kKESPrefix + 7 (to + 127)
+// (+ 8 is IID_IKESXSLTEXPORT - KESDoorID.h)
+// next free InterfaceID: kKESPrefix + 9 (to + 127)
 
 // MessageIDs:
 // "A person applied a style the recent actions recorded" - no payload; the UI half asks IKESRepeatControl.
@@ -175,7 +176,9 @@ DECLARE_PMID(kImplementationIDSpace, kKESXsltImportPrefsImpl, kKESPrefix + 31)
 // A DTD in many files in InDesign's own XML import - KESXmlEntities.cpp.
 DECLARE_PMID(kImplementationIDSpace, kKESXmlAcquirerImpl, kKESPrefix + 32)
 DECLARE_PMID(kImplementationIDSpace, kKESXmlEntityResolverImpl, kKESPrefix + 33)
-// next free ImplementationID: kKESPrefix + 34 (to + 127)
+// XSLT 2.0 and 3.0 on InDesign's own XML export - KESXsltExport.cpp.
+DECLARE_PMID(kImplementationIDSpace, kKESXsltExportImpl, kKESPrefix + 34)
+// next free ImplementationID: kKESPrefix + 35 (to + 127)
 
 /** The icon a .py has in the Scripts panel (KES.fr; the runner's GetFileIcon): PNGA / PNGAD at 16, +kHIDPIIconOffset
 	at 32, +kHIDPIIconOffset150 at 24, and SVGA / SVGAD. The only picture this half of the plug-in carries. */
@@ -191,12 +194,23 @@ DECLARE_PMID(kScriptInfoIDSpace, kKESTaskLooksMethodScriptElement, kKESPrefix + 
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStoriesMethodScriptElement, kKESPrefix + 2)	// document.kesTaskStories()
 DECLARE_PMID(kScriptInfoIDSpace, kKESCheckReferencesMethodScriptElement, kKESPrefix + 3)		// book / document.kesCheckReferences() (KESCheckReferences)
 DECLARE_PMID(kScriptInfoIDSpace, kKESUpdateReferencesMethodScriptElement, kKESPrefix + 4)	// book / document.kesUpdateReferences()
+DECLARE_PMID(kScriptInfoIDSpace, kKESBendAlongMethodScriptElement, kKESPrefix + 5)		// pageItem.kesBendAlong (KESBend)
+DECLARE_PMID(kScriptInfoIDSpace, kKESBendAgainMethodScriptElement, kKESPrefix + 6)		// pageItem.kesBendAgain
+DECLARE_PMID(kScriptInfoIDSpace, kKESUnbendMethodScriptElement, kKESPrefix + 7)		// pageItem.kesUnbend
+DECLARE_PMID(kScriptInfoIDSpace, kKESBendAllAgainMethodScriptElement, kKESPrefix + 8)		// document.kesBendAllAgain
+DECLARE_PMID(kScriptInfoIDSpace, kKESBentPropertyScriptElement, kKESPrefix + 9)		// pageItem.kesBent
 DECLARE_PMID(kScriptInfoIDSpace, kKESXSLTMethodScriptElement, kKESPrefix + 10)			// app.kesXSLT() (KESXsltDom)
 DECLARE_PMID(kScriptInfoIDSpace, kKESXQueryMethodScriptElement, kKESPrefix + 11)			// app.kesXQuery()
 DECLARE_PMID(kScriptInfoIDSpace, kKESXSLTMessagesPropertyScriptElement, kKESPrefix + 12)	// app.kesXSLTMessages
 DECLARE_PMID(kScriptInfoIDSpace, kKESValidateXMLMethodScriptElement, kKESPrefix + 13)		// app.kesValidateXML() (KESXmlCheck)
 DECLARE_PMID(kScriptInfoIDSpace, kKESCompareXMLMethodScriptElement, kKESPrefix + 14)		// document.kesCompareXML() (KESXmlMatch)
-// next free ScriptInfoID: kKESPrefix + 5, then + 15 (to + 255: both halves' - the UI half declares none)
+DECLARE_PMID(kScriptInfoIDSpace, kKESTaskCompareMethodScriptElement, kKESPrefix + 15)		// document.kesTaskCompare() (KESTaskPart)
+DECLARE_PMID(kScriptInfoIDSpace, kKESTaskPutBackMethodScriptElement, kKESPrefix + 16)		// document.kesTaskPutBack()
+DECLARE_PMID(kScriptInfoIDSpace, kKESReadPDFMethodScriptElement, kKESPrefix + 17)		// app.kesReadPDF() (KESPdfAsk)
+DECLARE_PMID(kScriptInfoIDSpace, kKESExportPDFMethodScriptElement, kKESPrefix + 18)		// document / book.kesExportPDF() (KESExportPdf)
+DECLARE_PMID(kScriptInfoIDSpace, kKESExportPDFPictureMethodScriptElement, kKESPrefix + 19)	// app.kesExportPDFPicture() (KESPdfAsk)
+DECLARE_PMID(kScriptInfoIDSpace, kKESTaskKeepMethodScriptElement, kKESPrefix + 20)		// document.kesTaskKeep() (KESTaskPart)
+// next free ScriptInfoID: kKESPrefix + 21 (to + 255: both halves' - the UI half declares none)
 
 // app.kesTaskStart() / document.kesTaskStart() - takes the task-start copy (KESScriptingDefs.h says why it is a method).
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStartMethodScriptElement, kKESOldBand1Prefix + 10)

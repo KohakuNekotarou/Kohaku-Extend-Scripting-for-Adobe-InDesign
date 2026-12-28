@@ -67,6 +67,7 @@
 #define __KESCmdWatch_h__
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -113,6 +114,18 @@ namespace KESCmdWatch
 		The ring (40,000 commands) still rotates the oldest out; a window that begins in what was rotated out is still
 		 told so by Evidence. */
 	void KeepAcrossCalls(bool keep);
+
+	/** Whether a command named this object while no tool call ran - a person's, a script's of theirs, InDesign's own - since the
+		document's task start was taken. Known only while one is held. What a call named and a person moved afterwards is in
+		both: the calls' record alone (Evidence) says the call. */
+	KES_API bool NamedOutsideCalls(IDataBase* db, uint32 uid);
+
+	/** The objects named so since the last time this was asked for the document, and no longer (2026-12-27): what moved between two
+		calls, by name. Known only while a task start is held; from the main thread. */
+	KES_API void TakeNamedOutsideCalls(IDataBase* db, std::set<uint32>& named);
+
+	/** Lets go of that for one document: its task start is taken now. */
+	void ForgetOutsideCalls(IDataBase* db);
 
 	/** Records page items a call's dirty window saw WRITTEN that no command of the call named (KIDMCPDirtyWatch::
 		ScriptWindow::Written), under a mark of their own - "no command (written in the window)" (2026-10-13). A group's

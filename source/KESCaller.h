@@ -49,8 +49,10 @@ public:
 	virtual bool ToolCallRunning() const = 0;
 
 	/** nil while nothing is held back. Else what runs now may not read what another program left - its text on the clipboard:
-		the words for the refusal, kept by the caller. MAIN THREAD ONLY. */
-	virtual const char* HeldBack() const = 0;
+		the words for the refusal, kept by the caller. What a call's script left to run later - an event's listener, an idle task -
+		may be held back as the call was. MAIN THREAD ONLY.
+		@param engine IN the name of the script engine that asks (UTF-8); empty when it is not known. */
+	virtual const char* HeldBack(const std::string& engine) const = 0;
 
 	/** Whether a top-level window (an HWND) is one the caller draws over InDesign - not InDesign's. Any thread. */
 	virtual bool IsOwnWindow(void* hwnd) const = 0;
@@ -98,7 +100,7 @@ namespace KESCaller
 	bool CallInFlight();
 	bool PressPending();
 	bool ToolCallRunning();
-	const char* HeldBack();
+	const char* HeldBack(const std::string& engine);
 	bool IsOwnWindow(void* hwnd);
 
 	/** IKESCaller::ShowCommandLog; with no host: false, and why says whose window it is. */

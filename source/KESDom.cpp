@@ -2487,7 +2487,7 @@ bool DescribeAdditions(IScriptInfoManager* info,
 	static const struct { const char* fName; const char* fTool; } kAlsoATool[] = {
 		{ "kesXPath", "xpath" }, { "kesQuery", "sql" }, { "kesMissingGlyphs", "proof" }, { "kesMissingMarkGlyphs", "proof" },
 		{ "kesSpellingErrors", "proof" }, { "kesKeepsViolation", "proof" }, { "kesHyphenationViolation", "proof" },
-		{ "kesDuplicateItems", "proof" }, { "kesShortBleeds", "proof" }, { "kesTaskStories", "task_diff" }, { "kesTaskLooks", "task_diff" }, { "kesGraphicFonts", "proof" }, { "kesMissingFonts", "proof" }, { "kesPlugInsWithData", "proof" }, { "kesOutOfDate", "proof" },
+		{ "kesDuplicateItems", "proof" }, { "kesShortBleeds", "proof" }, { "kesTaskStories", "task_diff" }, { "kesTaskLooks", "task_diff" }, { "kesTaskCompare", "task_diff" }, { "kesTaskPutBack", "task_diff" }, { "kesTaskKeep", "task_diff" }, { "kesGraphicFonts", "proof" }, { "kesMissingFonts", "proof" }, { "kesPlugInsWithData", "proof" }, { "kesOutOfDate", "proof" },
 		{ "kesCheckReferences", "proof book=" }, { "kesTrial", "run_python trial=true" }, { "kesTaskChanges", "task_diff" },
 		{ "kesExportWebP", "document action=export" },
 		{ "kesExportTIFF", "document action=export" }, { "kesExportSVG", "document action=export" } };
@@ -2659,6 +2659,80 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 	//  collection, resolved to Document) find=add, and the trailing "()" of a method is
 	//  dropped. A left half that is no object falls through to the ordinary search of the
 	//  whole string, which then says what nearly matched.
+	// AND SEVERAL AT ONCE (2026-12-27, a benchmark: "Behaviors.add|GotoNextPageBehavior|printableInPdf" was read as members of
+	//  Behaviors, all of it, and the seven names that are none were passed over): each alternative with a dot is asked of its own
+	//  object, one without of the object before it, and what is found on none of them is searched everywhere.
+	if (find.find('|') != std::string::npos && find.find('.') != std::string::npos && find.find(' ') == std::string::npos)
+	{
+		std::vector<std::pair<std::string, std::vector<std::string> > > asked;		// an object, and what is asked of it
+		std::vector<std::string> rest;
+		std::istringstream alternatives(find);
+		for (std::string one; std::getline(alternatives, one, '|');)
+		{
+			if (one.size() > 2 && one.compare(one.size() - 2, 2, "()") == 0)
+				one.resize(one.size() - 2);
+			if (one.empty())
+				continue;
+			const size_t dot = one.rfind('.');
+			if (dot == std::string::npos || dot == 0 || dot + 1 >= one.size())
+			{
+				if (asked.empty())
+					rest.push_back(one);
+				else
+					asked.back().second.push_back(one);
+				continue;
+			}
+			const size_t before = one.rfind('.', dot - 1);
+			const size_t from = (before == std::string::npos) ? 0 : before + 1;
+			const std::string left = one.substr(from, dot - from), member = one.substr(dot + 1);
+			if (asked.empty() || asked.back().first != left)
+				asked.push_back(std::make_pair(left, std::vector<std::string>()));
+			asked.back().second.push_back(member);
+		}
+		const auto joined = [](const std::vector<std::string>& words) {
+			std::string all;
+			for (size_t i = 0; i < words.size(); ++i)
+				all += (i > 0 ? "|" : "") + words[i];
+			return all;
+		};
+		std::string answer;
+		for (size_t i = 0; i < asked.size(); ++i)
+		{
+			const std::string members = joined(asked[i].second);
+			std::string scoped;
+			if (!DescribeObject(info, manager, context, asked[i].first, members, scoped))
+			{
+				rest.insert(rest.end(), asked[i].second.begin(), asked[i].second.end());
+				continue;
+			}
+			// (the answer's head repeats the words asked for, in quotes: that is not finding them)
+			std::string found = Lowered(scoped);
+			const std::string echo = "\"" + Lowered(members) + "\"";
+			for (size_t at = found.find(echo); at != std::string::npos; at = found.find(echo))
+				found.erase(at, echo.size());
+			std::vector<std::string> here;
+			for (size_t m = 0; m < asked[i].second.size(); ++m)
+				(found.find(Lowered(asked[i].second[m])) != std::string::npos ? here : rest).push_back(asked[i].second[m]);
+			if (here.empty())
+				continue;
+			// (asked again without what it has not: its head then names what it answers)
+			if (here.size() < asked[i].second.size() && !DescribeObject(info, manager, context, asked[i].first, joined(here), scoped))
+				continue;
+			answer += (answer.empty() ? "" : "\n\n") + std::string("object=") + asked[i].first + " find=" + joined(here) + "\n" + scoped;
+		}
+		if (!answer.empty())
+		{
+			std::string everywhere;
+			if (!rest.empty() && DescribeFind(info, manager, context, joined(rest), everywhere))
+				answer += "\n\nfind=" + joined(rest) + ", in the whole DOM\n" + everywhere;
+			out = answer;
+			WithoutRefrain(out);
+			UnitNote(out, context);
+			Cap(out, context, find);
+			return true;
+		}
+	}
+
 	const size_t lastDot = find.rfind('.');
 	if (lastDot != std::string::npos && lastDot > 0 && lastDot + 1 < find.size()
 		&& find.find(' ') == std::string::npos)

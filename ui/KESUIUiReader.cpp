@@ -163,7 +163,7 @@ public:
 	virtual void RecentActions(std::vector<KESRecentAction>& out);
 	virtual bool RepeatRecentAction(int32 number, std::string& why);
 	virtual bool WatchActions(bool on, std::string& why);
-	virtual void ShowImportProblems(const std::string& text);
+	virtual void Warn(const std::string& text);
 
 	virtual bool DocumentHasWindow(IDataBase* db);
 	virtual bool PanelBox(uint32 widgetID, int32& left, int32& top, int32& right, int32& bottom, std::string& why);
@@ -1223,9 +1223,9 @@ bool KESUIUiReader::WatchActions(bool on, std::string& why)
 	return KESUIRepeat::Turn(on, why);
 }
 
-/* What InDesign skipped reading an IDML or a snippet (2026-12-17) - the model half asks once InDesign is at the top of its event
-   loop (KESImportProblems). */
-void KESUIUiReader::ShowImportProblems(const std::string& text)
+/* A warning the model half has for the person (KESImportProblems, KESXsltExport) - asked for once InDesign is at the top of its event
+   loop. */
+void KESUIUiReader::Warn(const std::string& text)
 {
 	PMString said;
 	said.SetUTF8String(text);

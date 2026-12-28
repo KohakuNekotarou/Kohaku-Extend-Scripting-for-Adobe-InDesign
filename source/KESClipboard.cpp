@@ -497,7 +497,7 @@ bool KESClipboard::DoorMayHaveText()
 	return TextIsOurs();
 }
 
-bool KESClipboard::ScriptReadText(std::string& outUtf8, bool& outHadText, std::string& why)
+bool KESClipboard::ScriptReadText(const std::string& engine, std::string& outUtf8, bool& outHadText, std::string& why)
 {
 	outUtf8.clear();
 	outHadText = false;
@@ -505,7 +505,7 @@ bool KESClipboard::ScriptReadText(std::string& outUtf8, bool& outHadText, std::s
 	//  KIDMCPOutside.h; asked through KESCaller since 2026-12-21): what a person copied in another program - a password, a
 	//  letter - is not handed to the client. A script the person runs themselves reads whatever is there, as before - and so
 	//  does every script when no caller is there (KES without its host).
-	const char* const heldBack = KESCaller::HeldBack();
+	const char* const heldBack = KESCaller::HeldBack(engine);
 	if (heldBack != nil && !TextIsOurs())
 	{
 		why = std::string("the clipboard's text was not read - it was copied in another program (") + OwnerText() + "), and "

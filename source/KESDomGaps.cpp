@@ -65,7 +65,8 @@
 #include "IStyleUtils.h"			// CreateEditStyleCmd - the root style edited as Preferences' OK edits it
 #include "ITextAttrClassID.h"		// the composer attribute's ClassID (kTextAttrComposerBoss)
 #include "ITextAttributes.h"		// a style's and a workspace's attributes
-#include "AttributeBossList.h"		// the root style's fonts in one edit (RootStyleTakesBasicFont)
+#include "AttributeBossList.h"		// the root style's attributes in one edit (RootStyleTakesBasicStart)
+#include "CJKID.h"					// kTAKinsokuTableBoss, kTAMojikumiTableBoss
 #include "IWorkspace.h"				// the application's workspace (app.kesDefaultComposer)
 #include "ICommandSequence.h"		// one undo step on a document
 #include "TextAttrID.h"				// kTextAttrComposerBoss, kApplyTextAttrToWorkspaceCmdBoss
@@ -1266,12 +1267,12 @@ ErrorCode KESDomGaps::AccessDefaultComposer(IScriptRequestData* data, IScript* s
 	return kSuccess;
 }
 
-/* document new font= (2026-12-17, a tryout's second point): the root paragraph style given the font [Basic Paragraph] holds.
+/* document new font= (2026-12-17, a tryout's second point): the root paragraph style given what [Basic Paragraph] starts text in.
    paragraphStyles.add() with no basedOn bases a style on the root, [No Paragraph Style], which kept the application's Minion
    Pro under a document made in Kozuka Mincho - the Japanese set in such a style showed as pink boxes. A script may not edit
    the root style (error 516, "Invalid request on a root style"); edited as AccessDefaultComposer edits it, through
    IStyleUtils::CreateEditStyleCmd. [Basic Paragraph] found by its key, as IEndnoteSettings.h finds it. */
-ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
+ErrorCode KESDomGaps::RootStyleTakesBasicStart(IDocument* doc, std::string& why)
 {
 	const UIDRef workspace = (doc != nil) ? doc->GetDocWorkSpace() : UIDRef();
 	IDataBase* const db = workspace.GetDataBase();
@@ -1287,8 +1288,6 @@ ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
 		return kFailure;
 	}
 	InterfacePtr<ITextAttributes> basic(db, basicUID, UseDefaultIID());
-	InterfacePtr<const IPMUnknown> family((basic != nil) ? basic->QueryByClassID(kTextAttrFontUIDBoss, IID_IUNKNOWN) : nil);
-	InterfacePtr<const IPMUnknown> face((basic != nil) ? basic->QueryByClassID(kTextAttrFontStyleBoss, IID_IUNKNOWN) : nil);
 	if (basic == nil)
 	{
 		why = "[Basic Paragraph]'s attributes could not be had";
@@ -1296,7 +1295,19 @@ ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
 	}
 	// A style holds what differs from the one it is based on - for [Basic Paragraph] the root itself. A font whose face is named as the
 	//  root's is (Arial Regular over Minion Pro Regular) is held as a family alone, and one that is the root's own not at all.
-	if (family == nil && face == nil)
+	const ClassID starts[] = { kTextAttrFontUIDBoss, kTextAttrFontStyleBoss, kTextAttrComposerBoss, kTextAttrPairKernMethodBoss,
+							   kTAKinsokuTableBoss, kTAMojikumiTableBoss };
+	AddAttributeList taken(new AttributeBossList);
+	bool any = false;
+	for (const ClassID& one : starts)
+	{
+		InterfacePtr<const IPMUnknown> held(basic->QueryByClassID(one, IID_IUNKNOWN));
+		if (held == nil)
+			continue;
+		taken->ApplyAttribute(held, one);
+		any = true;
+	}
+	if (!any)
 		return kSuccess;
 	InterfacePtr<IStyleInfo> rootInfo(db, rootUID, UseDefaultIID());
 	Utils<IStyleUtils> styleUtils;
@@ -1311,13 +1322,8 @@ ErrorCode KESDomGaps::RootStyleTakesBasicFont(IDocument* doc, std::string& why)
 		why = "InDesign has an error pending from something before this, so no command is run";
 		return kFailure;
 	}
-	// The family and its face together, one command: a style's attributes are shared, not copied (AttributeBossList.h).
-	AddAttributeList fonts(new AttributeBossList);
-	if (family != nil)
-		fonts->ApplyAttribute(family, kTextAttrFontUIDBoss);
-	if (face != nil)
-		fonts->ApplyAttribute(face, kTextAttrFontStyleBoss);
-	InterfacePtr<ICommand> edit(styleUtils->CreateEditStyleCmd(rootInfo, fonts, RemoveAttributeList()));
+	// All together, one command: a style's attributes are shared, not copied (AttributeBossList.h).
+	InterfacePtr<ICommand> edit(styleUtils->CreateEditStyleCmd(rootInfo, taken, RemoveAttributeList()));
 	const ErrorCode result = (edit != nil) ? CmdUtils::ProcessCommand(edit) : kFailure;
 	if (result != kSuccess)
 	{

@@ -12,7 +12,7 @@
 // General includes:
 #include "PMLocaleIds.h"
 #include "ObjectModelTypes.fh"
-#include "ShuksanID.h"			// IID_ISTARTUPSHUTDOWN / kCMainThreadStartupShutdownProviderImpl
+#include "ShuksanID.h"			// IID_ISTARTUPSHUTDOWN / kCMainThreadStartupShutdownProviderImpl; kUtilsBoss
 #include "BuildNumber.h"
 #include "PlugInModel_UIAttributes.h"	// kModelPlugIn
 #include "ScriptInfoTypes.fh"	// VersionedScriptElementInfo / Property / Provider
@@ -1859,6 +1859,84 @@ resource VersionedScriptElementInfo(1)
 				p_KESTurnDistance, "kes distance", "How far the eye is from the shape's middle, in the script's units (a string such as \"300mm\" too): what is nearer is seen larger. 0 when left out: from endlessly far.", UnitDefaultType( 0 ), kOptional,
 			}
 		}
+		// Page items bent along a line (KESBend): a path item, or a group's, laid along another item's path - its shape
+		//  as it was kept in its label, so that it can be bent anew and unbent.
+		Provider
+		{
+			kKESScriptProviderBoss,
+			{
+				Object{ kPageItemObjectScriptElement },
+				Method{ kKESBendAlongMethodScriptElement },
+				Method{ kKESBendAgainMethodScriptElement },
+				Method{ kKESUnbendMethodScriptElement },
+				Property{ kKESBentPropertyScriptElement, kReadOnly },
+			}
+		}
+		Provider
+		{
+			kKESScriptProviderBoss,
+			{
+				Object{ kDocumentObjectScriptElement },
+				Method{ kKESBendAllAgainMethodScriptElement },
+			}
+		}
+		Method
+		{
+			kKESBendAlongMethodScriptElement,
+			e_KESBendAlong,
+			"kes bend along",				// name -> word.kesBendAlong(arc)   /   score.kesBendAlong(circle, true, 0)
+			"Bends this item along another item's path, as an art brush does: its left edge goes to where the line begins, its right edge to where the line ends, and what stands up in it stands off the line. The item is one with a path of its own, or a group of such items (a word made into outlines, a drawing): a group is bent as one thing. Text and pictures are not bent - make outlines of text first (createOutlines). THE ITEM REMEMBERS ITS SHAPE (its label kesBend): bent again, along the same line or another, the shape it had before the first bend is what is bent, and kesUnbend gives it back. A path changed by hand since is the new shape. The line stays as it is and may be moved or redrawn: kesBendAgain follows it. On a closed line the item goes round; at a line's corner it turns little by little. One undo step.",
+			Int32Type, "the number of points the paths have afterwards",
+			{
+				p_KESBendLine, "kes line", "The line to bend along: another page item of the same spread with a path of its own - a line, a curve, a circle, a frame. Of a compound path, the first path.", ObjectType( kPageItemObjectScriptElement ), kRequired,
+				p_KESPlotStretch, "kes stretch", "true (when left out): the item is made as wide as the line is long; its height stays. false: it keeps its width, and runs on straight past the end of an open line that is shorter.", BoolDefaultType( kTrue ), kOptional,
+				p_KESBendLevel, "kes level", "What of the item lies on the line: 0 its bottom, 0.5 its middle (when left out), 1 its top. A number past these stands it off the line: -0.5 half its height above it.", RealDefaultType( 0.5 ), kOptional,
+				p_KESOffsetAmount, "kes offset", "How far along the line the item begins, in the script's units (a string such as \"10mm\" too). 0 when left out.", UnitDefaultType( 0 ), kOptional,
+				p_KESBendFlip, "kes flip", "true: the item stands on the line's other side - an open line is followed from its end to its beginning, and round a closed one it stands inside. false when left out: a closed line is followed clockwise, however it was drawn, and the item stands outside it, as text on a path does.", BoolDefaultType( kFalse ), kOptional,
+				p_KESBendTwist, "kes twist", "How many half turns the item makes about the line on the line's whole length, seen from above: 0 when left out; 1 on a closed line makes a Moebius band.", RealDefaultType( 0 ), kOptional,
+			}
+		}
+		Method
+		{
+			kKESBendAgainMethodScriptElement,
+			e_KESBendAgain,
+			"kes bend again",				// name -> word.kesBendAgain()
+			"Bends this item (or the bent items of a group) anew along its line as the line is now - after the line was moved, redrawn or made longer - from the shape it remembers, the way kesBendAlong was told. An item moved or turned since comes back to its line; one made larger stays as much larger. Refused when the line is gone, and when the item's path was changed by hand since. A copy of an item and its line follows the copied line. One undo step; nothing is written when it fits its line already.",
+			Int32Type, "the number of points the paths have afterwards",
+			{
+				p_KESBendForce, "kes force", "true: a change made to the path by hand since is written over. false when left out.", BoolDefaultType( kFalse ), kOptional,
+			}
+		}
+		Method
+		{
+			kKESUnbendMethodScriptElement,
+			e_KESUnbend,
+			"kes unbend",					// name -> word.kesUnbend()
+			"Gives this item (or the bent items of a group) the shape it had before kesBendAlong, to the last digit, and forgets the bend. It comes back where it stood - or, when it was moved since, as far from there as it was moved. Refused when the path was changed by hand since. One undo step.",
+			Int32Type, "the number of points the paths have afterwards",
+			{
+				p_KESBendForce, "kes force", "true: a change made to the path by hand since is written over. false when left out.", BoolDefaultType( kFalse ), kOptional,
+			}
+		}
+		Method
+		{
+			kKESBendAllAgainMethodScriptElement,
+			e_KESBendAllAgain,
+			"kes bend all again",			// name -> app.activeDocument.kesBendAllAgain()
+			"kesBendAgain for every bent item of the document, parent pages too - for one key, after lines were moved. A line that is bent itself goes before what is bent along it. An item that cannot be bent again is left as it is and named in the answer: its line is gone, it is locked, its path was changed by hand. Items anchored in text are not looked at. One undo step.",
+			VariableArrayType( kVariableLength ){ VariableArrayType( 2 ){ VariableType{ ObjectType( kAnyObjectScriptElement ), StringType } } }, "[[the item, why it was not bent again], ...] - empty when every one was",
+			{}
+		}
+		Property
+		{
+			kKESBentPropertyScriptElement,
+			p_KESBent,
+			"kes bent",						// name -> pageItem.kesBent
+			"Whether this item was bent along a line (kesBendAlong) and remembers the shape it had - for a group, whether anything in it does.",
+			BoolType,
+			{}
+			kNoAttributeClass,
+		}
 		// group.kesSolid (KESFormulaPath::Solid): a group's own path items take a solid's parts - so on Group alone.
 		Provider
 		{
@@ -2393,6 +2471,21 @@ resource VersionedScriptElementInfo(1)
 			{
 			}
 		}
+		// A PDF WITH SETTINGS OF ITS OWN (KESExportPdf).
+		Method
+		{
+			kKESExportPDFMethodScriptElement,
+			e_KESExportPDF,
+			"kes export p d f",				// name -> document.kesExportPDF(File("C:/out/a.pdf"), { pageRange: "1-3", bleedTop: "3mm" }, "[PDF/X-4:2008 (Japan)]")
+			"Exports this document or book to a PDF with settings of this export's own, and returns the File written; a file there already is replaced. The settings go by the names of app.pdfExportPreferences, and every one not given is the preset's, or without a preset what the next export would start from. pageRange is all pages, and viewPDF, useSecurity, preserveInDesignEditingCapabilities and exportHiddenSpread are false, unless given. The person's own settings are as they were afterwards, which exportFile does not see to: a preset given to it leaves its values there. A setting InDesign does not take beside the others is thrown with its name, and nothing is exported. A name InDesign has for nothing at all is dropped by InDesign before it is read here - mind the spelling. No undo step in the document. Without this plug-in it is undefined.",
+			FileType, "the file written",
+			{
+				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. Its folder must be there.", VariableType { FileType, StringType }, kRequired,
+				p_KESPDFSettings, "kes settings", "The settings, by the names of app.pdfExportPreferences - of app.interactivePDFExportPreferences for an interactive PDF: { pageRange: \"2-5\", exportReaderSpreads: true, colorBitmapSamplingDPI: 150 }.", AnyType, kOptional,
+				p_KESPDFPreset, "kes preset", "The preset it begins from: its name, or a PDFExportPreset. For a PDF for print alone.", VariableType { StringType, ObjectType( kPDFExportStyleObjectScriptElement ) }, kOptional,
+				p_KESInteractive, "kes interactive", "true: an interactive PDF (ExportFormat.INTERACTIVE_PDF), whose buttons, movies and page transitions work. false (when left out): one for print.", BoolDefaultType( kFalse ), kOptional,
+			}
+		}
 		Method
 		{
 			kKESCheckReferencesMethodScriptElement,
@@ -2422,6 +2515,7 @@ resource VersionedScriptElementInfo(1)
 				Object{ kDocumentObjectScriptElement },
 				Method{ kKESCheckReferencesMethodScriptElement },
 				Method{ kKESUpdateReferencesMethodScriptElement },
+				Method{ kKESExportPDFMethodScriptElement },
 			}
 		}
 		// One spread's alone: what a person at a layout asks of "this spread".
@@ -4775,6 +4869,15 @@ resource VersionedScriptElementInfo(2)
 			{
 				Object{ kDocumentObjectScriptElement },
 				Property{ kKESDocNamePropertyScriptElement, kReadWrite },
+			}
+		}
+		// What a bent item remembers is in its label, which IDML carries (kesBent).
+		Provider
+		{
+			kNotSupported,
+			{
+				Object{ kPageItemObjectScriptElement },
+				Property{ kKESBentPropertyScriptElement, kReadOnly },
 			}
 		}
 		// A style's use is its document's text, which IDML carries already (kesUseCount).

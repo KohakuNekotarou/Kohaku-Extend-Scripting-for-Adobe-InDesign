@@ -18,6 +18,7 @@ pub use kid_ffi::answer;
 pub(crate) use kid_ffi::{bytes_arg, put, quiet_panics};
 
 pub mod aki;
+pub mod bend;
 pub mod curve;
 pub mod draw;
 pub mod formula;

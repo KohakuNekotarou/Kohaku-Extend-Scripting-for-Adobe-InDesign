@@ -268,6 +268,24 @@ uint64_t Hash(const Paths& paths)
 	return static_cast<uint64_t>(answer.NextInt());
 }
 
+std::string Like(const Paths& paths)
+{
+	PathLists given(paths);
+	KESRust::Answer answer(::kid_curve_like(given.Get()));
+	return answer.Text(0);
+}
+
+bool Grown(const std::string& word, const Paths& now, double (&grown)[3])
+{
+	PathLists given(now);
+	KESRust::Answer answer(::kid_curve_grown(KESRust::Bytes(word), word.size(), given.Get()));
+	if (!answer.Ok())
+		return false;
+	for (int i = 0; i < 3; ++i)
+		grown[i] = answer.NextReal();
+	return true;
+}
+
 std::string Pack(const Paths& paths)
 {
 	PathLists given(paths);

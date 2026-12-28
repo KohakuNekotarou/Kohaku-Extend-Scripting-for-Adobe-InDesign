@@ -183,6 +183,14 @@ namespace KESCurveMath
 	/** A number that changes when any knot does (FNV-1a over every double, each path's closed mark and the counts). */
 	uint64_t Hash(const Paths& paths);
 
+	/** A word `paths` are known again by, for a label - also when all of them were made larger evenly, or moved: InDesign's scaling and
+		resizing write an item's points and leave its matrix as it is, unless the preferences say otherwise. */
+	std::string Like(const Paths& paths);
+
+	/** Whether `now` are the paths `word` was made of; `grown`: every point p is grown[0] p + (grown[1], grown[2]) now. A word of
+		sixteen digits is Hash's (a label written before 2026-12-28): the same to the last bit, or false. */
+	bool Grown(const std::string& word, const Paths& now, double (&grown)[3]);
+
 	/** `paths` as text that Unpack reads back to the last bit - for a label. */
 	std::string Pack(const Paths& paths);
 	bool Unpack(const std::string& text, Paths& paths);

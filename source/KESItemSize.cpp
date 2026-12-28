@@ -646,6 +646,11 @@ bool KESItemSize::HangsInText(const UIDRef& item)
 	return AnchoredInText(item);
 }
 
+UID KESItemSize::Spread(const UIDRef& item)
+{
+	return SpreadOf(item);
+}
+
 /* StandsIn
    ComposeAnchor's walk: up through the parents, and from an anchor on through the frame it stands in.
 */

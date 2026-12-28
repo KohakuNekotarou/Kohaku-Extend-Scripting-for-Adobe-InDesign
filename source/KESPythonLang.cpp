@@ -468,6 +468,14 @@ namespace
 		return true;
 	}
 
+	// _kes_host._named_copies(): the copies written at the task starts, a line each - "<path>\t<the request it was written before>".
+	bool NamedCopies(const std::vector<KESWire>&, KESWire& answer)
+	{
+		answer = KESWire();
+		answer.kind = KESWire::kText;
+		return true;
+	}
+
 	// _kes_host._own_script(name): one of the lines of ExtendScript the module runs through app.doScript (alert, the
 	// choosers, $.locale - KESDomRequest::OwnExtendScript), or nothing for a name there is none of.
 	bool OwnScript(const std::vector<KESWire>& arguments, KESWire& answer)
@@ -734,6 +742,7 @@ namespace
 					 && KESPython::Provide("_asking", Asking, detail)
 					 && KESPython::Provide("_own_script", OwnScript, detail)
 					 && KESPython::Provide("_module_text", ModuleText, detail)
+					 && KESPython::Provide("_named_copies", NamedCopies, detail)
 					 && KESPython::InstallModule("indesign", KESPython::IndesignModule(), detail)
 					 && KESPython::InstallModule("_kes_names", kNamesModule, detail);
 			if (!gDoorOpen)
@@ -1350,6 +1359,9 @@ KESPythonLang::Ran KESPythonLang::RunText(const std::string& utf8, const ScriptD
 	OneStep(params, step);
 	PutArguments(params, arguments);
 	const size_t stepsBack = KESDomRequest::StepsTakenBack();
+	KESDomRequest::TakeNotTaken();
+	KESDomRequest::TakeBroughtIn();
+	KESDomRequest::TakeSets();
 	runner->RunScript(Plain("run_python"), params);
 	gTool = outer;
 	ran.stepsBack = KESDomRequest::StepsTakenBack() - stepsBack;
@@ -1379,6 +1391,9 @@ KESPythonLang::Ran KESPythonLang::RunFile(const std::string& utf8Path, const Scr
 	OneStep(params, step);
 	PutArguments(params, arguments);
 	const size_t stepsBack = KESDomRequest::StepsTakenBack();
+	KESDomRequest::TakeNotTaken();
+	KESDomRequest::TakeBroughtIn();
+	KESDomRequest::TakeSets();
 	runner->RunFile(file, params);
 	gTool = outer;
 	ran.stepsBack = KESDomRequest::StepsTakenBack() - stepsBack;

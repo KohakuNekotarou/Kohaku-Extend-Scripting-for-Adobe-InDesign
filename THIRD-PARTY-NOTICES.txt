@@ -1,7 +1,7 @@
 THIRD-PARTY NOTICES - Kohaku Extend Scripting for Adobe InDesign
 
-Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT and a part
-of the Rust standard library are built into its plug-ins; CPython - with SQLite's sqlite3.dll - is carried beside them,
+Kohaku Extend Scripting for Adobe InDesign is distributed with the software below. libwebp, Kohaku XSLT, KohakuPDF
+and a part of the Rust standard library are built into its plug-ins; CPython - with SQLite's sqlite3.dll - is carried beside them,
 in the folder KohakuExtendScripting-python. This file goes wherever the plug-ins go.
 
 ==============================================================================
@@ -798,6 +798,103 @@ source has none of these, and does not hold it.
 
 
 ==============================================================================
+KohakuPDF (what reads a PDF: the crate kpdf)
+Its source is not published.
+
+Built into KohakuExtendScripting.pln as it is distributed. It is by the same author as this plug-in, and uses no crate of
+anyone else's; what its tables are made from is named in its own notices, below.
+Used for: app.kesReadPDF, and what Kohaku MCP for Adobe InDesign says of a PDF it exported. A plug-in built from the
+published source has neither, and does not hold it.
+==============================================================================
+
+---- THIRD-PARTY-NOTICES.txt -------------------------------------------------
+
+KohakuPDF holds tables made from data that others publish. This file has their notices; it goes along with every copy
+of KohakuPDF, as source or as a library. tools/tables.py says how the tables are made.
+
+
+1. The CMap resources, the mapping resources for PDF, and the glyph list
+   (source/kpdf/src/tables/cmaps.bin, cids.bin, glyphs.txt, dingbats.txt)
+
+   https://github.com/adobe-type-tools/cmap-resources          Copyright 1990-2023 Adobe. All rights reserved.
+   https://github.com/adobe-type-tools/mapping-resources-pdf   Copyright 1990-2019 Adobe. All rights reserved.
+   https://github.com/adobe-type-tools/agl-aglfn               Copyright 2002-2019 Adobe (http://www.adobe.com/).
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of Adobe nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+2. The variation sequences of the Adobe-Japan1 character collection
+   (in source/kpdf/src/tables/cids.bin: which variation selector a glyph has. A derived work, and no copy or version of
+   the document it is made from.)
+
+   https://github.com/adobe-type-tools/Adobe-Japan1            (c) 1992-2019 Adobe Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this documentation file to
+use, copy, publish, distribute, sublicense, and/or sell copies of the documentation, and to permit others to
+do the same, provided that:
+
+No modification, editing or other alteration of this document is allowed; and
+
+The above copyright notice and this permission notice shall be included in all copies of the documentation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this documentation file, to
+create their own derivative works from the content of this document to use, copy, publish, distribute,
+sublicense, and/or sell the derivative works, and to permit others to do the same, provided that the derived
+work is not represented as being a copy or version of this document.
+
+Adobe shall not be liable to any party for any loss of revenue or profit or for indirect, incidental, special,
+consequential, or other similar damages, whether based on tort (including without limitation negligence or
+strict liability), contract or other legal or equitable grounds even if Adobe has been advised or had reason
+to know of the possibility of such damages. The Adobe materials are provided on an "AS IS" basis. Adobe
+specifically disclaims all express, statutory, or implied warranties relating to the Adobe materials,
+including but not limited to those concerning merchantability or fitness for a particular purpose or non-
+infringement of any third party rights regarding the Adobe materials.
+
+
+3. The font metrics of the 14 PDF core fonts
+   (source/kpdf/src/tables/core14.txt: the widths, the ascender and the descender of those fonts, put together from the
+   AFM files into another form. The AFM files themselves are not part of KohakuPDF.)
+
+   Copyright (c) 1985, 1987, 1988, 1989, 1997 Adobe Systems Incorporated. All Rights Reserved.
+   Copyright (c) 1985, 1987, 1989, 1990, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.
+   Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved.
+   Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+   Copyright (c) 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.
+   Copyright (c) 1989, 1990, 1991, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, and distributed for any
+purpose and without charge, with or without modification, provided that all copyright notices are retained;
+that the AFM files are not distributed without this file; that all modifications to this file or any of the
+AFM files are prominently noted in the modified file(s); and that this paragraph is not modified. Adobe
+Systems has no responsibility or obligation to support the use of the AFM files.
+
+
+==============================================================================
 The Rust standard library 1.100.0
 the libraries std, core and alloc of the Rust toolchain 1.100.0 (x86_64-pc-windows-msvc), and what they are built with:
 hashbrown 0.17.1, cfg-if 1.0.4, rustc-demangle 0.1.28, windows-link, compiler_builtins
@@ -806,7 +903,7 @@ from https://www.rust-lang.org (the toolchain as rustup installs it; its own not
 Used for: the parts of the two plug-ins that are written in Rust - readers of files that come from outside, in this
 repository's rust folder. They are linked with the Rust standard library, and the parts of it they use are built into
 KohakuExtendScripting.pln and KohakuExtendScriptingUI.pln. Nothing of it is edited. The Rust code of this
-plug-in uses no crate but the standard library's and Kohaku XSLT's (above).
+plug-in uses no crate but the standard library's, Kohaku XSLT's and KohakuPDF's (above).
 ==============================================================================
 
 The Rust standard library is licensed under the Apache License, Version 2.0 or the MIT license, at the option of who

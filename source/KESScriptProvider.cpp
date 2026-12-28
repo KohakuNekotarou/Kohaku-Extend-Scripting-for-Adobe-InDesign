@@ -39,6 +39,7 @@
 
 // Interface includes:
 #include "IScript.h"
+#include "IScriptEngine.h"			// whose engine asks for the clipboard's text
 #include "IScriptErrorUtils.h"		// how the base class itself refuses a write to a read-only property
 #include "IScriptRequestData.h"
 
@@ -53,6 +54,7 @@
 #include "KESCaller.h"			// ShowCommandLog - app.kesShowCommandLog
 #include "KESClipboard.h"			// app.kesClipboardText - the clipboard tool's reading and setting
 #include "KESDefaultsSize.h"		// app.kesDefaultsSize - the size of the file InDesign Defaults
+#include "KESBend.h"				// pageItem.kesBendAlong / kesBendAgain / kesUnbend / kesBent, document.kesBendAllAgain
 #include "KESRubyText.h"			// text.kesClearRuby() / character.kesRubyOn / kesRubyBase
 #include "KESTableWhere.h"		// cell.kesParentPage / kesParentTextFrame, and on a row
 #include "KESDomGaps.h"			// QR codes, the front book and its selection, a panel's place, kesAddContent
@@ -81,6 +83,7 @@
 #include "KESMissingGlyphs.h"	// story.kesMissingGlyphs, kesMissingMarkGlyphs
 #include "KESPageReferences.h"	// story / text .kesPageReferences
 #include "KESCheckReferences.h"	// book / document.kesCheckReferences, kesUpdateReferences
+#include "KESExportPdf.h"		// document / book.kesExportPDF - a PDF with settings of its own
 #include "KESSpelling.h"		// story / document / text .kesSpellingErrors
 #include "KESItemSize.h"		// pageItem.kesWidth / kesHeight
 #include "KESLineViolations.h"	// line.kesHjViolation and its three siblings
@@ -541,6 +544,12 @@ ErrorCode KESScriptProvider::AccessProperty(ScriptID propID, IScriptRequestData*
 			return why.empty() ? kSuccess : Throw(kInvalidParameterError, why);
 		}
 
+		case p_KESBent:
+			// pageItem.kesBent (KESBend): whether it remembers a shape it was bent from; read-only.
+			if (data->IsPropertyPut())
+				return RefuseWrite(data, propID);
+			return KESBend::GetBent(propID, data, script);
+
 		case p_KESUseCount:
 		case p_KESWordCount:
 		case p_KESTextCounts:
@@ -929,7 +938,8 @@ ErrorCode KESScriptProvider::AccessClipboardText(ScriptID propID, IScriptRequest
 	{
 		std::string utf8;
 		bool had = false;
-		if (!KESClipboard::ScriptReadText(utf8, had, why))
+		InterfacePtr<IScriptEngine> engine(data->GetRequestContext().QueryScriptEngine());
+		if (!KESClipboard::ScriptReadText((engine != nil) ? std::string(engine->GetName().GetUTF8String()) : std::string(), utf8, had, why))
 			result = kFailure;
 		else
 		{
@@ -1126,6 +1136,18 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 								 : (methodID.Get() == e_KESTurn) ? KESFormulaPath::Turn(methodID, data, script, why)
 								 : (methodID.Get() == e_KESSolid) ? KESFormulaPath::Solid(methodID, data, script, why)
 																	  : KESFormulaPath::WorkOut(methodID, data, script, why);
+		return Thrown(result, why);
+	}
+
+	if (methodID.Get() == e_KESBendAlong || methodID.Get() == e_KESBendAgain || methodID.Get() == e_KESUnbend || methodID.Get() == e_KESBendAllAgain)
+	{
+		// pageItem.kesBendAlong(line[, stretch[, level[, offset[, flip[, twist]]]]]) / kesBendAgain([force]) / kesUnbend([force])
+		// and document.kesBendAllAgain() (KESBend); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = (methodID.Get() == e_KESBendAlong) ? KESBend::Along(methodID, data, script, why)
+								 : (methodID.Get() == e_KESBendAgain) ? KESBend::Again(methodID, data, script, why)
+								 : (methodID.Get() == e_KESUnbend) ? KESBend::Unbend(methodID, data, script, why)
+																	  : KESBend::AllAgain(methodID, data, script, why);
 		return Thrown(result, why);
 	}
 
@@ -1381,6 +1403,14 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		if (result != kSuccess)
 			return Throw(result, why.empty() ? std::string("it could not be asked") : why);
 		return result;
+	}
+
+	if (methodID.Get() == e_KESExportPDF)
+	{
+		// document / book.kesExportPDF(to, [settings], [preset], [interactive]) (KESExportPdf); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = KESExportPdf::Export(methodID, data, script, why);
+		return Thrown(result, why);
 	}
 
 	if (methodID.Get() == e_KESCheckReferences || methodID.Get() == e_KESUpdateReferences)

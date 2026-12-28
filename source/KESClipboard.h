@@ -64,8 +64,9 @@ namespace KESClipboard
 		ON THE MAIN THREAD - a script's request - which the tool's actions keep away from: the owner is asked first
 		(OwnerAnswers - WM_NULL, half a second; InDesign's own window answers at once, being this thread's), and one that
 		does not answer is refused, nothing read.
+		@param engine IN the name of the script engine that asks (KESCaller::HeldBack).
 		@return false (and why) when the clipboard could not be read. */
-	bool ScriptReadText(std::string& outUtf8, bool& outHadText, std::string& why);
+	bool ScriptReadText(const std::string& engine, std::string& outUtf8, bool& outHadText, std::string& why);
 
 	/** app.kesClipboardText, set (2026-11-06): the person's clipboard replaced by this text, as a copy replaces it - and,
 		unlike the tool's set_text, without a save first: it is what the script asked for. Owned by nobody once done (the

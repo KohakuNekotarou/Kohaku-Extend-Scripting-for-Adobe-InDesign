@@ -68,6 +68,11 @@ KidAnswer* kid_curve_lengths(const KidPaths* paths);
 KidAnswer* kid_curve_points_along(const KidPaths* paths, size_t count);
 /* The answer: whole number 0 holds the 64 bits of the number. */
 KidAnswer* kid_curve_hash(const KidPaths* paths);
+/* The answer: text 0, a word the paths are known again by. */
+KidAnswer* kid_curve_like(const KidPaths* paths);
+/* The answer: yes with three real numbers (s, x, y) when `now` are the paths the word was made of, every point p being s p + (x, y)
+   now - or no. A word of sixteen digits is kid_curve_hash's: the same to the last bit, or no. */
+KidAnswer* kid_curve_grown(const uint8_t* word, size_t size, const KidPaths* now);
 /* The answer: text 0. */
 KidAnswer* kid_curve_pack(const KidPaths* paths);
 /* The answer: yes with the paths - no when the text is none that kid_curve_pack wrote. */

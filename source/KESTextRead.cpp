@@ -30,6 +30,7 @@
 #include "ITextAttrBoolean.h"	// kTAMojiRubyBoss - mono against group
 #include "ITextAttrInt16.h"		// NumberHeld
 #include "ITextAttrInt32.h"		// NumberHeld
+#include "ITextAttributes.h"		// StylesUnder - what a style holds
 #include "ITextAttrWideString.h"	// kTARubyStringBoss - the reading itself
 #include "ITextModel.h"
 #include "ITextRangeNode.h"		// where a source's range stands
@@ -62,6 +63,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <utility>
 
@@ -122,7 +124,95 @@ bool IsRubyAttribute(const ClassID& cls)
 		|| v == static_cast<uint32>(kTARubyAutoTCYAutoScaleBoss);
 }
 
-std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, RubyFilter ruby = kWithoutRubyCore)
+class StylesUnder;
+
+/** What the styles under a run of overrides give, asked for beside what the overrides say of themselves. */
+struct Footing
+{
+	Footing(StylesUnder* styles, UID para, UID chars) : fStyles(styles), fPara(para), fChars(chars) {}
+
+	StylesUnder*	fStyles;
+	UID				fPara;		///< the paragraph style; kInvalidUID: the run stands in paragraphs of more than one
+	UID				fChars;		///< the character style; kInvalidUID: none
+	std::string		fSaid;		///< OUT: a setting for each override, in their order, with the same "; " between
+};
+
+std::string UnderOf(const Footing& footing, const ClassID& cls);
+
+/** What one attribute of a list says of itself. */
+std::string DescribeOne(IDataBase* db, const AttributeBossList* list, int32 n)
+{
+	PMString piece;
+	const ClassID cls = list->GetClassN(n);
+	InterfacePtr<const IAttrReport> report((const IAttrReport*)list->QueryBossN(n, IID_IATTRREPORT));
+	if (report != nil)
+		report->AppendDescription(&piece, db, list);
+
+	// WHAT A MARKER SHOWS (2026-10-13, the wide sweep): kTextAttrPageNumberTypeBoss describes nothing of itself, and a
+	//  text variable put into a story read 'attr added on "?" {+attr 0x1b09+}'. Its value is which of the four things
+	//  the character stands for (IDrawingStyle::PositionIndicator, ITADataPosition.h).
+	if (piece.CharCount() == 0 && cls == kTextAttrPageNumberTypeBoss)
+	{
+		InterfacePtr<const ITextAttrDataPosition> position(
+			(const ITextAttrDataPosition*)list->QueryBossN(n, IID_ITEXTATTRDATAPOSITION));
+		if (position != nil)
+		{
+			const IDrawingStyle::PositionIndicator v = position->Get();
+			piece.Append(v == IDrawingStyle::kDataPosition_ThisPage       ? "marker kind : current page number"
+						 : v == IDrawingStyle::kDataPosition_PreviousPage ? "marker kind : previous page number"
+						 : v == IDrawingStyle::kDataPosition_NextPage     ? "marker kind : next page number"
+						 : v == IDrawingStyle::kDataPosition_TextVariable ? "marker kind : text variable"
+																		   : "marker kind : (unknown)");
+		}
+	}
+
+	if (piece.CharCount() == 0)
+	{
+		// Tier two: what the object model calls this boss.
+		InterfacePtr<IObjectModel> om(GetExecutionContextSession(), IID_IOBJECTMODEL);
+		const char* const name = cls == kStylisticSetsOTFBoss ? "OT stylistic sets"
+			: cls == kTAKentenCharacterSetBoss ? "Kenten character set"
+			: (om != nil) ? om->GetIDName(kClassIDSpace, cls.Get()) : nil;
+		if (name != nil)
+			piece.Append(name);
+		else
+		{
+			// Tier three: the number itself. Ugly, and it is still an answer.
+			char buf[24];
+			::sprintf(buf, "attr 0x%x", (unsigned int)cls.Get());
+			piece.Append(buf);
+		}
+		piece.Append(NumberHeld(list, n).c_str());
+	}
+
+	// NOT TRANSLATED AGAIN. The attribute already handed back the user's language; looking
+	//  the result up in the string tables is how a short word comes back as something else.
+	piece.SetTranslatable(kFalse);
+
+	// THE LEADING "+" IS DROPPED, AND ONLY THAT. Attributes describe themselves the way the
+	// override tooltip shows them - " + Size : 24 Q" - where the plus means "this is an
+	// override". Everything in this list IS an override, so the marker repeats on every
+	// attribute of every entry and says nothing that the words "attr on" have not already
+	// said. Measured: three overrides on one run came out as
+	//   " + Size : 18 Q;  + Tracking : 50;  + Underline".
+	// NOTHING ELSE IS TOUCHED. The rest is InDesign's own wording, in the user's language and
+	//  IN THE DOCUMENT'S UNITS (Q here, where the scripting DOM only ever says "24") - and
+	//  rewriting any of that would put this tool's words in place of the application's.
+	std::string text = piece.GetUTF8String();
+	size_t from = 0;
+	while (from < text.size() && text[from] == ' ')
+		++from;
+	if (from < text.size() && text[from] == '+')
+	{
+		++from;
+		while (from < text.size() && text[from] == ' ')
+			++from;
+	}
+
+	return text.substr(from);
+}
+
+std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, RubyFilter ruby = kWithoutRubyCore, Footing* footing = nil)
 {
 	std::string out;
 	if (list == nil)
@@ -131,7 +221,6 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 	const int32 count = list->CountBosses();
 	for (int32 n = 0; n < count; ++n)
 	{
-		PMString piece;
 		const ClassID cls = list->GetClassN(n);
 		// RUBY'S READING, ITS FLAG AND MONO/GROUP ARE THE RUBY PASS'S (2026-10-13): applying group ruby read 'ruby added
 		//  on "<two kanji>" (group) {+<reading>+}' and then 'attr added on "<two kanji>" {+...; attr 0x422d; attr 0x422e; Ruby Type : Group Ruby+}'.
@@ -141,78 +230,91 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 		if (ruby == kWithoutAnyRuby && IsRubyAttribute(cls))
 			continue;
 
-		InterfacePtr<const IAttrReport> report(
-			(const IAttrReport*)list->QueryBossN(n, IID_IATTRREPORT));
-		if (report != nil)
-			report->AppendDescription(&piece, db, list);
-
-		// WHAT A MARKER SHOWS (2026-10-13, the wide sweep): kTextAttrPageNumberTypeBoss describes nothing of itself, and a
-		//  text variable put into a story read 'attr added on "?" {+attr 0x1b09+}'. Its value is which of the four things
-		//  the character stands for (IDrawingStyle::PositionIndicator, ITADataPosition.h).
-		if (piece.CharCount() == 0 && cls == kTextAttrPageNumberTypeBoss)
-		{
-			InterfacePtr<const ITextAttrDataPosition> position(
-				(const ITextAttrDataPosition*)list->QueryBossN(n, IID_ITEXTATTRDATAPOSITION));
-			if (position != nil)
-			{
-				const IDrawingStyle::PositionIndicator v = position->Get();
-				piece.Append(v == IDrawingStyle::kDataPosition_ThisPage       ? "marker kind : current page number"
-							 : v == IDrawingStyle::kDataPosition_PreviousPage ? "marker kind : previous page number"
-							 : v == IDrawingStyle::kDataPosition_NextPage     ? "marker kind : next page number"
-							 : v == IDrawingStyle::kDataPosition_TextVariable ? "marker kind : text variable"
-																			   : "marker kind : (unknown)");
-			}
-		}
-
-		if (piece.CharCount() == 0)
-		{
-			// Tier two: what the object model calls this boss.
-			InterfacePtr<IObjectModel> om(GetExecutionContextSession(), IID_IOBJECTMODEL);
-			const char* const name = cls == kStylisticSetsOTFBoss ? "OT stylistic sets"
-				: cls == kTAKentenCharacterSetBoss ? "Kenten character set"
-				: (om != nil) ? om->GetIDName(kClassIDSpace, cls.Get()) : nil;
-			if (name != nil)
-				piece.Append(name);
-			else
-			{
-				// Tier three: the number itself. Ugly, and it is still an answer.
-				char buf[24];
-				::sprintf(buf, "attr 0x%x", (unsigned int)cls.Get());
-				piece.Append(buf);
-			}
-			piece.Append(NumberHeld(list, n).c_str());
-		}
-
-		// NOT TRANSLATED AGAIN. The attribute already handed back the user's language; looking
-		//  the result up in the string tables is how a short word comes back as something else.
-		piece.SetTranslatable(kFalse);
-
-		// THE LEADING "+" IS DROPPED, AND ONLY THAT. Attributes describe themselves the way the
-		// override tooltip shows them - " + Size : 24 Q" - where the plus means "this is an
-		// override". Everything in this list IS an override, so the marker repeats on every
-		// attribute of every entry and says nothing that the words "attr on" have not already
-		// said. Measured: three overrides on one run came out as
-		//   " + Size : 18 Q;  + Tracking : 50;  + Underline".
-		// NOTHING ELSE IS TOUCHED. The rest is InDesign's own wording, in the user's language and
-		//  IN THE DOCUMENT'S UNITS (Q here, where the scripting DOM only ever says "24") - and
-		//  rewriting any of that would put this tool's words in place of the application's.
-		std::string text = piece.GetUTF8String();
-		size_t from = 0;
-		while (from < text.size() && text[from] == ' ')
-			++from;
-		if (from < text.size() && text[from] == '+')
-		{
-			++from;
-			while (from < text.size() && text[from] == ' ')
-				++from;
-		}
-
+		if (footing != nil)
+			footing->fSaid += (out.empty() ? std::string() : std::string("; ")) + UnderOf(*footing, cls);
 		if (!out.empty())
 			out += "; ";
-		out += text.substr(from);
+		out += DescribeOne(db, list, n);
 	}
 
 	return out;
+}
+
+/** The styles one reading meets, each read once: the setting one gives where a run overrides it, and what a paragraph style holds as one word. */
+class StylesUnder
+{
+public:
+	explicit StylesUnder(IDataBase* db) : fDb(db) {}
+
+	/** What the styles give for one attribute, as it describes itself: the character style's before the paragraph style's, each by the
+		styles it is based on. "" when none of them holds it - or when the run stands in paragraphs of more than one style. */
+	const std::string& Setting(UID para, UID chars, const ClassID& cls)
+	{
+		std::string& said = fSettings[std::make_pair(std::make_pair(para.Get(), chars.Get()), cls.Get())];
+		if (!said.empty() || para == kInvalidUID || fDb == nil)
+			return said;
+		const UID first[2] = { chars, para };
+		for (int32 which = 0; which < 2 && said.empty(); ++which)
+		{
+			UID style = first[which];
+			for (int32 depth = 0; depth < kMostBasedOn && style != kInvalidUID && said.empty(); ++depth)
+			{
+				InterfacePtr<const ITextAttributes> held(fDb, style, UseDefaultIID());
+				const AttributeBossList* const list = (held != nil) ? held->GetBossList() : nil;
+				for (int32 n = (list != nil) ? list->CountBosses() - 1 : -1; n >= 0; --n)
+					if (list->GetClassN(n) == cls)
+					{
+						said = DescribeOne(fDb, list, n);
+						break;
+					}
+				style = BasedOn(style);
+			}
+		}
+		return said;
+	}
+
+	/** What a paragraph style and those it is based on hold, as one word - the root's own aside (no script edits it). */
+	const std::string& Face(UID para)
+	{
+		std::string& face = fFaces[para.Get()];
+		if (!face.empty() || para == kInvalidUID || fDb == nil)
+			return face;
+		std::string held;
+		UID style = para;
+		for (int32 depth = 0; depth < kMostBasedOn && style != kInvalidUID; ++depth)
+		{
+			const UID under = BasedOn(style);
+			if (under != kInvalidUID)
+			{
+				InterfacePtr<const ITextAttributes> own(fDb, style, UseDefaultIID());
+				if (own != nil)
+					held += DescribeOverrides(fDb, own->GetBossList(), kKeepRuby) + "\n";
+			}
+			style = under;
+		}
+		char word[24];
+		::sprintf(word, "%016llx", static_cast<unsigned long long>(std::hash<std::string>()(held)));
+		face = word;
+		return face;
+	}
+
+private:
+	enum { kMostBasedOn = 64 };
+
+	UID BasedOn(UID style) const
+	{
+		InterfacePtr<const IStyleInfo> info(fDb, style, UseDefaultIID());
+		return (info != nil) ? info->GetBasedOn() : kInvalidUID;
+	}
+
+	IDataBase* const														fDb;
+	std::map<std::pair<std::pair<uint32, uint32>, uint32>, std::string>		fSettings;
+	std::map<uint32, std::string>											fFaces;
+};
+
+std::string UnderOf(const Footing& footing, const ClassID& cls)
+{
+	return (footing.fStyles != nil) ? footing.fStyles->Setting(footing.fPara, footing.fChars, cls) : std::string();
 }
 
 

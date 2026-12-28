@@ -415,7 +415,7 @@ R"KJS(	// ---- the index
 				if (live) continue;
 				// "section 3.2 on page 47" is one place, said once.
 				var last = typed.length ? typed[typed.length - 1] : null, end = m.index + m[0].length;
-				if (last && last.p === p && last.end <= m.index && /^,? ?(?:on|at|\()?$/.test(tidy(raw.substring(last.end, m.index)))) last.parts.push(tidy(m[0]));
+				if (last && last.p === p && last.end <= m.index && /^,? ?(?:on|at|\(|)$/.test(tidy(raw.substring(last.end, m.index)))) last.parts.push(tidy(m[0]));
 				else { last = {ch: ch, at: p[6], p: p, from: m.index, parts: [tidy(m[0])]}; typed.push(last); }
 				last.end = end;
 				last.says = tidy(raw.substring(last.from, end));

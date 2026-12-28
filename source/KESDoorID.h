@@ -2,7 +2,7 @@
 //
 //  KESDoorID.h - the few IDs of the scripting extension (KES) that Kohaku MCP for Adobe InDesign names too.
 //
-//  KES's prefix, the interfaces its two halves hand over (IKESLogReader.h, IKESUiReader.h), its Python language's boss, and
+//  KES's prefix, the interfaces handed over (IKESLogReader.h, IKESUiReader.h, IKESXsltExport.h), its Python language's boss, and
 //  the script codes both sides use. A door header (KESDoor.h): kept small, so that a new kes element does not change the door.
 //  Everything else of KES's stands in KESID.h, KESUIID.h and KESScriptingDefs.h, which KES's own files alone include.
 //
@@ -26,6 +26,9 @@ DECLARE_PMID(kInterfaceIDSpace, IID_IKESUIREADER, kKESPrefix + 0)
 // The command log (KESLog.h): what the UI half's log dialog reads it through (IKESLogReader.h). On
 // kSessionBoss, where the log window finds it.
 DECLARE_PMID(kInterfaceIDSpace, IID_IKESLOGREADER, kKESPrefix + 2)
+// XSLT 2.0 and 3.0 on InDesign's own XML export: what the export's dialog tells, through a panel of Kohaku MCP for Adobe
+// InDesign's (IKESXsltExport.h). On kUtilsBoss.
+DECLARE_PMID(kInterfaceIDSpace, IID_IKESXSLTEXPORT, kKESPrefix + 8)
 
 // Script codes (four characters, KESScriptingDefs.h has the scheme) that a script name of each side uses.
 enum KESDoorScriptCodes

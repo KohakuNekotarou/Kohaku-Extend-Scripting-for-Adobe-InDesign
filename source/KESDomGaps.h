@@ -82,10 +82,10 @@ namespace KESDomGaps
 		one undo step on a document. The value appended, or what it cannot take in why. */
 	ErrorCode AccessDefaultComposer(IScriptRequestData* data, IScript* script, std::string& why);
 
-	/** document new font= (2026-12-17): the root paragraph style, [No Paragraph Style], given the font [Basic Paragraph] holds -
-		what paragraphStyles.add() with no basedOn starts from, and a script may not edit (error 516). One command, an undo step.
-		kSuccess, or what it could not do in why. */
-	KES_API ErrorCode RootStyleTakesBasicFont(IDocument* doc, std::string& why);
+	/** document new font=: the root paragraph style, [No Paragraph Style], given the font [Basic Paragraph] holds, and its composer,
+		line-breaking (kinsoku) and spacing (mojikumi) sets and kerning - what paragraphStyles.add() with no basedOn starts from, and a
+		script may not edit (error 516). One command, an undo step. kSuccess, or what it could not do in why. */
+	KES_API ErrorCode RootStyleTakesBasicStart(IDocument* doc, std::string& why);
 
 	/** hyperlink.kesAltText, read and written (2026-11-03, KohakuExtendScriptHyperlinkAltText): the Hyperlink dialog's
 		Accessibility > Alt Text, which neither the DOM's Hyperlink nor IDML's has. Read as kHyperlinkBoss's IStringData on

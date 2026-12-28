@@ -6,6 +6,7 @@
 //! The curves, fields and rules a caller gives are functions it is called back through; they answer by writing through
 //! their last argument and saying whether there was an answer, as the C++ ones did.
 
+mod bend;
 mod bezier;
 mod fit;
 mod morph;
@@ -13,9 +14,10 @@ mod pack;
 mod trace;
 mod walk;
 
+pub use bend::{Bend, Kept, bend, keep, kept};
 pub use fit::{Curve, NoFit, fit};
 pub use morph::morph;
-pub use pack::{hash, pack, unpack};
+pub use pack::{Likeness, hash, likeness, pack, unpack};
 pub use trace::{Field, fit_traced, trace_lines};
 pub use walk::{Mover, Width, part, points_along, round, taper, warp};
 

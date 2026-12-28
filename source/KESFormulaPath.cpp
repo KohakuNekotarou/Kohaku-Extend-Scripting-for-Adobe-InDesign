@@ -233,12 +233,29 @@ ErrorCode WritePaths(const UIDRef& item, const Paths& paths, std::string& why)
 	return result;
 }
 
+// A LONG LABEL IS KEPT IN PIECES (measured 2026-12-28): a saved .indd holds a label's length in sixteen bits - one of 358400
+//  characters came back as its first 30720 when the document was opened again, with no error at any time (an IDML holds all of
+//  it). What does not fit goes on in the labels "<key>.2", "<key>.3" ...; a piece shorter than a full one is the last.
+const size_t kLabelPiece = 60000;
+
+std::string PieceKey(const char* key, int piece)
+{
+	return (piece == 1) ? std::string(key) : std::string(key) + "." + std::to_string(piece);
+}
+
 /** One of the item's labels ("" when it has none of that key). */
 std::string Label(IScript* script, const char* key)
 {
+	std::string all;
 	if (script == nil)
-		return "";
-	return script->GetTag(PMString(key)).GetUTF8String();
+		return all;
+	for (int piece = 1; ; ++piece)
+	{
+		const std::string one = script->GetTag(PMString(PieceKey(key, piece).c_str())).GetUTF8String();
+		all += one;
+		if (one.size() < kLabelPiece - 3)		// (a full piece ends before the first letter that would pass it)
+			return all;
+	}
 }
 
 /** One of the item's labels written ("" takes it away), through the scripting utilities - the door the label command's own
@@ -251,17 +268,23 @@ ErrorCode SetLabel(IScriptRequestData* data, IScript* script, const char* key, c
 		return kFailure;
 	ScriptList list;
 	list.push_back(held);
-	PMString text;
-	text.SetUTF8String(value);
-	text.SetTranslatable(kFalse);
-	return scriptUtils->SetScriptingTag(list, data->GetRequestContext(), text, PMString(key));
-}
-
-std::string Hex(uint64_t value)
-{
-	char text[24];
-	std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(value));
-	return text;
+	size_t at = 0;
+	for (int piece = 1; ; ++piece)
+	{
+		const std::string name = PieceKey(key, piece);
+		size_t end = std::min(at + kLabelPiece, value.size());
+		while (end < value.size() && end > at && (static_cast<unsigned char>(value[end]) & 0xC0) == 0x80)
+			--end;
+		if (piece > 1 && at == end && held->GetTag(PMString(name.c_str())).IsEmpty())
+			return kSuccess;		// nothing more to write, and nothing left of a longer one
+		PMString text;
+		text.SetUTF8String(value.substr(at, end - at));
+		text.SetTranslatable(kFalse);
+		const ErrorCode result = scriptUtils->SetScriptingTag(list, data->GetRequestContext(), text, PMString(name.c_str()));
+		if (result != kSuccess)
+			return result;
+		at = end;
+	}
 }
 
 /** Where the text on an item's path begins and ends - its brackets, lengths along the path - and how long the path is as the
@@ -374,58 +397,74 @@ void SettleText(const UIDRef& item, const PathText& text, double low, double hig
 	SetPathText(item, start, end);
 }
 
-/** The whole path kesDrawPart keeps for the item - when the item's path (`now`) is still the part made from it - and the
-	brackets the text on the whole path had. */
+/** The label's next word, and `at` moved past it. */
+std::string NextWord(const std::string& label, size_t& at)
+{
+	const size_t end = std::min(label.find(' ', at), label.size());
+	const std::string word = label.substr(at, end - at);
+	at = std::min(end + 1, label.size());
+	return word;
+}
+
+/** Paths a label kept, as large as the item is now and moved as its path was (KESCurveMath::Grown). */
+void GrowWith(const double (&grown)[3], Paths& kept)
+{
+	if (grown[0] != 1.0 || grown[1] != 0.0 || grown[2] != 0.0)
+		KESFormulaPath::TransformPaths(PMMatrix(grown[0], 0.0, 0.0, grown[0], grown[1], grown[2]), kept);
+}
+
 // The box an item's last plot was fitted into - while the item's path is still what that plot left, or what a door that
-// kept the box left (kesRoundPath and kesWarp of the item's own paths): the label holds a hash of the path as InDesign
-// held it then. A path changed by anything else has no box but its own.
+// kept the box left (kesRoundPath and kesWarp of the item's own paths): the label holds what the path is known again by, as
+// InDesign held it then. Made larger evenly it is that path still, and its box is that much larger; a path changed by anything
+// else has no box but its own.
 bool RememberedBox(IScript* script, const Paths& standing, double& left, double& top, double& right, double& bottom)
 {
 	const std::string label = Label(script, kBoxLabel);
-	double l = 0.0, t = 0.0, r = 0.0, b = 0.0;
-	unsigned long long hash = 0;
-	if (label.empty() || std::sscanf(label.c_str(), "1 %lf %lf %lf %lf %16llx", &l, &t, &r, &b, &hash) != 5
-		|| hash != KESCurveMath::Hash(standing) || !std::isfinite(l) || !std::isfinite(t) || !std::isfinite(r) || !std::isfinite(b) || !(r >= l) || !(b >= t))
+	double l = 0.0, t = 0.0, r = 0.0, b = 0.0, grown[3] = { 1.0, 0.0, 0.0 };
+	int used = 0;
+	if (label.empty() || std::sscanf(label.c_str(), "1 %lf %lf %lf %lf %n", &l, &t, &r, &b, &used) != 4 || used <= 0
+		|| !KESCurveMath::Grown(label.substr(static_cast<size_t>(used)), standing, grown) || !std::isfinite(l) || !std::isfinite(t) || !std::isfinite(r) || !std::isfinite(b) || !(r >= l) || !(b >= t))
 		return false;
-	left = l;
-	top = t;
-	right = r;
-	bottom = b;
+	left = l * grown[0] + grown[1];
+	top = t * grown[0] + grown[2];
+	right = r * grown[0] + grown[1];
+	bottom = b * grown[0] + grown[2];
 	return true;
 }
 
-// That box written with a hash of the item's path as InDesign holds it now.
+// That box written with what is known of the item's path as InDesign holds it now.
 ErrorCode RememberBox(IScriptRequestData* data, IScript* script, const UIDRef& item, double left, double top, double right, double bottom)
 {
 	Paths written;
 	ReadPaths(item, written);
 	char box[160];
 	std::snprintf(box, sizeof(box), "1 %.17g %.17g %.17g %.17g ", left, top, right, bottom);
-	return SetLabel(data, script, kBoxLabel, std::string(box) + Hex(KESCurveMath::Hash(written)));
+	return SetLabel(data, script, kBoxLabel, std::string(box) + KESCurveMath::Like(written));
 }
 
+/** The whole path kesDrawPart keeps for the item - when the item's path (`now`) is still the part made from it, made larger evenly
+	or not - and the brackets the text on the whole path had. */
 bool WholeOf(IScript* script, const Paths& now, Paths& whole, PathText* text = nullptr)
 {
 	const std::string label = Label(script, kWholeLabel);
-	unsigned long long hash = 0;
-	double start = 0.0, end = 0.0, length = 0.0;
+	double start = 0.0, end = 0.0, length = 0.0, grown[3] = { 1.0, 0.0, 0.0 };
 	int used = 0;
-	if (label.size() < 20 || std::sscanf(label.c_str(), "1 %16llx %lf %lf %lf %n", &hash, &start, &end, &length, &used) != 4 || used <= 0
-		|| static_cast<size_t>(used) >= label.size())
-		return false;
-	if (hash != KESCurveMath::Hash(now))
-		return false;		// the path was edited since: it is its own whole
-	if (!KESCurveMath::Unpack(label.substr(static_cast<size_t>(used)), whole) || Knots(whole) == 0)
+	size_t at = 0;
+	if (NextWord(label, at) != "1" || !KESCurveMath::Grown(NextWord(label, at), now, grown))
+		return false;		// (the path was edited since: it is its own whole)
+	if (std::sscanf(label.c_str() + at, "%lf %lf %lf %n", &start, &end, &length, &used) != 3 || used <= 0
+		|| !KESCurveMath::Unpack(label.substr(at + static_cast<size_t>(used)), whole) || Knots(whole) == 0)
 	{
 		whole.clear();
 		return false;
 	}
+	GrowWith(grown, whole);
 	if (text != nullptr)
 	{
 		text->fHas = (length >= 0.0);		// (-1 for an item that had no text on its path)
-		text->fStart = start;
-		text->fEnd = end;
-		text->fLength = length;
+		text->fStart = start * grown[0];
+		text->fEnd = end * grown[0];
+		text->fLength = length * grown[0];
 	}
 	return true;
 }
@@ -1333,7 +1372,7 @@ ErrorCode KESFormulaPath::DrawPart(const ScriptID& methodID, IScriptRequestData*
 			ReadPaths(item, written);
 			char brackets[120];
 			std::snprintf(brackets, sizeof(brackets), " %.17g %.17g %.17g ", text.fHas ? text.fStart : -1.0, text.fHas ? text.fEnd : -1.0, text.fHas ? text.fLength : -1.0);
-			result = SetLabel(data, script, kWholeLabel, "1 " + Hex(KESCurveMath::Hash(written)) + brackets + KESCurveMath::Pack(whole));
+			result = SetLabel(data, script, kWholeLabel, "1 " + KESCurveMath::Like(written) + brackets + KESCurveMath::Pack(whole));
 		}
 		if (result != kSuccess)
 			why = "the item's label could not be written (InDesign's error " + std::to_string(static_cast<int>(result)) + ")";
@@ -1665,28 +1704,26 @@ namespace
 
 const char* const kFlatLabel = "kesFlatPath";
 
-/** The flat shape kesTurn keeps for the item - while the item's path is still the one the last turn wrote (the label holds a
-	hash of it): "2 <hash> <the flip of the text on the flat shape's path, 0 or 1> <the flat paths, packed>" ("1 <hash> <paths>"
+/** The flat shape kesTurn keeps for the item - while the item's path is still the one the last turn wrote, made larger evenly or
+	not (KESCurveMath::Like): "2 <its word> <the flip of the text on the flat shape's path, 0 or 1> <the flat paths, packed>" ("1 <its word> <paths>"
 	before 2026-11-16 - flatFlip -1 then). A path changed since by anything else is its own flat shape. */
 bool FlatOf(IScript* script, const Paths& now, Paths& flat, int& flatFlip)
 {
 	const std::string label = Label(script, kFlatLabel);
-	unsigned long long hash = 0;
-	int used = 0, flip = 0;
+	double grown[3] = { 1.0, 0.0, 0.0 };
+	size_t at = 0;
 	flatFlip = -1;
-	if (label.size() >= 22 && std::sscanf(label.c_str(), "2 %16llx %d %n", &hash, &flip, &used) == 2 && used > 0)
-		flatFlip = (flip != 0) ? 1 : 0;
-	else if (label.size() < 20 || std::sscanf(label.c_str(), "1 %16llx %n", &hash, &used) != 1 || used <= 0)
+	const std::string kind = NextWord(label, at);
+	if ((kind != "2" && kind != "1") || !KESCurveMath::Grown(NextWord(label, at), now, grown))
 		return false;
-	if (static_cast<size_t>(used) >= label.size())
-		return false;
-	if (hash != KESCurveMath::Hash(now))
-		return false;
-	if (!KESCurveMath::Unpack(label.substr(static_cast<size_t>(used)), flat) || Knots(flat) == 0)
+	if (kind == "2")
+		flatFlip = (NextWord(label, at) != "0") ? 1 : 0;
+	if (!KESCurveMath::Unpack(label.substr(at), flat) || Knots(flat) == 0)
 	{
 		flat.clear();
 		return false;
 	}
+	GrowWith(grown, flat);
 	return true;
 }
 
@@ -2065,10 +2102,10 @@ ErrorCode KESFormulaPath::Turn(const ScriptID& methodID, IScriptRequestData* dat
 		}
 		else
 		{
-			// The flat shape kept with a hash of the path as InDesign holds it now, which the next turn compares, and its text's flip.
+			// The flat shape kept with what the path InDesign holds now is known again by, and its text's flip.
 			Paths written;
 			ReadPaths(item, written);
-			result = SetLabel(data, script, kFlatLabel, "2 " + Hex(KESCurveMath::Hash(written)) + (baseFlip ? " 1 " : " 0 ") + KESCurveMath::Pack(flat));
+			result = SetLabel(data, script, kFlatLabel, "2 " + KESCurveMath::Like(written) + (baseFlip ? " 1 " : " 0 ") + KESCurveMath::Pack(flat));
 		}
 	}
 	if (result != kSuccess)
@@ -2841,6 +2878,11 @@ ErrorCode KESFormulaPath::ShowNow(const ScriptID& methodID, IScriptRequestData* 
 	return kSuccess;
 }
 
+void KESFormulaPath::ReadItemPaths(const UIDRef& item, KESCurveMath::Paths& out)
+{
+	ReadPaths(item, out);
+}
+
 ErrorCode KESFormulaPath::WriteItemPaths(const UIDRef& item, const KESCurveMath::Paths& paths, std::string& why)
 {
 	return WritePaths(item, paths, why);
@@ -2849,6 +2891,26 @@ ErrorCode KESFormulaPath::WriteItemPaths(const UIDRef& item, const KESCurveMath:
 PMPathPoint KESFormulaPath::PointOf(const KESCurveMath::Knot& knot)
 {
 	return PMPathPoint(KindOf(knot), PMPoint(knot.in.x, knot.in.y), PMPoint(knot.at.x, knot.at.y), PMPoint(knot.out.x, knot.out.y));
+}
+
+std::string KESFormulaPath::ItemLabel(IScript* script, const char* key)
+{
+	return Label(script, key);
+}
+
+ErrorCode KESFormulaPath::SetItemLabel(IScriptRequestData* data, IScript* script, const char* key, const std::string& value)
+{
+	return SetLabel(data, script, key, value);
+}
+
+void KESFormulaPath::TransformPaths(const PMMatrix& matrix, KESCurveMath::Paths& paths)
+{
+	Apply(matrix, paths);
+}
+
+IAbortableCmdSeq* KESFormulaPath::BeginStep(const char* name, std::string& why)
+{
+	return Begin(name, why);
 }
 
 // End, KESFormulaPath.cpp.

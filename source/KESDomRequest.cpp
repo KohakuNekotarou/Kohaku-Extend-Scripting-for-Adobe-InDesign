@@ -25,6 +25,7 @@
 // Interface includes
 #include "IApplication.h"
 #include "ICommandSequence.h"
+#include "IDocument.h"			// a document's name, and its script object (BringStandardSets)
 #include "IScript.h"
 #include "IScriptCoreFunctor.h"
 #include "IScriptEngine.h"
@@ -363,6 +364,34 @@ namespace
 	size_t				gStepDocMark = 0;		// KESDocWatch's mark when it was begun
 	uint64				gStepCommandMark = 0;	// KESCommandEvents' mark when it was begun (EndStep)
 	bool				gRunIsOneStep = false;	// KESDomRequest::Run - the run itself is one step
+	std::map<std::string, int>	gNotTaken;		// what was set and reads as another, and how often (TakeNotTaken)
+	const size_t		kMostNotTaken = 12;		// what an answer says of them
+	std::vector<std::string>	gSets;			// the properties set, "Class.name = value", the first few (TakeSets)
+	size_t				gSetsMore = 0;			// how many more were
+	const size_t		kMostSets = 4;
+
+	/** One property set, for TakeSets. A long text's value is left out. */
+	void NoteSet(const std::string& named, const KESWire& given)
+	{
+		std::string one = named;
+		if (given.kind == KESWire::kText)
+			one += given.text.size() <= 40 ? " = '" + given.text + "'" : "";
+		else if (given.kind != KESWire::kObject && given.kind != KESWire::kList && given.kind != KESWire::kRecord)
+			one += " = " + WireHead(given);
+		// (set again, its last value)
+		for (std::string& said : gSets)
+			if (said == named || said.compare(0, named.size() + 3, named + " = ") == 0)
+			{
+				said = one;
+				return;
+			}
+		if (gSets.size() < kMostSets)
+			gSets.push_back(one);
+		else
+			++gSetsMore;
+	}
+	std::map<std::string, std::string>	gBroughtIn;	// a document's name, and what of it took InDesign's own sets (TakeBroughtIn)
+
 	size_t				gStepsBack = 0;			// how many steps were taken back so far (StepsTakenBack)
 	IAbortableCmdSeq*	gInnerStep = nil;		// (2026-12-16) the step a script opened inside a run that is one step already - abortable
 
@@ -394,8 +423,8 @@ namespace
 			if (back && KESDocWatch::DocumentsChangedSince(gStepDocMark))
 			{
 				back = false;
-				said = "a document was made, opened, closed or saved inside the step, so what the step did before the error was NOT "
-					   "taken back: it stands, inside the call's own step";
+				said = "a document was made, opened, closed or saved inside the step, so the step was not taken back by itself: what it "
+					   "did before the error is a part of the whole run's step, and stands or goes with it";
 			}
 			if (back)
 			{
@@ -662,6 +691,17 @@ namespace
 				return true;
 			}
 
+			if (op == "untaken")
+			{
+				// What the script set and InDesign did not take without an error, as the module found it (TakeNotTaken).
+				if (a.size() != 2 || a[1].kind != Wire::kText)
+					return Refuse(answer, "untaken takes its words");
+				if (gNotTaken.size() < kMostNotTaken || gNotTaken.count(a[1].text) > 0)
+					++gNotTaken[a[1].text];
+				answer = Wire();
+				return true;
+			}
+
 			if (op == "valid")
 			{
 				// Whether the reference still stands for one object - a script's isValid, which is no property of the DOM's:
@@ -796,6 +836,10 @@ namespace
 					if (data->InsertRequestData(member.id, value) != kSuccess)
 						return Refuse(answer, "InDesign did not take the value");
 					done = Answered(target, fHandler->DoSetProperty(target, member.id, data), data, answer);
+					if (done && given->kind == Wire::kEnum)
+						SeeWhetherTaken(target, member.id, *given, value, kind + "." + a[2].text);
+					if (done)
+						NoteSet(kind + "." + a[2].text, a[3]);
 				}
 				fChanged = true;
 				if (done)
@@ -1618,8 +1662,9 @@ namespace
 				"kesLayoutWindow", "kesHyphenate", "kesWorkOut", "kesShowNow", "kesSendSelection", "kesKeep",
 				// (on the screen alone - nothing goes into the document)
 				"kmcpMark", "kmcpPrintMark", "kmcpUnmark",
-				// (a script's own start, or its letting go: no start of the request's in front of it)
-				"kesTaskStart", "kesTaskEnd", "kesTaskChanges", "kesTaskStories", "kesTaskLooks" };
+				// (a script's own start, or its letting go: no start of the request's in front of it. kesTaskPutBack writes - what
+				//  the start that is held has: a new one in front of it would hold what is to be put back)
+				"kesTaskStart", "kesTaskEnd", "kesTaskChanges", "kesTaskStories", "kesTaskLooks", "kesTaskCompare", "kesTaskPutBack" };
 			for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i)
 				if (name == kNames[i])
 					return true;
@@ -1673,6 +1718,17 @@ namespace
 			return false;
 		}
 
+		// Whether a record of parameters holds a value under this name.
+		static bool Given(const Wire* parameters, const char* name)
+		{
+			if (parameters == nil || parameters->kind != Wire::kRecord)
+				return false;
+			for (size_t i = 0; i < parameters->items.size() && i < parameters->names.size(); ++i)
+				if (parameters->names[i] == name)
+					return true;
+			return false;
+		}
+
 		// The starts of the documents the objects in a value belong to (but: the target's own, taken already). "" or the refusal.
 		std::string StartsOfObjectsIn(const Wire& value, IDataBase* but, int depth = 0)
 		{
@@ -1721,7 +1777,8 @@ namespace
 				if (!(name == "doScript" && RunsOwnExtendScript(parameters)))
 					refused = KESWriteGate::BeforeWriteAnywhere();
 			}
-			else if (!OnlyReads(op, name))
+			// (Put back from an earlier version, it writes as any method does: the start is what leads back.)
+			else if (!OnlyReads(op, name) || (name == "kesTaskPutBack" && Given(parameters, "kesFrom")))
 			{
 				IDataBase* const db = target->GetDataBase(fContext);
 				if (db != nil)
@@ -2390,6 +2447,69 @@ namespace
 
 		// What a request answered about target: the value, or InDesign's refusal - its code and its words - and the error
 		// it left raised cleared.
+		/** An enumerator was set and no error raised: what the property reads now, noted when it is another (TakeNotTaken) - after
+			the sets it may name were brought into the document and it was set again (TakeBroughtIn). */
+		void SeeWhetherTaken(IScript* target, const ScriptID& property, const Wire& given, const ScriptData& value, const std::string& named)
+		{
+			Wire now;
+			if (!ReadsAnother(target, property, given, now))
+				return;
+			std::string document;
+			if (BringStandardSets(target, property, document))
+			{
+				InterfacePtr<IScriptRequestData> again(fEngine->CreateScriptRequestData());
+				Wire set;
+				if (again != nil && again->InsertRequestData(property, value) == kSuccess && Answered(target, fHandler->DoSetProperty(target, property, again), again, set)
+					&& !ReadsAnother(target, property, given, now))
+				{
+					std::string& what = gBroughtIn[document];
+					const std::string one = named + " = " + WireHead(given);
+					if (what.find(one) == std::string::npos)
+						what += (what.empty() ? "" : ", ") + one;
+					return;
+				}
+			}
+			if (gNotTaken.size() < kMostNotTaken)
+				++gNotTaken[named + " = " + WireHead(given) + " - reads " + WireHead(now)];
+		}
+
+		bool ReadsAnother(IScript* target, const ScriptID& property, const Wire& given, Wire& now)
+		{
+			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
+			return data != nil && Answered(target, fHandler->DoGetProperty(target, property, data), data, now) && now.kind == Wire::kEnum && now.i != given.i;
+		}
+
+		/** InDesign's own line-breaking or spacing sets, which KinsokuSet and MojikumiTableDefaults name, brought into the document
+			target is in. An English InDesign makes a document with none; the first table made there brings them all - 5 and 16,
+			measured in 21.6.1 - and they stay when that one is removed.
+			@return false for another property, for what is in no document, and when InDesign refused. */
+		bool BringStandardSets(IScript* target, const ScriptID& property, std::string& name)
+		{
+			const bool lineBreaks = property == ScriptID(p_KinsokuSet);
+			if (!lineBreaks && property != ScriptID(p_Mojikumi))
+				return false;
+			IDataBase* const db = target->GetDataBase(fContext);
+			InterfacePtr<IDocument> document(db, (db != nil) ? db->GetRootUID() : kInvalidUID, UseDefaultIID());
+			InterfacePtr<IScript> itsScript(document, UseDefaultIID());
+			InterfacePtr<IScriptRequestData> make(fEngine->CreateScriptRequestData()), remove(fEngine->CreateScriptRequestData());
+			if (itsScript == nil || make == nil || remove == nil)
+				return false;
+			PMString shown;
+			document->GetName(shown);
+			shown.SetTranslatable(kFalse);
+			name = shown.GetUTF8String();
+			PMString passing("passing");
+			passing.SetTranslatable(kFalse);
+			make->InsertRequestData(ScriptID(p_Name), ScriptData(passing));
+			const ErrorCode made = fHandler->DoHandleCollectionMethod(itsScript, ScriptID(lineBreaks ? c_KinsokuTable : c_MojikumiTable), ScriptID(e_Create), make);
+			InterfacePtr<IScript> table((made == kSuccess && make->GetNumReturnData(itsScript) > 0)
+										? make->GetNthReturnData(itsScript, 0).GetReturnValue().QueryObject() : nil);
+			Wire told;
+			const bool brought = table != nil && Answered(table, fHandler->DoHandleMethod(table, ScriptID(e_Delete), remove), remove, told);
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			return brought;
+		}
+
 		bool Answered(IScript* target, ErrorCode err, IScriptRequestData* data, Wire& answer)
 		{
 			ErrorCode said = kSuccess;
@@ -2780,6 +2900,36 @@ void KESDomRequest::Functions(MakeFunction make, ReadFunction read)
 {
 	gMakeFunction = make;
 	gReadFunction = read;
+}
+
+std::string KESDomRequest::TakeNotTaken()
+{
+	std::string out;
+	for (std::map<std::string, int>::const_iterator one = gNotTaken.begin(); one != gNotTaken.end(); ++one)
+		out += "\n  " + one->first + (one->second > 1 ? " (" + std::to_string(one->second) + " times)" : std::string());
+	gNotTaken.clear();
+	return out;
+}
+
+std::string KESDomRequest::TakeSets()
+{
+	std::string out;
+	for (const std::string& one : gSets)
+		out += (out.empty() ? "" : ", ") + one;
+	if (gSetsMore > 0)
+		out += ", ...";
+	gSets.clear();
+	gSetsMore = 0;
+	return out;
+}
+
+std::string KESDomRequest::TakeBroughtIn()
+{
+	std::string out;
+	for (std::map<std::string, std::string>::const_iterator one = gBroughtIn.begin(); one != gBroughtIn.end(); ++one)
+		out += "\n  \"" + one->first + "\": " + one->second;
+	gBroughtIn.clear();
+	return out;
 }
 
 size_t KESDomRequest::StepsTakenBack()

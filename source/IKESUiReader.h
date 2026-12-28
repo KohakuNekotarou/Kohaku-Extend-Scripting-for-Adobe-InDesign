@@ -372,12 +372,11 @@ public:
 		@return false with `why` when the choice could not be kept - the watch has turned all the same. */
 	virtual bool WatchActions(bool on, std::string& why) = 0;
 
-	// ---- WHAT INDESIGN SKIPPED READING AN IDML OR A SNIPPET (2026-12-17, KESImportProblems; the UI half's
-	//      KIDMCPUIImportAlert). APPENDED LAST.
+	// ---- A WARNING FOR THE PERSON (2026-12-17: what InDesign skipped reading an IDML or a snippet, KESImportProblems; 2026-12-27:
+	//      an XML export's stylesheet, KESXsltExport). APPENDED LAST.
 
-	/** text shown to the person in a warning once InDesign is idle and no command runs - asked for in the middle of the command
-		that read. Main thread. */
-	virtual void ShowImportProblems(const std::string& text) = 0;
+	/** text shown in a warning of InDesign's. Asked for at the top of the event loop, no command running. Main thread. */
+	virtual void Warn(const std::string& text) = 0;
 
 	// ---- WHAT THE kes NAMES ASKED OF THE WINDOW AND ACTION TOOLS' INTERFACES (2026-12-22, the KES split). APPENDED LAST.
 

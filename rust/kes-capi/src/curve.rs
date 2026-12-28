@@ -11,7 +11,7 @@
 
 use std::ffi::c_void;
 
-use kid_formula::curve::{self, Knot, Path, Polyline, Pt};
+use kid_formula::curve::{self, Knot, Likeness, Path, Polyline, Pt};
 
 use crate::answer::{KidAnswer, answered, array_arg};
 use crate::bytes_arg;
@@ -406,6 +406,54 @@ pub unsafe extern "C" fn kid_curve_hash(paths: *const KidPaths) -> *mut KidAnswe
         let mut answer = KidAnswer::yes();
         answer.int(curve::hash(&paths).cast_signed());
         answer
+    })
+}
+
+/// The word paths are known again by, for a label. The answer: text 0.
+///
+/// # Safety
+/// paths as `lists` asks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kid_curve_like(paths: *const KidPaths) -> *mut KidAnswer {
+    // SAFETY: passed on from the caller's contract.
+    let paths = unsafe { lists(paths) };
+    answered(|| {
+        let Some(paths) = paths_of(paths) else {
+            return KidAnswer::no(UNREADABLE);
+        };
+        let mut answer = KidAnswer::yes();
+        answer.text(curve::likeness(&paths).word().into_bytes());
+        answer
+    })
+}
+
+/// Whether `now` are the paths `word` was made of, as they were or all of them made larger evenly or moved. A word of sixteen
+/// digits is kid_curve_hash's, of a label written before: the same to the last bit or not. The answer: yes with three real
+/// numbers (every point p is s p + (x, y) now), or no.
+///
+/// # Safety
+/// word must be null or point to size readable bytes; now as `lists` asks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kid_curve_grown(word: *const u8, size: usize, now: *const KidPaths) -> *mut KidAnswer {
+    // SAFETY: passed on from the caller's contract.
+    let (word, now) = unsafe { (bytes_arg(word, size), lists(now)) };
+    answered(|| {
+        let Some(now) = paths_of(now) else {
+            return KidAnswer::no(UNREADABLE);
+        };
+        let grown = if word.len() == 16 {
+            (format!("{:016x}", curve::hash(&now)).as_bytes() == word).then_some([1.0, 0.0, 0.0])
+        } else {
+            Likeness::from_word(word).and_then(|was| was.grown(&curve::likeness(&now)))
+        };
+        match grown {
+            Some([size, right, down]) => {
+                let mut answer = KidAnswer::yes();
+                answer.real(size).real(right).real(down);
+                answer
+            }
+            None => KidAnswer::no(&b"the paths were changed"[..]),
+        }
     })
 }
 

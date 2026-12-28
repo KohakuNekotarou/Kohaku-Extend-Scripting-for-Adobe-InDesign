@@ -58,10 +58,10 @@ bool KESCaller::ToolCallRunning()
 	return c != nullptr && c->ToolCallRunning();
 }
 
-const char* KESCaller::HeldBack()
+const char* KESCaller::HeldBack(const std::string& engine)
 {
 	IKESCaller* const c = Caller();
-	return (c != nullptr) ? c->HeldBack() : nil;
+	return (c != nullptr) ? c->HeldBack(engine) : nil;
 }
 
 bool KESCaller::IsOwnWindow(void* hwnd)

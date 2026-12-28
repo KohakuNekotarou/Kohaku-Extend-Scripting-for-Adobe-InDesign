@@ -37,7 +37,7 @@
 //                     command arrives on, and whether a Quiet scope stood - who has InDesign run it, when no file names it.
 //    task-copy-on     KIDMCPTaskCopy: Save a Copy at Each Task Start is on while it exists, whatever the person chose - the suite
 //                     "taskcopy" measures the copies without ever turning the person's switch.
-//    task-copy-keep-3 KIDMCPTaskCopy: three copies of a document are kept while it exists, not the number the person's setting
+//    task-copy-keep-3 (and -keep-1) KIDMCPTaskCopy: three copies of a document (one) are kept while it exists, not the number the person's setting
 //                     gives (the suite "taskcopy").
 //    helpers-in-temp  KIDMCPHelpers: the helpers and their list are in %TEMP%\kidmcp-regress-helpers while it exists, not in
 //                     the person's Scripts Panel folder - the suite "helpers" keeps, changes and removes only its own.
