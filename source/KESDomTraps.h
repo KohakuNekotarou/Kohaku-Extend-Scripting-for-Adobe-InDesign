@@ -31,6 +31,21 @@ struct Trap
 inline const std::vector<Trap>& All()
 {
 	static const std::vector<Trap> kAll = {
+		{ "pageitem rectangle textframe oval polygon graphicline group objectstyle paragraphstyle hyperlinktextsource footnoteoption text", "appliedobjectstyle bulletscharacterstyle "
+		  "numberingcharacterstyle footnotemarkerstyle appliedcharacterstyle appliedconditions kinsokuset mojikumi string name silently ignored",
+		  "some properties take the object itself and drop a name without an error: item.appliedObjectStyle = 'Picture' changes nothing (give "
+		  "doc.objectStyles.itemByName('Picture')); appliedConditions = ['Draft'] takes all conditions off; bulletsCharacterStyle, numberingCharacterStyle, "
+		  "footnoteMarkerStyle and hyperlinkTextSource.appliedCharacterStyle read [None] after a name there is none of (the last after any name); "
+		  "kinsokuSet and mojikumi read NOTHING - write KinsokuSet.HARD_KINSOKU. run_python takes the names there, and refuses one there is none of." },
+		{ "textwrappreference pageitem rectangle textframe oval polygon group", "textwrapoffset textwrapmode wrap runaround standoff",
+		  "textWrapPreferences.textWrapOffset wants [top, left, bottom, right] round a box (BOUNDING_BOX_TEXT_WRAP, JUMP_OBJECT_TEXT_WRAP) and one length "
+		  "round a shape (CONTOUR); set while textWrapMode is NONE it is dropped without an error - the mode first." },
+		{ "text paragraph story textstylerange footnote", "appliedparagraphstyle applyparagraphstyle overrides superscript italic lost footnote number",
+		  "text.appliedParagraphStyle = style takes off every setting of the text itself - bold and italic words, the superscript of a footnote's number, "
+		  "which then stands full size on the line. text.applyParagraphStyle(style, false) keeps them (true, and clearOverrides(), take them off too)." },
+		{ "document tocstyle tocstyleentry tocstyleentries", "createtoc separator contents page number entry tab",
+		  "A TOCStyleEntry a script adds has separator \"\" (the dialog's has a tab): the page numbers stand against the words, \"Lines12\" - "
+		  "entry.separator = \"^t\", and a right tab in its formatStyle." },
 		{ "document tocstyle tocstyleentry", "createtoc placepoint contents",
 		  "createTOC's placePoint is [x, y] - across first, unlike geometricBounds - in the ruler's units, on the spread of the window in front "
 		  "(no window: the first spread), so show the page first: app.activeWindow.activePage = page. A point off the paper leaves the story in no frame. "
@@ -46,6 +61,11 @@ inline const std::vector<Trap>& All()
 		  "app.fonts.itemByName(name).isValid is true for a font that is not there: ask .status == FontStatus.INSTALLED." },
 		{ "cell table row column", "overflows overset overflow",
 		  "cell.overflows read right after an edit of the same script can be the answer from before it: document.recompose() first." },
+		{ "textframepreference textframe objectstyle", "column rule columnrule line between columns columnruleoffset columnrulestrokewidth",
+		  "The line between a frame's columns needs columnRuleOverride = true first; its columnRuleOffset, columnRuleTopInset, columnRuleBottomInset and "
+		  "columnRuleStrokeWidth are points whatever the rulers or units= say (3 mm is 8.504)." },
+		{ "table cell row", "contents overset overflow empty missing",
+		  "A row that stands in no frame - its table runs past the last one - reads cell.contents as \"\": cell.texts[0].contents has the words." },
 		{ "document textframe", "overflows overset overflow anchored inline textframes",
 		  "document.textFrames leaves out the frames anchored in text; document.allPageItems has them." },
 		{ "story", "textstyleranges paragraphs lines footnotes cells",
@@ -64,8 +84,8 @@ inline const std::vector<Trap>& All()
 		  "items of one parent). To put one just in front of another, item.bringToFront(other); just behind it, item.sendToBack(other) - "
 		  "move(LocationOptions.AFTER, other) moves its place on the page, not its order." },
 		{ "textframe story page document", "overflows overset overflow pages fit flow autoflow thread nexttextframe",
-		  "text that does not fit gets no page by itself: in Python indesign.flow(frame) adds the pages it needs, each with a frame like the last one "
-		  "threaded to it." },
+		  "text that does not fit gets no page by itself: in Python indesign.flow(frame) carries it on to the next page with nothing on it, else to pages "
+		  "it adds, each with a frame like the last one threaded to it." },
 		{ "path pageitem graphicline polygon pathpoint", "entirepath pathpoints smooth curve curves spline bezier through",
 		  "entirePath draws straight lines through bare [x, y] points. The smooth curve through them, in Python: "
 		  "item.paths[0].entirePath = indesign.path_through(points, corners=[0], closed=False)." },
@@ -88,6 +108,9 @@ inline const std::vector<Trap>& All()
 		{ "findtextpreference findgreppreference changetextpreference changegreppreference", "pointsize leading",
 		  "a size in the find and change preferences is in the APPLICATION's type unit (app.viewPreferences.textSizeMeasurementUnits); a text's own "
 		  "pointSize is in its document's: the same 5 pt can read as 7.06 and 5." },
+		{ "findobjectpreference changeobjectpreference application", "fillcolor strokecolor findobject",
+		  "findObjectPreferences.fillColor (strokeColor) takes the NAME of a swatch the application's own list holds (app.swatches): a Color object and "
+		  "a colour of the document's alone are refused. By a document's colour: go through doc.allPageItems and compare item.fillColor.name." },
 		{ "viewpreference pageitem rectangle graphicline", "strokeweight strokemeasurementunits thickness",
 		  "strokeWeight is in viewPreferences.strokeMeasurementUnits, which the ruler's units do not change." },
 		{ "application selection", "select selection locked",
@@ -96,7 +119,22 @@ inline const std::vector<Trap>& All()
 		{ "document layoutwindow", "layoutwindows activewindow",
 		  "layoutWindows[0] is the active window, so the order changes as windows come to the front: keep the window, not its number." },
 		{ "text font character paragraph paragraphstyle characterstyle", "composite compositefont compositefonts",
-		  "a composite font is applied as the font named '<its name>\\tRegular' of app.fonts; its name alone is refused." },
+		  "a composite font is applied as the font named '<its name>\\tRegular' of app.fonts, which lists a new one some 40 s after it was made; its "
+		  "name alone is refused. !! A font's name that ends in its tab (an empty style, 'Mix\\t') ENDS InDesign when it is set as appliedFont." },
+		{ "textframe story storypreference griddatainformation namedgrid", "framegrid framegrids frametype griddata storygriddata grid genko cells",
+		  "a frame grid is made of a text frame, in every language version, by app.kesSetIdmlValue(story, 'StoryPreference/FrameType', "
+		  "'FrameGridType') ('TextFrameType': plain again); the frame shrinks to whole cells at once and at each change of them. The cells are the "
+		  "STORY's: story.gridData.appliedFont (the family alone, a string), fontStyle, pointSize, characterAki, lineAki (textFrame.gridData is refused as not applicable). The text keeps "
+		  "its own font and size: set those to gridData's, and gridAlignment to GridAlignment.ALIGN_EM_CENTER." },
+		{ "document mathobject", "createfrommathml mathml mathobjects appliedmathmlfontsize appliedmathmlswatch appliedmathmlrgbcolor formula equation",
+		  "document.createFromMathML makes the formula at 10 pt in black whatever document.appliedMathMLFontSize and the like say: set them on the "
+		  "mathObject it returns. It is given the page, the layer and the point too, and stands in a rectangle of its own." },
+		{ "page spread", "contentplace placepoint linkpageitems linked copy",
+		  "contentPlace reads its placePoint on the spread of the item it copies: onto another spread the copy lands off by the distance between the "
+		  "two, often off the page. Move it after: copy.move(to=[x, y]). placeAndLink, for a story, and place are right." },
+		{ "tablestyle", "tablestyles headerregionsameasbodyregion footerregionsameasbodyregion leftcolumnregionsameasbodyregion rightcolumnregionsameasbodyregion regioncellstyle",
+		  "a table style's ...RegionSameAsBodyRegion is refused whatever it is set to (InDesign error 46600): give the region its cell style alone - "
+		  "headerRegionCellStyle, footerRegionCellStyle, leftColumnRegionCellStyle, rightColumnRegionCellStyle - and it stands apart from the body's." },
 		{ "link", "links outofdate modified status update",
 		  "link.status follows a change of the file on disk by itself, but only after some 10 seconds." },
 		{ "document xmlelement dtd xmlimportpreference", "validate validation dtds importdtd importxml doctype valid removeunmatchedexisting",

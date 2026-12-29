@@ -35,7 +35,8 @@ var prefs = INTERACTIVE ? app.interactivePDFExportPreferences : app.pdfExportPre
 var others = INTERACTIVE ? app.pdfExportPreferences : app.interactivePDFExportPreferences;
 // What no preset holds begins from here, not from what the last export left.
 var OWN = { pageRange: PageRange.ALL_PAGES, viewPDF: false, useSecurity: false, preserveInDesignEditingCapabilities: false, exportHiddenSpread: false };
-function read(from, k) { try { return from[k]; } catch (e) { return undefined; } }
+// (Into a variable first: what "return from[k]" itself throws for a name the object does not have goes past the try.)
+function read(from, k) { try { var v = from[k]; return v; } catch (e) { return undefined; } }
 function same(a, b) {
 	if (typeof a == "number" && typeof b == "number") return Math.abs(a - b) < 0.01;
 	return a == b || String(a) == String(b);

@@ -342,6 +342,25 @@ std::string Brief(const std::string& help, size_t most = kBriefChars)
 	return one;
 }
 
+/** A member's help in a listing of one object: one line of it, or with a filter the whole - but of a member whose name has no word of the
+	filter (its help has) a document of a help is cut: createCustomMiniFolio's tables came with a search for "raster". */
+std::string HelpInList(const std::string& name, const std::string& help, const std::string& filter)
+{
+	if (filter.empty())
+		return Brief(help);
+	if (help.size() <= kAdditionBriefChars || help.find_first_of("\r\n") == std::string::npos)
+		return help;
+	size_t from = 0;
+	while (from < filter.size())
+	{
+		const size_t end = std::min(filter.find_first_of(" |", from), filter.size());
+		if (end > from && ContainsNoCase(name, filter.substr(from, end - from)))
+			return help;
+		from = end + 1;
+	}
+	return Brief(help, kAdditionBriefChars);
+}
+
 /** THIS INDESIGN'S OWN (2026-12-15, the fourth tryout): a name of this plug-in's - kesX, kmcpX - and a type of it - KesX,
 	KmcpX (KesShapeName, KesCaptionLines). No manual and no training data has them, so a search puts them first and cuts
 	their texts last: the tryout found kesShape, kesPlot and kesWarp by find="wave" and drew its wave by hand, because every
@@ -722,8 +741,8 @@ std::string DescribeEnum(const ScriptInfo::EnumScriptElement* enumeration,
 	 attribute the property stands for, by which ObjectScriptElement::FindProperties(attributeID) (:485-486) looks a
 	 property up. Whether the IDML writer looks its properties up that way is NOT known - that code is not public. What
 	 it tells is which attribute a property is, a plug-in's own included (2026-10-26). Printed only for a narrowed
-	 question: on a full listing, three hundred hex numbers bury the names - object + find in every DOM, and find alone
-	 outside the ExtendScript DOM (see DescribeFind). */
+	 question - on a full listing, three hundred hex numbers bury the names - and only outside the ExtendScript DOM: who
+	 writes a script has no use for the number (2026-12-29). */
 std::string AttributeNote(const ScriptInfo::PropertyScriptElement* property)
 {
 	if (property == nil || property->GetAttributeID() == kInvalidClass)
@@ -1160,13 +1179,13 @@ bool DescribeObject(IScriptInfoManager* info,
 			if (object->IsPropertyReadOnly(property->GetScriptElementID()))
 				rows << "   read-only";
 
-			// The attribute it stands for, when the question is narrow - see AttributeNote.
-			if (!filter.empty())
+			// The attribute it stands for, when the question is narrow - outside the ExtendScript DOM, as in DescribeFind.
+			if (!filter.empty() && !IsExtendScript(context))
 				rows << AttributeNote(property);
 
 			// THE WHOLE TEXT WHEN THE QUESTION IS NARROW, one line of it when it is not.
 			if (!help.empty())
-				rows << "   - " << (filter.empty() ? Brief(help) : help);
+				rows << "   - " << HelpInList(propertyName, help, filter);
 			rows << "\n";
 		}
 		if (compact)
@@ -1214,7 +1233,7 @@ bool DescribeObject(IScriptInfoManager* info,
 			rows << "  " << Pad(Signature(manager, context, method, object, methodName), 52)
 				 << "-> " << TypeName(manager, context, method->GetReturnType(object), object);
 			if (!help.empty())
-				rows << "   - " << (filter.empty() ? Brief(help) : help);
+				rows << "   - " << HelpInList(methodName, help, filter);
 			rows << "\n";
 			if (ParamHelpAsked(methodName, filter))
 				rows << ParamHelp(method, object, context);
@@ -1267,7 +1286,7 @@ bool DescribeObject(IScriptInfoManager* info,
 			rows << "  " << Pad(Signature(manager, context, method, object, methodName), 52)
 				 << "-> " << TypeName(manager, context, method->GetReturnType(object), object);
 			if (!help.empty())
-				rows << "   - " << (filter.empty() ? Brief(help) : help);
+				rows << "   - " << HelpInList(methodName, help, filter);
 			rows << "\n";
 			if (ParamHelpAsked(methodName, filter))
 				rows << ParamHelp(method, object, context);
@@ -1691,7 +1710,7 @@ bool DescribeFind(IScriptInfoManager* info,
 			// The attribute it stands for - OUTSIDE THE ExtendScript DOM ONLY (re-check 2026-10-26): broad ExtendScript finds
 			//  are cut at the cap (font, color, fill, tint, underline and point all were), and 150 to 1,100 characters of
 			//  ClassIDs in them pushed out rows a script writer needs. In the IDML and INX DOMs the attribute is the
-			//  question. object + find shows it in every DOM - those answers are a few thousand characters.
+			//  question.
 			if (!IsExtendScript(context))
 				text += AttributeNote(property);
 			const bool own = ownObject || IsAddition(propertyName);
@@ -1951,7 +1970,11 @@ bool DescribeFind(IScriptInfoManager* info,
 	//  past kMaxPassages its name alone: every hit is still named.
 	std::ostringstream passageRows;
 	std::ostringstream passageNames;
-	const int32 kMaxPassages = 16;
+	// WHERE NAMES ANSWERED, WHAT ONLY SPEAKS OF THE WORD IS MOSTLY ITS NAME (2026-12-29): find="hyphenation" had 34 names and under them 28
+	//  help texts, half of the answer. The first few keep their text, and this InDesign's own, which no manual has.
+	const bool namesAnswer = total >= 6;
+	const int32 kMaxPassages = namesAnswer ? 3 : 16;
+	const int32 kHelpWithText = namesAnswer ? 5 : kMaxHelpRows;
 	int32 passages = 0;
 	int32 namedOnly = 0;
 	std::set<std::string> foldedShown;
@@ -1986,6 +2009,12 @@ bool DescribeFind(IScriptInfoManager* info,
 					++helpShown;
 				continue;
 			}
+			if (namesAnswer && helpRowsWritten >= kHelpWithText && !hit.addition)
+			{
+				++helpShown;
+				passageNames << (namedOnly++ > 0 ? ", " : "") << NameOf(hit) << alsoOn(hit);
+				continue;
+			}
 			if (helpRowsWritten >= kMaxHelpRows)
 				continue;
 			++helpShown;
@@ -2016,7 +2045,7 @@ bool DescribeFind(IScriptInfoManager* info,
 	if (passages > 0)
 		helpRows << "  further on in their help text (find=\"Object.name\" gives one whole):\n" << passageRows.str();
 	if (namedOnly > 0)
-		helpRows << "  and in that of: " << passageNames.str() << "\n";
+		helpRows << "  and in that of (find=\"Object.name\" gives one): " << passageNames.str() << "\n";
 
 	std::ostringstream o;
 	o << "find \"" << query << "\" - " << shown << " shown of " << total << " name matches";

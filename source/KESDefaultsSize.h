@@ -57,10 +57,10 @@ namespace KESDefaultsSize
 		std::string said = "[!] InDesign Defaults is " + MB::Of(bytesNow) + " MB";
 		if (grown >= 10 * kMB)
 			said += " - it grew " + MB::Of(grown) + " MB since InDesign started (" + MB::Of(bytesAtStart) + " MB then)";
-		else
+		else if (MB::Of(bytesNow) != MB::Of(bytesAtStart))
 			said += " (" + MB::Of(bytesAtStart) + " MB when InDesign started)";
-		said += ". A bloated Defaults is the known cause of InDesign's \"Continue without undo?\" alert on scripts that only "
-				"read; rebuilding it is the person's decision (it resets the application's defaults).";
+		said += ": one so large makes InDesign ask \"Continue without undo?\" of scripts that only read. Rebuilding it resets the "
+				"application's defaults - the person's decision.";
 		return said;
 	}
 

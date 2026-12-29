@@ -373,6 +373,7 @@ namespace
 	std::map<std::string, std::string>	gBroughtIn;	// a document's name, and what of it took InDesign's own sets (TakeBroughtIn)
 
 	size_t				gStepsBack = 0;			// how many steps were taken back so far (StepsTakenBack)
+	bool				gStepUntold = false;	// the open step has no name: one of indesign.py's own, which a script did not open and is not told of
 	IAbortableCmdSeq*	gInnerStep = nil;		// (2026-12-16) the step a script opened inside a run that is one step already - abortable
 
 	// A function of a script's as InDesign holds one, made and read by the language it is of (KESDomRequest::Functions).
@@ -408,7 +409,7 @@ namespace
 			}
 			if (back)
 			{
-				++gStepsBack;
+				gStepsBack += gStepUntold ? 0 : 1;
 				CmdUtils::AbortCommandSequence(inner);
 				KESCommandEvents::ThrowAwaySince(gStepCommandMark);
 			}
@@ -432,7 +433,7 @@ namespace
 		// A sequence ended with an error raised is rolled back; the error is this function's own, and goes with it.
 		if (back)
 		{
-			++gStepsBack;
+			gStepsBack += gStepUntold ? 0 : 1;
 			ErrorUtils::PMSetGlobalErrorCode(kFailure);
 		}
 		CmdUtils::EndCommandSequence(step);
@@ -480,6 +481,7 @@ namespace
 			answer.b = false;
 			if (gStep != nil || gInnerStep != nil)
 				return true;
+			gStepUntold = a[2].text.empty();
 			// INSIDE A RUN THAT IS ONE STEP ALREADY (2026-12-16, a tryout: inside a job's call a block that raised left its
 			//  rectangle, and its name was nowhere): no step of its own on the history - the call's step is the one there, and
 			//  the block's name goes on it (KIDMCPJobUndo::StepNameFor) - but all or nothing all the same: an abortable step
@@ -1400,12 +1402,20 @@ namespace
 			const std::string className = (element != nil) ? ClassName(element) : std::string();
 			if (err == kSuccess && !gHolding)
 			{
-				const bool standing = FoundAgainOrAnother(object, className, specifier);
+				const bool standing = !PlacedWrong(className) && FoundAgainOrAnother(object, className, specifier);
 				PMString named;
 				if (position >= 0 && fListing.collection != nullptr && NamedInCollection(object, className, specifier, standing, position, named))
 					specifier = named;
 			}
 			std::string reference = (err == kSuccess) ? U8(specifier) : std::string();
+			// (the font of a grid is given as one of its story's, or its named grid's - ".../story[@id=236]/font[@name=...]" - which InDesign
+			//  itself does not find: a text's own is the application's, "/font[@name=...]")
+			if (className == "Font")
+			{
+				const size_t font = reference.rfind("/font[@name=");
+				if (font != std::string::npos && font > 0 && reference.rfind('/', font - 1) != 0)
+					reference.erase(0, font);
+			}
 			if (err != kSuccess)
 			{
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
@@ -1438,6 +1448,15 @@ namespace
 			out.text = reference;
 			out.more = className;
 			return true;
+		}
+
+		// THE CLASSES WHOSE OWN REFERENCE NAMES ANOTHER OF THEM: a data source of Name, Town and Photo - InDesign's references of its three
+		//  fields were data-merge-field[1], [1] and [0] (ExtendScript's toSpecifier() of getElements() says the same), so a script read Town,
+		//  Town and Name. Named by their place in the collection they were asked of (NamedInCollection).
+		static bool PlacedWrong(const std::string& className)
+		{
+			return className == "DataMergeField" || className == "DataMergeTextPlaceholder" || className == "DataMergeImagePlaceholder"
+				|| className == "DataMergeQrcodePlaceholder";
 		}
 
 		// Whether a reference finds one object of the class again - and, given one, that it is that object (IScript::IsEqual:
@@ -1553,7 +1572,7 @@ namespace
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
 			}
 			else
-				same = found[0]->IsEqual(object, fContext);
+				same = PlacedWrong(className) || found[0]->IsEqual(object, fContext);		// (found by the place it was answered at)
 			if (!same)
 				return false;
 			named = reference;

@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-513 codes in version 0.5.2: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 106 not
+513 codes in version 0.5.3: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 106 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 

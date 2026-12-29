@@ -64,7 +64,7 @@ app.activeDocument.kesCompareXML(File("C:/work/article.xml"));   // what the XML
 You do not have to build it. The plug-in made from this source is in the [download](https://github.com/KohakuNekotarou/KohakuMCPforInDesign/releases) of **Kohaku MCP for Adobe InDesign**, the MCP server for Claude Code that is built on it - and it works **without that server, and without any AI**.
 
 ```text
-KohakuMCPforInDesign-0.5.2.zip
+KohakuMCPforInDesign-0.5.3.zip
   Win64_KohakuMCPforInDesign
     KohakuExtendScripting      this plug-in: the script functions and Python - works alone
     KohakuMCPforInDesign       the MCP server for Claude Code - needs the folder above
@@ -77,7 +77,7 @@ This is a test version, before it goes to Adobe Exchange. It is free, and comes 
 
 ## The source
 
-This is the source of version 0.5.2, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
+This is the source of version 0.5.3, open so that people without deep knowledge of programming can keep extending InDesign's scripting for as long as InDesign lasts, by asking an AI to do it. Take only the functions you want, change how they behave, and build them into a plug-in of your own. libwebp's sources in `third_party` keep their own license (`THIRD-PARTY-NOTICES.txt`).
 
 ### What is not in it
 

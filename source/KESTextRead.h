@@ -74,6 +74,7 @@ namespace KESTextRead
 		footnote's, and the U+FEFF a hidden condition leaves is the same as an index marker's and a hyperlink destination's.
 		nil for a character that is no invisible one. `items` = the story's kOwnedItemStrandBoss (nil = the code's word). */
 	KES_API const char* OwnedName(IItemStrand* items, int32 at, int32 cp);
+
 }
 
 #endif // __KESTextRead_h__

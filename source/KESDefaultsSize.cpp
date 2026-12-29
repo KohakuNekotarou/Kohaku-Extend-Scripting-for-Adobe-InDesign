@@ -126,8 +126,8 @@ std::string KESDefaultsSize::Line(bool brief, bool opening)
 	if (!warning.empty())
 	{
 		// (brief: the size - the warning's first sentence - without what it causes and where the file is)
-		const size_t cause = warning.find(". A bloated");
-		return brief ? (cause == std::string::npos ? warning : warning.substr(0, cause + 1)) : warning + Place();
+		const size_t cause = warning.find(": one so large");
+		return brief ? (cause == std::string::npos ? warning : warning.substr(0, cause) + ".") : warning + Place();
 	}
 	// (2026-11-24) Nothing to warn of: its size all the same, in one quiet line - a script asks app.kesDefaultsSize.
 	return "InDesign Defaults: " + MB(now) + " MB (" + MB(atStart) + " MB when InDesign started)." + (brief ? std::string() : Place());

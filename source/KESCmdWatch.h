@@ -264,6 +264,10 @@ namespace KESCmdWatch
 			fPlacedWhenSeen, whose readers take every entry as a page. Same database rule. */
 		std::map<std::string, Placed>	fNamedWhenSeen;
 
+		/** "u139" -> what a page item on no page was, on the pasteboard, when the window first saw it: its shape, label and parent, fPage 0.
+			Apart from fPlacedWhenSeen, whose readers take every entry as a page. Same database rule. */
+		std::map<std::string, Placed>	fParkedWhenSeen;
+
 		/** "u139" -> the databases whose commands named it during the window (2026-10-12).
 			BECAUSE THE INDEX IS KEYED BY UID ALONE, and a UID names a different object in a different database:
 			 two documents' objects with the same number share one record, so a page list or a "no command claimed
@@ -345,8 +349,9 @@ namespace KESCmdWatch
 		};
 		std::vector<Kind>	fKinds;
 		size_t				fElsewhere;		///< commands of other databases, when one was asked for
+		size_t				fGone;			///< commands of the window no longer held (the newest 40,000 are), of whatever kind and database
 
-		CommandTally() : fElsewhere(0) {}
+		CommandTally() : fElsewhere(0), fGone(0) {}
 	};
 
 	/** Counts the commands since a mark (words for them: the caller's).

@@ -15,6 +15,7 @@
 #define __KESTableWhere_h__
 
 #include "PMRect.h"
+#include "PMString.h"
 #include "UIDRef.h"
 
 #include <vector>
@@ -71,6 +72,12 @@ namespace KESTableWhere
 		composed first, as Locate does (a clean document left clean). A merged cell answers for its anchor.
 		@return false when it is no cell this can read, or the cell is laid out nowhere (its row pushed out). */
 	bool RulerBox(IScript* cell, PMRect& out);
+
+	/** The words of a cell whose "contents" the DOM gives as "": in a row that is overset - pushed out of the last frame, or its table made in a frame
+		that is full - cell.contents is "" while the text is all there (cell.texts[0].contents has it; measured 2026-12-29, 21.6.1: 464 of 644
+		cells of a table converted from overset text). Read from the text itself, its closing return left out.
+		@return false when the cell holds no text (or is no cell this can read); out is then as it was. */
+	bool OversetWords(IScript* cell, PMString& out);
 }
 
 #endif // __KESTableWhere_h__

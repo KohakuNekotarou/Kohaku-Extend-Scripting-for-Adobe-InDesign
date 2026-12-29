@@ -370,14 +370,28 @@ fn same_key(key: &[&[u8]]) -> Vec<u8> {
 /// The statements that put a table's differences into meta.changes (tbl, key, col, before, now) - from before.<table> to
 /// main.<table>: the rows added and removed ("(added)" / "(removed)" in col), and each other column whose value is not
 /// the same (IS NOT). The table's old differences go first. `key` and `columns` are the names of its key columns and of
-/// all its columns.
+/// all its columns. An index on the key, in each of the two, comes first.
 pub fn changes_sql(name: &[u8], key: &[&[u8]], columns: &[&[u8]]) -> Vec<Vec<u8>> {
     let tbl = literal(name);
     let now = said(&[b"main.", &quoted(name)]);
     let was = said(&[b"before.", &quoted(name)]);
     let into = said(&[b"insert into meta.changes (tbl, key, col, before, now) select ", &tbl, b", "]);
     let same = same_key(key);
+    // (Each row is looked for in the other table by its key: without an index 18,000 rows were held against 18,000, a minute of it - 2026-12-29.)
+    let by_key = |schema: &[u8]| {
+        let mut sql = said(&[b"create index if not exists ", schema, b".", &quoted(&said(&[name, b" by its key"])), b" on ", &quoted(name), b" ("]);
+        for (i, k) in key.iter().enumerate() {
+            if i > 0 {
+                sql.extend_from_slice(b", ");
+            }
+            sql.extend_from_slice(&quoted(k));
+        }
+        sql.push(b')');
+        sql
+    };
     let mut out = vec![
+        by_key(b"before"),
+        by_key(b"main"),
         said(&[b"delete from meta.changes where tbl = ", &tbl]),
         said(&[&into, &key_text(key, "m"), b", '(added)', null, null from ", &now, b" m where not exists (select 1 from ", &was, b" b where ", &same, b")"]),
         said(&[&into, &key_text(key, "b"), b", '(removed)', null, null from ", &was, b" b where not exists (select 1 from ", &now, b" m where ", &same, b")"]),
@@ -464,10 +478,11 @@ mod tests {
         assert_eq!(why(make_table(b"t", b"stories", &[b"id", b"ID"])), "the column \"ID\" is there twice");
         assert_eq!(why(make_table(b"t", b"stories", &[])), "a table needs a column");
         let sql = changes_sql(b"t'x", &[b"a", b"b\"c"], &[b"a", b"b\"c", b"d"]);
-        assert_eq!(sql.len(), 4);
-        assert_eq!(sql[0], b"delete from meta.changes where tbl = 't''x'");
+        assert_eq!(sql.len(), 6);
+        assert_eq!(sql[0], b"create index if not exists before.\"t'x by its key\" on \"t'x\" (\"a\", \"b\"\"c\")");
+        assert_eq!(sql[2], b"delete from meta.changes where tbl = 't''x'");
         assert_eq!(
-            String::from_utf8(sql[3].clone()).unwrap(),
+            String::from_utf8(sql[5].clone()).unwrap(),
             "insert into meta.changes (tbl, key, col, before, now) select 't''x', coalesce(cast(m.\"a\" as text), 'null') || '/' || coalesce(cast(m.\"b\"\"c\" as text), 'null'), 'd', b.\"d\", m.\"d\" from main.\"t'x\" m join before.\"t'x\" b on b.\"a\" is m.\"a\" and b.\"b\"\"c\" is m.\"b\"\"c\" where m.\"d\" is not b.\"d\""
         );
         assert_eq!(keep_as_before_sql(b"t"), b"drop table if exists before.\"t\"; create table before.\"t\" as select * from main.\"t\"");

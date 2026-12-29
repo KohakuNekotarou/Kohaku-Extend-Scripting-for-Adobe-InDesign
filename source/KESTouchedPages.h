@@ -39,6 +39,10 @@ namespace KESTouchedPages
 		 (2026-09-12). */
 	KES_API UID PageOfItem(IDataBase* db, UID uid);
 
+	/** What a frame holds stands where the frame does: the outermost frame a picture, or an item pasted inside, hangs in - or uid itself.
+		A picture reaches past its frame, and one in a frame on the pasteboard was said to be on the page its hidden part lies over. */
+	KES_API UID OutermostFrame(IDataBase* db, UID uid);
+
 	/** The page the character at `at` of a story is set on - a table cell's, a footnote's or a note's too - or kInvalidUID when it is
 		overset or set nowhere. The parcel route (KIDMCPRubyWhere's QueryColumnAt: no composing on to it -
 		IFrameList::QueryFrameContaining did, and crashed another plug-in in a new table's first cell); the end of a story leans left.
@@ -56,6 +60,9 @@ namespace KESTouchedPages
 		 Main thread. Also called by the command interceptor, on first sight of an object it
 		 has placed - the only moment a deleted object can still be asked. */
 	KES_API std::string ShapeWord(IDataBase* db, UID uid);
+
+	/** The scripting DOM's class of anything that carries a script object - "Button", "CheckBox", "MultiStateObject" - or "". Main thread. */
+	KES_API std::string DomWord(IDataBase* db, UID uid);
 
 	/** The label scripts and the Script Label panel set, or "".
 		READ THROUGH IScript, NOT IScriptLabel: a page item carries IScript (which derives from IScriptLabel), and the

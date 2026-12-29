@@ -31,6 +31,7 @@
 #include "IDataBase.h"				// SaveRestoreModifiedState
 #include "PersistUtils.h"			// ::GetDataBase
 #include "TableTypes.h"
+#include "TextIterator.h"			// OversetWords
 #include "TransformUtils.h"			// InnerToPasteboardMatrix
 #include "Utils.h"
 
@@ -228,6 +229,33 @@ bool KESTableWhere::RulerBox(IScript* cell, PMRect& out)
 		return false;
 	const PBPMPoint zero = rulers->PasteboardZeroPoint(spread, PBPMPoint((left + right) / 2, (top + bottom) / 2));
 	out = PMRect(left - zero.X(), top - zero.Y(), right - zero.X(), bottom - zero.Y());
+	return true;
+}
+
+
+bool KESTableWhere::OversetWords(IScript* cell, PMString& out)
+{
+	InterfacePtr<IScriptCellRef> ref(cell, UseDefaultIID());
+	InterfacePtr<ITableModel> table(ref != nil ? ref->QueryModel() : nil);
+	GridArea area;
+	if (table == nil || ref->GetRange(area) != kSuccess || area.IsEmpty())
+		return false;
+	InterfacePtr<ITextStoryThreadDict> threads(table, UseDefaultIID());
+	InterfacePtr<ITableTextContainer> container(table, UseDefaultIID());
+	InterfacePtr<ITextStoryThread> thread(threads != nil ? threads->QueryThread(table->GetGridID(table->FindCellAnchor(area.GetTopLeft()))) : nil);
+	InterfacePtr<ITextModel> model(container != nil ? container->QueryTextModel() : nil);
+	if (thread == nil || model == nil)
+		return false;
+	int32 span = 0;
+	const TextIndex start = thread->GetTextStart(&span);
+	if (span <= 1)
+		return false;
+	WideString words;
+	TextIterator letter(model, start);
+	for (int32 i = 0; i + 1 < span && !letter.IsNull(); ++i, ++letter)
+		words.Append(*letter);
+	out = PMString(words);
+	out.SetTranslatable(kFalse);
 	return true;
 }
 

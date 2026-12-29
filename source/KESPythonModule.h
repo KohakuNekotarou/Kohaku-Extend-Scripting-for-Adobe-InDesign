@@ -42,7 +42,10 @@ What differs from ExtendScript:
   - everyItem() and itemByRange() answer the objects themselves: a property read of them is a list, one value an object;
     a property set is set on each; a method is called on each. A range of TEXT is one object, as it is in ExtendScript:
     story.characters.itemByRange(4, 8).contents is the words between.
-  - A slice of a collection is that range: story.words[0:2] is one Text, doc.pages[0:2] a list of pages.
+  - A slice of a collection is that range: story.words[0:2] is one Text, doc.pages[0:2] a list of pages. The one Text can be
+    gone through all the same: for p in story.paragraphs[1:].
+  - Where InDesign wants an object that has a name, the name does: frame.appliedObjectStyle = 'Picture', frame.itemLayer = 'Notes',
+    text.applyCharacterStyle('Bold'). A name nothing has is an error, where InDesign takes some for none without a word.
   - An object's class is the DOM's class of its name: type(frame).__name__ is 'TextFrame', and
     isinstance(frame, indesign.TextFrame) asks what "instanceof" asks.
   - A date is a datetime.datetime, in this PC's time, to the microsecond.
@@ -113,7 +116,21 @@ _ABOUT = {
     # colors.add(name='Noir') in a document that shows no Noir (measured: Noir, Schwarz).
     90897: ' - when the document shows no swatch of that name, it is one InDesign keeps for its own [Black] or [Paper] in another '
            'language (Noir, Schwarz): choose another',
+    # doc.undo() in a call that is one step of undo itself.
+    90371: ' - inside a job a call is ONE step of undo, made when it ends: earlier calls are taken back with verify action="undo", '
+           'and a part of this script with "with indesign.undo_step(name):", whose block goes back whole when it raises',
 }
+
+
+# A frame grid: only a Japanese InDesign's DOM can make one (storyPreferences.frameType), and an IDML spells it the same in every edition.
+_FRAME_GRID = ("app.kesSetIdmlValue(story, 'StoryPreference/FrameType', 'FrameGridType') makes the frames of a story a frame grid in every "
+               "edition ('TextFrameType': plain ones again)")
+
+
+def _about(error):
+    if error.code == 30615 and error.name != 'gridView' and isinstance(error.object, _Object) and error.object._kind == 'GridDataInformation':
+        return " - a frame's cells are its story's, frame.parentStory.gridData, once it is a frame grid: " + _FRAME_GRID
+    return _ABOUT.get(error.code, '')
 
 
 class Error(Exception):
@@ -135,7 +152,7 @@ class Error(Exception):
         if self.name:
             kind = self.object._kind if isinstance(self.object, (_Object, _Many)) else ''
             text += ' - asked for %s%s' % (kind + '.' if kind else '', self.name)
-        return text + (self.hint or _ABOUT.get(self.code, ''))
+        return text + (self.hint or _about(self))
 
 
 class _NotNow(Error, AttributeError):
@@ -145,7 +162,7 @@ class _NotNow(Error, AttributeError):
 
 
 _NotNow.__name__ = _NotNow.__qualname__ = 'Error'       # (a traceback names what a script can catch)
-_NOT_APPLICABLE = 30615
+_NOT_APPLICABLE = (30615, 11281)        # ("... not applicable in the current state", "Object doesn't support this graphic attribute")
 
 
 def _ask(*wires):
@@ -172,7 +189,7 @@ def _ask_of(target, name, *wires):
     try:
         return _ask(*wires)
     except Error as error:
-        if error.code == _NOT_APPLICABLE and wires[0] == ('s', 'get'):
+        if error.code in _NOT_APPLICABLE and wires[0] == ('s', 'get'):
             error = _NotNow(error.code, error.message)
             error.object = target
             error.name = name
@@ -208,7 +225,8 @@ _COMMON = {
 }
 
 
-# What nearly every object has: one that has none of it was not mistaken for the application or the document.
+)KESPY",
+R"KESPY(# What nearly every object has: one that has none of it was not mistaken for the application or the document.
 _ANYBODYS = {'name', 'id', 'index', 'label', 'parent', 'properties', 'fullName', 'filePath', 'visible', 'selection'}
 
 
@@ -221,19 +239,30 @@ def _hint(kind, name, table):
             return " - its text has it: %s%s.texts[0].%s" % (kind[:1].lower(), kind[1:], name)
     except Exception:
         pass
+    # (2026-12-29, a benchmark, twice) A table's text is its cells': row.texts was answered "did you mean 'contents'?", which is not it.
+    try:
+        if kind in ('Table', 'Row', 'Column') and name not in table and name in _table('Cell') and 'cells' in table:
+            return ' - its cells have it: %s.cells.everyItem().%s' % (kind.lower(), name)
+    except Exception:
+        pass
+    if kind == 'StoryPreference' and name == 'storyOrientation':
+        return " - a Japanese InDesign's DOM alone has it: story.kesVertical = True sets the story vertically in every edition"
+    if kind == 'StoryPreference' and name == 'frameType':
+        return " - a Japanese InDesign's DOM alone has it: " + _FRAME_GRID + '; its cells are story.gridData'
     # (2026-12-16, a tester) The application's name asked of a document - doc.kesTaskChanges() - was answered with the
     # nearest spelling of the document's ("did you mean 'kesChangeCount'?"): say whose it is.
     try:
         if kind != 'Application' and name not in _ANYBODYS and name in _table('Application'):
             return " - it is the application's: app.%s" % name
+        if name == 'allPageItems' and 'pageItems' in table:
+            return " - its own are %s.pageItems (a group's or a button's among them one by one)" % (kind[:1].lower() + kind[1:])
         if kind != 'Document' and name not in _ANYBODYS and name in _table('Document'):
             return " - it is the document's: doc.%s" % name
     except Exception:
         pass
     # (2026-12-28, a benchmark) A preset lacks a few settings of the preferences it is kept from: preset.viewPDF = False was refused
     # with nothing said of where it is.
-)KESPY",
-R"KESPY(    beside = {'PDFExportPreset': ('PDFExportPreference', 'app.pdfExportPreferences', ", and one export takes it alone: doc.kesExportPDF(path, {'%s': ...}, preset)"),
+    beside = {'PDFExportPreset': ('PDFExportPreference', 'app.pdfExportPreferences', ", and one export takes it alone: doc.kesExportPDF(path, {'%s': ...}, preset)"),
               'PrinterPreset': ('PrintPreference', 'doc.printPreferences', '')}.get(kind)
     try:
         if beside is not None and name in _table(beside[0]):
@@ -274,7 +303,18 @@ def _close(name, names):
     common = _COMMON.get(name)
     if common is not None and common[0] in names:
         return " - did you mean %s?" % common[1]
-    near = difflib.get_close_matches(name, names, 1)
+    # (2026-12-29, a benchmark) The same words in another order or form: layoutAdjustmentPreferences for adjustLayoutPreferences was answered
+    # with 'documentPreferences', the nearest letter by letter.
+    def words(one):
+        return sorted(word[:5].lower() for word in re.findall('[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+', one))
+    same = [one for one in names if words(one) == words(name)] if len(words(name)) > 1 else []
+    # (what every group of settings ends in says nothing of which one is meant)
+    kind = re.search('(Preferences|Preference|Options|Settings|Defaults)$', name)
+    if same or not kind:
+        near = same[:1] or difflib.get_close_matches(name, names, 1, 0.66)
+    else:
+        ends = kind.group(0)
+        near = [one + ends for one in difflib.get_close_matches(name[:-len(ends)], [one[:-len(ends)] for one in names if one.endswith(ends)], 1)]
     if near:
         return " - did you mean '%s'?" % near[0]
     # A name that is part of the right one - value for dataValue - is far from it letter by letter.
@@ -405,7 +445,8 @@ def _invoke_for_value(number, *wires):
     result = _invoke(number, *wires)
     if result is None:
         return None
-    held = len(_functions)
+)KESPY",
+R"KESPY(    held = len(_functions)
     try:
         wire = _wire(result)
     finally:
@@ -475,8 +516,7 @@ def _placed(value, collection, form, key):
     # (2026-12-15) What a collection answered, each object that is not there told where it was asked for, and given the
     # collection's class when InDesign named none - one of app.panels it gives no reference to came as a nameless object,
     # and reading it said "the  does not exist" with nothing of which one.
-)KESPY",
-R"KESPY(    if isinstance(value, _Object):
+    if isinstance(value, _Object):
         return _here(value, collection, form, key[1] if len(key) > 1 else None)
     if isinstance(value, list) and form in ('all', 'range'):
         first = 0
@@ -527,6 +567,12 @@ def _gone(one):
     return '%s - InDesign gives no %s there, one of the %d it holds' % (said, kind, count)
 
 
+def _scheme(name):
+    # 'https' of an address, '' of any other name: a web page and a mail address are not a misspelling of one another.
+    found = re.match('(https?|mailto|tel|ftp|file|sms):', name.lower())
+    return found.group(1).rstrip('s') if found else ''
+
+
 def _names_there(collection, key):
     # The names the collection holds, when its objects have one and it holds few enough to list - the nearest first.
     try:
@@ -548,7 +594,7 @@ def _names_there(collection, key):
         return ''
     if not names:
         return ''
-    near = difflib.get_close_matches(str(key), [one for one in names if one != str(key)], 1)
+    near = difflib.get_close_matches(str(key), [one for one in names if one != str(key) and _scheme(one) == _scheme(str(key))], 1)
     most = 30
     listed = ', '.join(repr(name) for name in names[:most]) + (', ... (%d in all)' % len(names) if len(names) > most else '')
     return '%s - the names there: %s' % (' - did you mean %r?' % near[0] if near else '', listed)
@@ -689,7 +735,8 @@ class _Object:
 
     def __setattr__(self, name, value):
         if self._spec is None:
-            raise Error(0, _gone(self), self, name)
+)KESPY",
+R"KESPY(            raise Error(0, _gone(self), self, name)
         table = _table(self._kind)
         entry = table.get(name)
         if entry is None:
@@ -701,15 +748,35 @@ class _Object:
         ranged = name == 'pageString' and self._kind in _RANGED_EXPORTS
         if ranged and self._kind not in _ranged_found:
             _ranged_found[self._kind] = str(getattr(self, 'pageString'))
+        value = _as_named(self, self._kind, name, value)
+        if name == 'appliedFont' and self._kind.endswith('GridDataInformation') and '\t' in (_font_named(value) or ''):
+            # (a grid takes a font by its family and its style apart: 'Kozuka Mincho Pr6N\tR' made a family of that whole name)
+            family, _, style = _font_named(value).partition('\t')
+            self.appliedFont = family
+            self.fontStyle = style
+            return
         try:
             _ask_of(self, name, ('s', 'set'), _wire(self), ('s', name), _wire(value))
         except Error as error:
-            error.hint = _set_hint(self, name, value, error)
-            raise
+            # (textWrapOffset takes one length round a shape and wants four round a box)
+            alone = name == 'textWrapOffset' and type(value) in (int, float, str)
+            meant = [value] * 4 if alone else _meant(self, error, value)
+            if meant is None:
+                error.hint = _set_hint(self, name, value, error)
+                raise
+            try:
+                _ask_of(self, name, ('s', 'set'), _wire(self), ('s', name), _wire(meant))
+            except Error as again:
+                # (a composite font of this very script's: listed in app.fonts already, and refused all the same)
+                raise (_not_yet(value) if again.code == 15875 and error.code == 15875 and type(value) is str else again) from None
+        if name in _SETS:
+            _see_set(self, name, value)
         if name == 'appliedFont':
             _see_font(self, value)
         elif name == 'properties' and isinstance(value, dict) and 'appliedFont' in value:
             _see_font(self, value['appliedFont'])
+        if name == 'contents':
+            _see_quotes(self, value)
         if ranged:
             if value and str(value) != _ranged_found.get(self._kind):
                 _ranged_pages[self._kind] = str(value)
@@ -770,8 +837,7 @@ def _made(kind, base):
 
 
 # AN IMAGE EXPORT THAT WOULD WRITE EVERY PAGE, STOPPED BEFORE IT WRITES (2026-12-21, the third benchmark, three runs in a row): a
-)KESPY",
-R"KESPY(# script set app.jpegExportPreferences.pageString to one page and exported in a loop, page by page - with jpegExportRange left
+# script set app.jpegExportPreferences.pageString to one page and exported in a loop, page by page - with jpegExportRange left
 # EXPORT_ALL, InDesign leaves pageString unread and every export writes every page: 63 and 64 files where 8 were asked for, the
 # answer's hint (KESDocWatch) coming only after. A pageString a script set is its intent; an export of that format while the
 # range is still EXPORT_ALL is refused before anything is written, with the one line that fixes it. A pageString left from
@@ -785,6 +851,7 @@ _ranged_pages = {}      # the preference's class -> the pageString a script set,
 _ranged_found = {}      # the preference's class -> the pageString the run found before its first set (a set back to it is no intent)
 _fonts_here = set()     # the fonts this run set that are on this PC (_see_font)
 _fonts_listed = []      # this run's (family, style, script) of each font, read when a hint first needs them (_styles_said)
+_quotes_asked = []      # the texts with a straight quote this run read back (_see_quotes)
 
 
 def _new_run():
@@ -793,6 +860,11 @@ def _new_run():
     _ranged_found.clear()
     _fonts_here.clear()
     _fonts_listed.clear()
+    _quotes_asked.clear()
+    # (a warning is shown once for a line and a text; the scripts' globals outlive a run, and the next script - another caller's, too - with
+    # the same line was told nothing: any change of the filters makes Python count anew)
+    import warnings
+    warnings.filterwarnings('default', category=UserWarning)
 
 
 def _check_ranged_export(fmt):
@@ -821,54 +893,61 @@ def _check_ranged_export(fmt):
 _FROM_A_VERSION = ('kesTaskCompare', 'kesTaskPutBack')
 
 
-def _copy_before(document, request):
-    # The copy of this document written before a request, by the request's name - as it was given, or as the list of copies shows it
-    # ('before "New prices, tint and b..."').
-    own = os.path.join(os.path.dirname(str(document.fullName)), 'KIDMCPTask', os.path.splitext(document.name)[0]).lower() + '_'
-    copies = [line.split('\t', 1) for line in (_value(_host._named_copies()) or '').split('\n') if line]
-    copies = [(path, name) for path, name in copies if path.lower().startswith(own) and os.path.isfile(path)]
-    wanted = re.sub(r'^before\s+', '', request.strip()).strip('"')
-    found = [path for path, name in copies if name == wanted] or [
-        path for path, name in copies if wanted.endswith('...') and name.startswith(wanted[:-3])]
-    if len(found) == 1:
-        return found[0]
-    if not found and os.path.splitext(request)[1].lower() in ('.indd', '.indt'):
-        return request
-    raise FileNotFoundError('kesFrom: %s "%s"%s' % (
-        'more than one copy was written before' if found else 'there is no file and no request', wanted,
-        ' - the copies of this document: ' + ', '.join('%s = before "%s"' % one for one in copies) if copies else ''))
-
-
 @contextlib.contextmanager
 def _version(document, path):
-    # The document a file is: the one open from it, or opened with no window and closed again. A name alone is looked for beside the
-    # document's own file, in the folder of the copies the task starts leave there, and as the request one of them was written before.
+    # The document a file is: the one open from it, or opened with no window and closed again.
     application = globals().get('app') or __getattr__('app')
-    if not _ABSOLUTE_PATH.match(path) and document.saved:
-        folder = os.path.dirname(str(document.fullName))
-        for one in (os.path.join(folder, path), os.path.join(folder, 'KIDMCPTask', path)):
-            if os.path.isfile(one):
-                path = one
-                break
-        else:
-            path = _copy_before(document, path)
-    if not os.path.isfile(path):
-        raise FileNotFoundError('kesFrom: there is no file %s' % path)
+    found = _value(_host._version_file(('s', str(document.fullName) if document.saved else ''), ('s', path)))
+    if not found.startswith('='):
+        raise FileNotFoundError('kesFrom: ' + found)
+    path = found[1:]
     if os.path.splitext(path)[1].lower() not in ('.indd', '.indt'):		# (a PDF would be converted into a new document first)
         raise ValueError('kesFrom takes an .indd - an earlier version of this document - not %s' % os.path.basename(path))
     for one in application.documents:
         if one.saved and os.path.normcase(os.path.abspath(str(one.fullName))) == os.path.normcase(os.path.abspath(path)):
             yield one
             return
-    opened = application.open(path, False)
+    # (A copy a task start left is opened from a copy of its own, in a folder of the same name: held open itself, it kept the start
+    # this very call takes from writing the document's copy - and a start moves the older copies on to other names.)
+    import shutil
+    import tempfile
+    own = None
+    _host._recent_kept(('s', '1'))
     try:
-        yield opened
+        if os.path.basename(os.path.dirname(path)).lower() == 'kidmcptask':
+            own = tempfile.mkdtemp(prefix='kes-version-')
+            beside = os.path.join(own, os.path.basename(os.path.dirname(path)))
+            os.mkdir(beside)
+            path = shutil.copy2(path, beside)
+        opened = application.open(path, False)
+        try:
+            yield opened
+        finally:
+            opened.close(__getattr__('SaveOptions').NO)
     finally:
-        opened.close(__getattr__('SaveOptions').NO)
+        _host._recent_kept(('s', '0'))
+        if own:
+            shutil.rmtree(own, ignore_errors=True)
 
 
 # A path of this PC as text: C:\..., C:/..., or \\server\share (_Method: relink).
 _ABSOLUTE_PATH = re.compile(r'^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])')
+
+
+_SLICED = {}        # a class of the DOM's -> the one of a slice of text
+
+
+def _in_parts(found, name):
+    """A slice of text is one Text, and can be gone through: for p in story.paragraphs[1:] gives its paragraphs."""
+    if not isinstance(found, _Object):
+        return found
+    base = type(found)
+    sliced = _SLICED.get(base)
+    if sliced is None:
+        sliced = _SLICED[base] = type(base.__name__, (base,), {'__slots__': ('_parts',), '__iter__': lambda self: iter(getattr(self, self._parts))})
+    one = sliced(found._spec, found._kind, found._from)
+    object.__setattr__(one, '_parts', name)
+    return one
 
 
 class _Method:
@@ -885,6 +964,41 @@ class _Method:
 
     def _where(self):
         return self._target._kind + '.' + (self._collection + '.' if self._collection else '') + self._name
+
+    def _ask(self, named):
+        # An argument given as None is not given, as undefined is in ExtendScript: add(None, None, reference).
+        record = ('r', tuple((key, _wire(value)) for key, value in named.items() if value is not None))
+        if self._collection:
+            return _ask_of(self._target, self._collection + '.' + self._name,
+                           ('s', 'callc'), _asked(self._target), ('s', self._collection), ('s', self._name), record)
+        return _ask_of(self._target, self._name, ('s', 'call'), _asked(self._target), ('s', self._name), record)
+
+    def _meant(self, named, error):
+        # The arguments again, the object in place of the name InDesign refused (applyObjectStyle('Picture')); None when that is not it.
+        found = re.search(r"Invalid value for (?:parameter|set property) '(\w+)'", error.message or '')
+        if found is None:
+            return None
+        key, made = found.group(1), named.get('withProperties')
+        if key in named:
+)KESPY",
+R"KESPY(            meant = _meant(self._target, error, named[key])
+            return None if meant is None else dict(named, **{key: meant})
+        if isinstance(made, dict) and key in made:
+            meant = _meant(self._target, error, made[key])
+            return None if meant is None else dict(named, withProperties=dict(made, **{key: meant}))
+        return None
+
+    def _names_said(self, named, error):
+        # What it takes, when one was left out (2026-12-29: createFromMathML was answered with one missing name at a time, of three).
+        if error.code == 30479 and self._params:
+            return ' - it takes ' + ', '.join(self._params)
+        # The names there are, for one that nothing has: applyCharacterStyle('Blod').
+        kinds, _several = _kinds_expected(error)
+        names = [value for value in named.values() if type(value) is str]
+        try:
+            return _kept_said(self._target, kinds[0], names[0]) if kinds and names else ''
+        except Error:
+            return ''
 
     def __call__(self, *args, **kwargs):
         params = self._params
@@ -914,8 +1028,12 @@ class _Method:
                 properties = [name for name, entry in table.items() if entry[0] == 'p']
                 for key in extra:
                     if key not in properties:
-                        raise TypeError("%s() has no argument '%s', and %s has no property of that name%s"
-                                        % (where, key, self._element, _close(key, list(params) + properties)))
+                        near = _close(key, list(params) + properties)
+                        # (2026-12-29: a dotted stroke style's patternLength - there is none - was answered "did you mean 'parent'?")
+                        own = [name for name in properties if table[name][1] and not name.startswith('kes')]
+                        if not near and len(own) <= 12:
+                            near = ' - it takes ' + ', '.join(own)
+                        raise TypeError("%s() has no argument '%s', and %s has no property of that name%s" % (where, key, self._element, near))
             named['withProperties'] = dict(named.get('withProperties') or {}, **extra)
         # withProperties rides in the request itself: the host puts each of its properties into the request under the
         # property's own ID and marks the request as carrying them, and InDesign gives them to the object as it makes it
@@ -938,18 +1056,36 @@ class _Method:
         if self._name in _FROM_A_VERSION and not self._collection and isinstance(named.get('kesFrom'), (str, os.PathLike)):
             with _version(self._target, os.fspath(named['kesFrom'])) as named['kesFrom']:
                 return self(**named)
-        # An argument given as None is not given, as undefined is in ExtendScript: add(None, None, reference).
-        record = ('r', tuple((key, _wire(value)) for key, value in named.items() if value is not None))
-        if self._collection:
-            answer = _ask_of(self._target, self._collection + '.' + self._name,
-                             ('s', 'callc'), _asked(self._target), ('s', self._collection), ('s', self._name), record)
-        else:
-            answer = _ask_of(self._target, self._name, ('s', 'call'), _asked(self._target), ('s', self._name), record)
-        given = _value(answer)
+        if self._element and isinstance(named.get('withProperties'), dict):
+            named['withProperties'] = {key: _as_named(self._target, self._element, key, value) for key, value in named['withProperties'].items()}
+        if self._name == 'applyConditions':
+            named = {key: _as_named(self._target, self._target._kind, 'appliedConditions', value) for key, value in named.items()}
+        try:
+            given = _value(self._ask(named))
+        except Error as error:
+            meant = self._meant(named, error)
+            if meant is not None:
+                given = _value(self._ask(meant))
+            else:
+                given = None
+                if self._collection and isinstance(named.get('withProperties'), dict):
+                    given = _made_by_steps(self, named, error)
+                    if given is None and not error.hint:
+                        error.hint = _made_with_hint(self, named, error)
+                elif not error.hint:
+                    error.hint = self._names_said(named, error)
+                if given is None:
+                    raise
+        if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict):
+            for key in _SETS:
+                if key in named['withProperties']:
+                    _see_set(given, key, named['withProperties'][key])
         if self._name == 'validate' and given == [] and not self._collection:
             _say_nothing_was_checked(self._target)
         if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict) and 'appliedFont' in named['withProperties']:
             _see_font(given, named['withProperties']['appliedFont'])
+        if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict) and 'contents' in named['withProperties']:
+            _see_quotes(given, named['withProperties']['contents'])
         return given
 
     def __repr__(self):
@@ -978,8 +1114,7 @@ class _Collection:
         # How many it holds, when the collection itself can still be asked; the refusal it was asked about otherwise.
         try:
             return len(self)
-)KESPY",
-R"KESPY(        except Error:
+        except Error:
             raise error from None
 
     def __len__(self):
@@ -1011,7 +1146,7 @@ R"KESPY(        except Error:
                 return self._all()[key]
             if start >= stop:
                 return []
-            return self._between(('i', start), ('i', stop - 1))
+            return _in_parts(self._between(('i', start), ('i', stop - 1)), self._name)
         if isinstance(key, str):
             try:
                 return self._item('name', ('s', key))
@@ -1060,7 +1195,8 @@ R"KESPY(        except Error:
     def itemByID(self, id):
         id = _whole(id)
         try:
-            return self._item('id', ('i', id))
+)KESPY",
+R"KESPY(            return self._item('id', ('i', id))
         except Error:
             return _class(self._element)(None, self._element, (self, 'id', id))
 
@@ -1271,8 +1407,7 @@ class _Many:
             table = _table(kind)
             entry = table.get(name)
             if entry is None:
-)KESPY",
-R"KESPY(                raise AttributeError("%s has no '%s'%s" % (kind, name, _hint(kind, name, table)))
+                raise AttributeError("%s has no '%s'%s" % (kind, name, _hint(kind, name, table)))
             if found is None:
                 found = (kind, entry)
             elif entry[0] != found[1][0]:
@@ -1333,7 +1468,9 @@ R"KESPY(                raise AttributeError("%s has no '%s'%s" % (kind, name, _
             return
         if found is not None and name != 'properties':
             try:
-                _ask_of(self, name, ('s', 'set'), _asked(self), ('s', name), _wire(value))
+                _ask_of(self, name, ('s', 'set'), _asked(self), ('s', name), _wire(_as_named(self, found[0], name, value)))
+                if name in _SETS:
+                    _see_set(self, name, value)
                 if name == 'appliedFont':
                     _see_font(self._items[0], value)
                 return
@@ -1362,7 +1499,8 @@ R"KESPY(                raise AttributeError("%s has no '%s'%s" % (kind, name, _
 
 
 class _Step:
-    """with indesign.undo_step('name'): - what the block does is ONE step of undo, called by that name in the Edit menu.
+)KESPY",
+R"KESPY(    """with indesign.undo_step('name'): - what the block does is ONE step of undo, called by that name in the Edit menu.
     A block that raises (or is stopped) is taken back before the error goes on: all of it or none. Inside a run that is
     one step already - a job's call, a trial, app.kesWithViewsHeld - it puts no step of its own on the history, and a
     block that raises is taken back all the same; a job's call takes the name of the first undo_step('...') the script
@@ -1527,8 +1665,7 @@ def _unit(unit):
 
 def convert(value, from_unit=None, to_unit='pt'):
     """indesign.convert(10, 'mm') - a length in points, or in to_unit: convert(10, 'mm', 'in'). The units are InDesign's,
-)KESPY",
-R"KESPY(    converted as InDesign converts them: pt, p (picas), in, mm, cm, c (ciceros), ag (agates), q, ha (H), px, apt (American
+    converted as InDesign converts them: pt, p (picas), in, mm, cm, c (ciceros), ag (agates), q, ha (H), px, apt (American
     points), bai, mil, u - or a MeasurementUnits value. The value can carry its unit, as a measurement field takes it:
     convert('10mm'), convert('1p6') (1 pica 6 points: 18), convert('2.5in', to_unit='mm')."""
     if isinstance(value, str):
@@ -1585,7 +1722,8 @@ def _place(folder):
 
 
 def open_dialog(prompt=None, filter=None, multiple=False, folder=None):
-    """indesign.open_dialog('Choose a text file', 'Text:*.txt,All files:*.*') - the file a person chooses, a
+)KESPY",
+R"KESPY(    """indesign.open_dialog('Choose a text file', 'Text:*.txt,All files:*.*') - the file a person chooses, a
     pathlib.Path; with multiple=True a list of them; None when they cancel. folder: where it opens (Windows' own last
     folder without it). ExtendScript's File.openDialog(), Folder(folder).openDlg() with a folder."""
     chosen = _ask_person('open',
@@ -1661,10 +1799,11 @@ def fit_height(frame, below=None, gap=0):
 
 
 def flow(target, most=100):
-    """indesign.flow(frame) - the text of a frame's story that does not fit goes on: after the page of the story's last frame a page
-    is added with a frame like that one (its columns, insets, stroke and style; on the margins where that one is, mirrored on a
-    facing page), threaded to it, and so on until all of the text is in, or most pages were added. It answers the frames it
-    added, [] when nothing was overset. One step of undo; nothing is added when the next line goes into no frame of that size."""
+    """indesign.flow(frame) - the text of a frame's story that does not fit goes on: on the page after the story's last frame - the
+    one that is there while nothing stands on it, else a page added - stands a frame like that one (its columns, insets, stroke
+    and style; on the margins where that one is, mirrored on a facing page), threaded to it, and so on until all of the text is
+    in, or most frames were added. It answers the frames it added, [] when nothing was overset. One step of undo; nothing is
+    added when the next line goes into no frame of that size."""
     return _carried('indesign_layout').flow(sys.modules[__name__], target, most)
 
 
@@ -1707,8 +1846,7 @@ def new_test_document(pages=1, facing=False, width=None, height=None, units='pt'
         if size is None:
             continue
         if isinstance(size, bool) or not isinstance(size, (int, float)) or not 1 <= size <= 15552:
-)KESPY",
-R"KESPY(            raise ValueError('indesign.new_test_document(): %s is in points, 1 to 15552 - not %r' % (name, size))
+            raise ValueError('indesign.new_test_document(): %s is in points, 1 to 15552 - not %r' % (name, size))
         preferences[name] = '%rpt' % float(size)
     properties = {'documentPreferences': preferences}
     if units == 'pt':
@@ -1778,7 +1916,8 @@ def _do_call():
         raise
 
 
-def _do_function(method, args, kwargs):
+)KESPY",
+R"KESPY(def _do_function(method, args, kwargs):
     # app.doScript(function, language, withArguments, undoMode, undoName), by the names and the order InDesign's own
     # doScript has: the function called with withArguments, run by InDesign's own doScript in ScriptLanguage.KES_PYTHON
     # (2026-12-14) - so every UndoModes is InDesign's, as it is for a function of ExtendScript's: AUTO_UNDO melts into the
@@ -1883,11 +2022,14 @@ def _font_hint(asked):
         low = family.lower()
         near = [name for name in names if name.lower().startswith(low)]
     if not near:
-        words = [word for word in re.split(r'[\s_-]+', family.lower()) if len(word) > 1]
-        near = [name for name in names if words and all(word in name.lower() for word in words[:2])]
-        if not near and words:
-            near = [name for name in names if words[0] in name.lower()]
-        said = 'installed near it'
+        # (By their families: 'No Such Font' was answered with ten styles of Cascadia Mono and Palatino Linotype, 2026-12-29.)
+        words = [word for word in re.split(r'[\s_-]+', family.lower()) if len(word) > 2]
+        families = list(dict.fromkeys(name.partition('\t')[0] for name in names))
+        near = [name for name in families if words and all(word in name.lower() for word in words[:2])]
+        near = near or [name for name in families if words and words[0] in name.lower()]
+        near = near or difflib.get_close_matches(family, families, 4, 0.7)
+        if near:
+            return " - families installed near it: %s (each style: app.fonts)" % _some_listed([repr(name) for name in near], 8)
     if not near:
         return " - no installed font is near it (app.fonts lists them; a font is named 'Family\\tStyle', joined by a tab)"
     return " - %s: %s - a font is named 'Family\\tStyle', joined by a tab" % (said, _some_listed([repr(name) for name in near]))
@@ -1942,8 +2084,7 @@ def _document_of(target):
 
 
 def _say_nothing_was_checked(element):
-)KESPY",
-R"KESPY(    # (2026-12-26) validate() of an element whose document has no DTD answers [], the same as for a valid one: a script took it
+    # (2026-12-26) validate() of an element whose document has no DTD answers [], the same as for a valid one: a script took it
     # for a clean result until it planted a mistake.
     try:
         document = _document_of(element)
@@ -1954,6 +2095,162 @@ R"KESPY(    # (2026-12-26) validate() of an element whose document has no DTD an
     import warnings
     warnings.warn("validate() answered [] but NOTHING WAS CHECKED: %r has no DTD (document.importDtd(file) brings one in; importXML "
                   "with xmlImportPreferences.removeUnmatchedExisting = True takes it out)" % str(document.name), stacklevel=3)
+
+
+_CURLED = {0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'}
+
+
+def _see_quotes(thing, text):
+    # (2026-12-29, a benchmark) A list's O'Brien stood on the page with a typographer's quote, and a check of the page against the list
+    # called the name wrong. Said of what was READ BACK, not of the preference: once a run, and three texts are asked at the most.
+    if type(text) is not str or not ("'" in text or '"' in text) or len(_quotes_asked) >= 3 or None in _quotes_asked:
+        return
+    _quotes_asked.append(text)
+    text = text.replace('\r\n', '\r').replace('\n', '\r')
+    try:
+        stands = thing.contents
+    except (Error, AttributeError):
+        return
+    if type(stands) is not str or stands == text or stands.translate(_CURLED) != text.translate(_CURLED):
+        return
+    _quotes_asked.append(None)
+    at = next(i for i, (one, other) in enumerate(zip(text, stands)) if one != other)
+    first, last = max(at - 12, 0), at + 12
+    import warnings
+    warnings.warn("STRAIGHT QUOTES GO IN AS TYPOGRAPHER'S: %r stands as %r (the document's textPreferences.typographersQuotes = True; False "
+                  "puts a text in as it is given)" % (text[first:last], stands[first:last]), stacklevel=3)
+
+
+# The class whose objects a property takes where their name will not do: taken without a word and changed to nothing, or refused with no
+# word of why (measured 2026-12-29: frame.appliedObjectStyle = 'Picture' changed no frame, bulletsCharacterStyle = 'Numbr' put [None] there).
+_BY_NAME = {
+    'appliedObjectStyle': 'ObjectStyle', 'appliedMaster': 'MasterSpread', 'bulletsCharacterStyle': 'CharacterStyle',
+    'numberingCharacterStyle': 'CharacterStyle', 'footnoteMarkerStyle': 'CharacterStyle', 'appliedConditions': 'Condition',
+    ('ObjectStyle', 'appliedParagraphStyle'): 'ParagraphStyle', ('HyperlinkTextSource', 'appliedCharacterStyle'): 'CharacterStyle',
+    ('CrossReferenceSource', 'appliedCharacterStyle'): 'CharacterStyle',
+}
+# Where the objects of a class are kept, for one that is asked for by its name.
+_KEPT_IN = {
+    'ObjectStyle': 'objectStyles', 'ParagraphStyle': 'paragraphStyles', 'CharacterStyle': 'characterStyles', 'CellStyle': 'cellStyles',
+    'TableStyle': 'tableStyles', 'TOCStyle': 'tocStyles', 'MasterSpread': 'masterSpreads', 'Layer': 'layers', 'StrokeStyle': 'strokeStyles',
+    'Condition': 'conditions', 'NumberingList': 'numberingLists', 'LanguageWithVendors': 'languagesWithVendors',
+}
+# The sets of rules a text goes by. A name no set has is taken without a word as none at all.
+)KESPY",
+R"KESPY(_SETS = {'kinsokuSet': ('KinsokuSet', 'kinsokuTables'), 'mojikumi': ('MojikumiTableDefaults', 'mojikumiTables')}
+
+
+def _one_named(target, kind, name):
+    # The object of that class by that name, a style in a folder too; None when there is not one, or not one alone.
+    kept = _KEPT_IN[kind]
+    document = _document_of(target)
+    if document is None or kept not in _table('Document'):
+        document = _application()
+    if kept not in _table(document._kind):
+        return None
+    one = getattr(document, kept).itemByName(name)
+    if one.isValid:
+        return one
+    every = 'all' + kept[:1].upper() + kept[1:]
+    if every not in _table(document._kind):
+        return None
+    found = [one for one in getattr(document, every) if str(one.name) == name]
+    return found[0] if len(found) == 1 else None
+
+
+def _kept_said(target, kind, name):
+    # What there is of that class, the nearest names first.
+    kept = _KEPT_IN[kind]
+    document = _document_of(target)
+    if document is None or kept not in _table('Document'):
+        document = _application()
+    if kept not in _table(document._kind):
+        return ''
+    every = 'all' + kept[:1].upper() + kept[1:]
+    those = getattr(document, every) if every in _table(document._kind) else getattr(document, kept)
+    names = [str(one.name) for one in those]
+    near = difflib.get_close_matches(name, names, 3)
+    listed = _some_listed([repr(one) for one in near + [one for one in names if one not in near]], 12)
+    return ' - there is no %s %r%s: %s' % (kind, name, ' in %r' % str(document.name) if document._kind == 'Document' else '', listed or 'there is none')
+
+
+def _composite(target, family):
+    # The font of a composite font of the document's, which InDesign takes as an object of app.fonts alone. None: there is no such composite font.
+    document = _document_of(target)
+    if document is None or family not in [str(one.name) for one in document.compositeFonts]:
+        return None
+    font = _application().fonts.itemByName(family + '\tRegular')
+    if font.isValid:
+        return font
+    raise _not_yet(family) from None
+
+
+def _not_yet(family):
+    error = Error(15875, 'InDesign cannot set text in the composite font %r yet' % family)
+    error.hint = (' - it takes one it was just given some 40 seconds later at the most, not while a script waits: apply it in a later call '
+                  '(appliedFont = %r)' % family)
+    return error
+
+
+def _as_named(target, kind, name, value):
+    # The object itself, for a property that takes no name (_BY_NAME); a list of them for conditions.
+    if name == 'appliedFont' and type(value) is str and value[-1:] == '\t':
+        return value.rstrip('\t')           # InDesign ENDS on a font's name with an empty style ('Mix\t', measured twice)
+    wanted = _BY_NAME.get(name) or _BY_NAME.get((kind, name))
+    if wanted == 'Condition' and isinstance(value, (str, list, tuple)):
+        value = [value] if type(value) is str else value
+        return [_as_named(target, kind, ('one', name), one) for one in value]
+    if name == ('one', 'appliedConditions'):
+        wanted = 'Condition'
+        name = name[1]
+    if wanted is None or type(value) is not str:
+        return value
+    one = _one_named(target, wanted, value)
+    if one is None:
+        error = Error(30477, "Invalid value for property '%s': %r" % (name, value), target, name)
+        error.hint = _kept_said(target, wanted, value)
+        raise error
+    return one
+
+
+def _kinds_expected(error):
+    # The classes a refusal says it expected that are kept by name: 'Expected Array of Conditions, but received "Draft"'.
+    found = re.search(r'Expected (.+?), but received', error.message or '') if error.code == 30477 else None
+    kinds = [kind[:-1] if kind[:-1] in _KEPT_IN else kind for kind in re.findall(r'\w+', found.group(1))] if found else []
+    return [kind for kind in kinds if kind in _KEPT_IN], bool(found and 'Array of' in found.group(1))
+
+
+def _meant(target, error, value):
+    # What a refused name stands for, where InDesign wants the object: itemLayer = 'Pictures', applyConditions(['Draft']).
+    if error.code == 15875 and type(value) is str:
+        return _composite(target, value.partition('\t')[0])
+    names = value if isinstance(value, (list, tuple)) else [value]
+    kinds, several = _kinds_expected(error)
+    if not kinds or not names or not all(type(name) is str for name in names):
+        return None
+    try:
+        for kind in kinds:
+            found = [_one_named(target, kind, name) for name in names]
+            if None not in found:
+                return found if several or isinstance(value, (list, tuple)) else found[0]
+    except Error:
+        pass
+    return None
+
+
+def _see_set(target, name, value):
+    if type(value) is not str:
+        return
+    now = getattr(target, name)
+    now = now[0] if isinstance(now, list) and now else now
+    if not isinstance(now, _Enumerator) or now.name != 'NOTHING':
+        return
+    enumeration, kept = _SETS[name]
+    error = Error(30477, 'There is no set of rules called %r, and InDesign took it for none: %s is NOTHING now' % (value, name), target, name)
+    document = _document_of(target)
+    own = [repr(str(one)) for one in getattr(document, kept).everyItem().name] if document is not None else []
+    error.hint = _enum_hint(enumeration, value) + ("; and the document's own: " + _some_listed(own) if own else '')
+    raise error
 
 
 def _swatch_hint(target):
@@ -2047,10 +2344,94 @@ def _set_hint(target, name, value, error):
                 return _enum_hint(expected.group(1), value)
             if 'Expected Swatch' in message:
                 return _swatch_hint(target)
+            kinds, _several = _kinds_expected(error)
+            if kinds:
+                return _kept_said(target, kinds[0], value)
             if name == 'composer':
                 return _composer_hint()
             if name == 'fontStyle':
                 return _font_style_hint(target, value)
+            if name == 'metadataProviderName':
+                return _caption_hint(value)
+    except Exception:
+        pass
+    return ''
+
+
+def _caption_hint(asked):
+    # What a live caption can say of its picture goes by the names of the Links panel, in this edition's language.
+    app = _application()
+    told = app.kesCaptionPreferences
+    names = [app.translateKeyString('$ID/' + str(told.kesGetInfoProviderDescriptionString(n))) for n in range(told.kesGetNumInfoProviders())]
+    return (_close(asked, names) + ' - it takes a line of the Links panel by the name it has there: '
+            + _some_listed([repr(name) for name in names], 70))
+
+
+def _made_by_steps(method, named, error):
+    # "Invalid parameter." is all InDesign says of a new object it refuses, whichever of its properties it was: made with those it takes,
+    # and the others set on it - so that one it takes that way is (nextStyle), and one it does not says what it takes. None: not such a refusal.
+    given = named['withProperties']
+    if ((error.message or '').strip('. ') != 'Invalid parameter' and error.code != 46600) or not 0 < len(given) <= 30 or _document_of(method._target) is None:
+        return None
+    def make(some):
+        return _value(method._ask(dict(named, withProperties=some)))
+
+    def drop(one):
+        try:
+            one.remove()
+        except Exception:
+            pass
+
+    with _Step(''):
+        taken, refused = {}, []
+        for key, value in given.items():
+            if key != 'name':
+                try:
+                    one = make(dict(taken, **{key: value}))
+                except Error:
+                    refused.append(key)
+                    continue
+                taken[key] = value
+)KESPY",
+R"KESPY(                drop(one)
+        if not refused:
+            return None
+        if 'name' in given:
+            taken['name'] = given['name']
+        one = make(taken)
+        try:
+            for key in refused:
+                setattr(one, key, given[key])
+        except Exception as said:
+            drop(one)
+            raise said from None        # (InDesign's "Invalid parameter." says nothing beside it)
+        return one
+
+
+def _made_with_hint(method, named, error):
+    # The same for a thing refused as it was made (2026-12-29: paragraphStyles.add(appliedFont='Minion Pro', fontStyle='Bold') was answered
+    # with neither the styles of the font nor whose they are).
+    target, given = method._target, named['withProperties']
+    try:
+        family = (_font_named(given.get('appliedFont')) or '').partition('\t')[0]
+        if error.code == 15875 and family:
+            return _font_hint(family)
+        if error.code == 15874 and family:
+            return _styles_said(family, given.get('fontStyle'))
+        if 'Expected Swatch' in (error.message or ''):
+            return _swatch_hint(target)
+        found = re.search(r"set property '(\w+)'", error.message or '')
+        kinds, _several = _kinds_expected(error)
+        if found and kinds and type(given.get(found.group(1))) is str:
+            return _kept_said(target, kinds[0], given[found.group(1)])
+        # (2026-12-29) A name of a group of settings given with it - documents.add(documentPreferences=dict(documentStartPageNumber=1)) -
+        # was answered as if it were the method's own: whose it is, and the nearest it has.
+        unknown = re.search(r'no property called (\w+)', error.message or '')
+        for group, held in given.items() if unknown else ():
+            if isinstance(held, dict) and unknown.group(1) in held:
+                settings = getattr(target, group, None)
+                kind = settings._kind if isinstance(settings, _Object) else group[:1].upper() + group[1:]
+                return " - in %s=, a %s%s" % (group, kind, _hint(kind, unknown.group(1), _table(kind)) if isinstance(settings, _Object) else '')
     except Exception:
         pass
     return ''
@@ -2065,9 +2446,8 @@ def _error_hint(raised):
     if isinstance(raised, TypeError):
         kind = re.match(r"'(\w+)' object is not iterable", said)
         if kind and kind.group(1) in _TEXT_KINDS:
-            return ("[hint] A %s is ONE range of text, not a list - and a slice of a text collection is one too: "
-                    "story.characters[0:3] is one Text, as itemByRange is. Its parts are its collections: "
-                    "for c in story.characters[0:3].characters, or by index, story.characters[i]." % kind.group(1))
+            return ("[hint] A %s is ONE range of text, not a list: its parts are its collections - for p in text.paragraphs, "
+                    "for c in story.characters[0:3], or by index, story.characters[i]." % kind.group(1))
         if re.search(r"'(?:_Method|method)'|\b_Method\b", said):
             return ("[hint] A method used as a value - when it is one of InDesign's, call it: rows.count() (count is a method, "
                     "as in ExtendScript), or len(rows), or rows.length.")
@@ -2086,6 +2466,8 @@ def _error_hint(raised):
                 'dom object=<its class> find=<the property> names.' % (name, ', '.join(near)))
         if 'Orientation' in words or 'Vertical' in words:
             text += " A story's direction, in every language version: story.kesVertical = True."
+        if name == 'FrameTypes':
+            text = '[hint] ' + _FRAME_GRID + '; its cells are story.gridData.'
         return text
     return ''
 
@@ -2180,8 +2562,7 @@ def _helper_host(function, *values):
     answer = call(*[_wire(value) for value in values])
     if answer[0] == '!':
         raise Error(answer[1], answer[2])
-)KESPY",
-R"KESPY(    return _value(answer)
+    return _value(answer)
 
 
 def _helper_plain(node):
@@ -2247,7 +2628,8 @@ def _helper_fault(body):
                 return (node.lineno, 'a class keyword (metaclass=...) runs as the file loads')
             for base in node.bases:
                 if not _helper_dotted(base):
-                    return (base.lineno, 'a base class that is not a plain name is worked out as the file loads')
+)KESPY",
+R"KESPY(                    return (base.lineno, 'a base class that is not a plain name is worked out as the file loads')
             fault = _helper_fault(node.body)
             if fault:
                 return fault
@@ -2395,7 +2777,7 @@ def _helper_run(name, text, path):
 def keep_helper(name, code, about, wanted, instead_of=None, stops_at=None):
     """indesign.keep_helper('fit_captions', code, about='...', wanted='...') keeps a function for every later run_python
     on this PC: indesign.helpers.fit_captions(...). code is the source as a text, and defines def fit_captions(...); what
-    stands outside a function is imports, def, class and names bound to literals. about says in a line what it does;
+    stands outside a function is imports, def, class and names bound to literals. about says in a line of English what it does;
     wanted, what the person asked for that it was written for; instead_of, the scripting name that would have made it
     needless; stops_at, what it cannot do. The same name again replaces it - the one before is kept in (retired). Only
     while the person has switched it on (KMCP > MCP Settings), in a script that came through the MCP."""
@@ -2410,8 +2792,7 @@ def keep_helper(name, code, about, wanted, instead_of=None, stops_at=None):
                     name if isinstance(name, str) else 'name') if label == 'code' else ''))
         if needed and not text.strip():
             raise ValueError('keep_helper() needs %s - it is empty' % label)
-)KESPY",
-R"KESPY(    state = _helper_host('_helper_state', 'keep')
+    state = _helper_host('_helper_state', 'keep')
     if not _HELPER_NAME.match(name) or keyword.iskeyword(name) or name in _HELPER_DEVICES:
         raise ValueError("keep_helper(): %r is no name for a helper - small letters, digits and _ after a first letter, "
                          "40 at most, no word of Python's own and no device of Windows (con, nul, com1): "
@@ -2464,7 +2845,8 @@ def _helper_load(name):
     if found[0] != 'ok':
         _helpers_loaded.pop(name, None)
         raise _no(found[1])
-    path, text, changed, stamp = found[1:5]
+)KESPY",
+R"KESPY(    path, text, changed, stamp = found[1:5]
     if held is not None and held[0] == stamp:
         return held[1]
     fault = _helper_check(text, name)
@@ -2619,6 +3001,15 @@ def _follow(host, last, page, new):
     return frame
 
 
+def _blank_after(document, page):
+    """The page after this one when nothing stands on it yet, or None."""
+    at = page.documentOffset + 1
+    if at >= document.pages.length:
+        return None
+    follows = document.pages[at]
+    return follows if not follows.pageItems.length and not follows.parent.guides.length else None
+
+
 def flow(host, target, most):
     if isinstance(most, bool) or not isinstance(most, int) or most < 1:
         raise ValueError('indesign.flow(): most is a whole number of pages, 1 or more - not %r' % (most,))
@@ -2644,13 +3035,15 @@ def flow(host, target, most):
     made = []
     with host.undo_step('Flow the text'):
         while story.overflows and len(made) < most:
-            new = document.pages.add(after, page)
-            if new.appliedMaster != page.appliedMaster:
-                new.appliedMaster = page.appliedMaster
+            new = _blank_after(document, page)          # (as InDesign's own autoflow: a page that is there is used first)
+            if new is None:
+                new = document.pages.add(after, page)
+                if new.appliedMaster != page.appliedMaster:
+                    new.appliedMaster = page.appliedMaster
             frame = _follow(host, last, page, new)
             last.nextTextFrame = frame
             story.recompose()
-            if not frame.characters.count():
+            if not frame.lines.count():         # (a frame a table runs on in holds no character, and one line)
                 raise ValueError('indesign.flow(): what comes next does not go into a frame of this size, after "%s" on page %s - a table row, a '
                                  'picture or a keep option taller than the frame. Nothing was added.' % (last.contents[-20:].strip(), page.name))
             made.append(frame)
@@ -2785,7 +3178,8 @@ def _of_word(path):
                     words.clear()
 
     read(body)
-    return '\r'.join(lines + [''.join(words)] if words else lines)
+)KESPY",
+R"KESPY(    return '\r'.join(lines + [''.join(words)] if words else lines)
 
 
 def _manuscript(given):
@@ -2796,8 +3190,7 @@ def _manuscript(given):
             raise ValueError('indesign.compare_text(): the manuscript is its text, or the path of a .docx, .txt or .md file - not %r' % (given,))
         return given
     path = pathlib.Path(given)
-)KESPY",
-R"KESPY(    if path.suffix.lower() == '.docx':
+    if path.suffix.lower() == '.docx':
         return _of_word(path)
     data = path.read_bytes()
     for encoding in ('utf-8-sig', 'utf-16' if data[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8', 'cp932'):

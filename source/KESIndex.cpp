@@ -15,6 +15,7 @@
 #include "KESCmdWatch.h"			// Generation - what a command in a document moves
 #include "KESHistorySeal.h"		// the undo history's seal - what an undo or a redo moves
 #include "KESPythonLang.h"		// Folder - where the carried CPython, and its sqlite3.dll, is
+#include "KESTableWhere.h"		// OversetWords - a cell's words where the DOM gives none
 #include "KESValuesToolShared.h"	// ComposeWhatEditsLeftDamaged
 #include "KESPlainText.h"
 
@@ -70,6 +71,7 @@ const int		kStatementSeconds = 10;		///< a statement's own run
 const int		kReadSeconds = 60;			///< a table's read: on the main thread, with a person looking at a window that does not answer
 const size_t	kCheckedCells = 12;
 const size_t	kCheckedParents = 5;
+const size_t	kAskedOfOne = 256;		// objects one request is asked of before it is made anew (LetGo)
 
 std::string U8(PMString s)
 {
@@ -169,6 +171,8 @@ public:
 	~IndexReader()
 	{
 		// (What was made of the providers goes first, and the count last: that is what lets go of the cache, while the document stands.)
+		fSampled.clear();
+		fCountedUnder.clear();
 		fRefCache.clear();
 		fScratch.clear();
 		fPlans[0].clear();
@@ -236,46 +240,39 @@ public:
 		fPlans[0].clear();		// (a plan's requests are made for what this table wants)
 		fPlans[1].clear();
 		fRefCache.clear();
-		std::vector<Row> objects;
-		std::vector<ScriptList> keep;
-		if (!Objects(document, t.fObjectSteps, objects, keep, why))
-			return false;
 		rows.clear();
-		rows.reserve(objects.size());
-		Props props;
-		for (size_t r = 0; r < objects.size(); ++r)
-		{
-			if (Clock::now() > fDeadline)
-			{
-				why = "reading the table " + t.fName + " took longer than " + std::to_string(fSeconds) + " s and was stopped (" + std::to_string(r) + " of "
-					+ std::to_string(objects.size()) + " rows): nothing answered from it";
-				return false;
-			}
-			FastProps(objects[r].fObject, props);
-			std::vector<KValue> row;
-			row.reserve(t.fColumns.size());
-			for (size_t c = 0; c < t.fColumns.size(); ++c)
-				row.push_back(Eval(objects[r].fObject, &props, t.fColumns[c], objects[r].fPosition, false));
-			rows.push_back(row);
-		}
-		Check(t, objects, rows, tamper, checked, disagrees, planted, caught);
+		fSampled.clear();
+		fCountedUnder.clear();
+		if (!ReadPaths(document, t, rows, why))
+			return false;
+		Check(t, rows, tamper, checked, disagrees, planted, caught);
+		fSampled.clear();
 		return true;
 	}
 
 private:
 	typedef std::unordered_map<std::string, ScriptData> Props;
 
+	/** A row the check may ask the DOM again, its object kept alive for it. */
 	struct Row
 	{
-		IScript*	fObject = nil;		///< kept alive by the read's lists
-		IScript*	fParent = nil;
-		int32		fPosition = 0;
+		InterfacePtr<IScript>	fObject;
+		int32					fPosition = 0;
+		size_t					fRow = 0;		///< which of the table's
+	};
+	/** How many objects one parent gave, for the check. */
+	struct Under
+	{
+		InterfacePtr<IScript>	fParent;
+		size_t					fCount = 0;
 	};
 	struct Group
 	{
 		InterfacePtr<IScriptProvider>		fProvider;
 		InterfacePtr<IScriptRequestData>	fData;
 		std::vector<ScriptID>				fIds;
+		const ScriptInfo::ObjectScriptElement*		fElement = nil;	///< the class asked
+		const ScriptInfo::PropertyScriptElement*	fAsks = nil;	///< "properties", or the one there is
 	};
 	struct ChildPlan
 	{
@@ -292,6 +289,18 @@ private:
 		std::vector<std::unique_ptr<Group> >				fGroups;	///< the wanted ones, by the provider that answers them
 		std::vector<std::string>							fByHandler;	///< the wanted ones no group answers
 	};
+
+	/** A group's request, told what it asks: every property its provider answers, at once. */
+	static void ToldWhat(Group& group)
+	{
+		group.fData->SetTargetInfo(group.fElement);
+		group.fData->SetPropertyGet(group.fAsks);
+		group.fData->SetErrorPolicy(kIgnoreErrors);		// OR IT STOPS AT THE FIRST PROPERTY THAT DOES NOT APPLY
+		ScriptRecordData wanted;
+		for (size_t i = 0; i < group.fIds.size(); ++i)
+			wanted.push_back(ScriptIDValuePair(group.fIds[i], ScriptData()));
+		group.fData->InsertRequestData(wanted);
+	}
 
 	/** The plan of an object's class. @param reached IN true for an object a path reached (asked the later steps' names),
 		false for a row (asked the first steps'): their requests differ, their names and collections do not. */
@@ -343,21 +352,15 @@ private:
 					plan.fByHandler.push_back(name);
 					continue;
 				}
-				made->fData->SetTargetInfo(element);
-				made->fData->SetPropertyGet((all != nil) ? all->Element() : property);
-				made->fData->SetErrorPolicy(kIgnoreErrors);		// OR IT STOPS AT THE FIRST PROPERTY THAT DOES NOT APPLY
+				made->fElement = element;
+				made->fAsks = (all != nil) ? all->Element() : property;
 				group = made.get();
 				plan.fGroups.push_back(std::move(made));
 			}
 			group->fIds.push_back(id);
 		}
 		for (size_t g = 0; g < plan.fGroups.size(); ++g)
-		{
-			ScriptRecordData wanted;
-			for (size_t i = 0; i < plan.fGroups[g]->fIds.size(); ++i)
-				wanted.push_back(ScriptIDValuePair(plan.fGroups[g]->fIds[i], ScriptData()));
-			plan.fGroups[g]->fData->InsertRequestData(wanted);
-		}
+			ToldWhat(*plan.fGroups[g]);
 		for (ScriptInfo::ChildProviderIterator it = element->Children(); it.current() != it.end(); ++it)
 		{
 			const ScriptInfo::ObjectScriptElement* const child = it->Element();
@@ -387,6 +390,15 @@ private:
 		return slot.get();
 	}
 
+	/** The contents of a cell in overset text, which the DOM gives as "" (KESTableWhere::OversetWords). */
+	static void CellsOwnWords(IScript* object, const ScriptID& id, ScriptData& value)
+	{
+		PMString shown;
+		if (id == ScriptID(p_Contents) && value.GetType() == ScriptData::s_string && value.GetPMString(shown) == kSuccess && shown.IsEmpty()
+			&& KESTableWhere::OversetWords(object, shown))
+			value.SetPMString(shown);
+	}
+
 	/** One property through the handler, as a script asks. */
 	bool HandlerGet(IScript* object, const ScriptID& id, ScriptData& out)
 	{
@@ -398,6 +410,7 @@ private:
 			if (answer.GetErrorCode() == kSuccess)
 			{
 				out = answer.GetReturnValue();
+				CellsOwnWords(object, id, out);
 				ok = true;
 			}
 		}
@@ -435,7 +448,11 @@ private:
 			{
 				const std::unordered_map<uint32, std::string>::const_iterator name = plan->fNameOf.find(all[r].GetRequestID().Get());
 				if (name != plan->fNameOf.end() && all[r].GetErrorCode() == kSuccess)
-					out[name->second] = all[r].GetReturnValue();
+				{
+					ScriptData& kept = out[name->second];
+					kept = all[r].GetReturnValue();
+					CellsOwnWords(object, all[r].GetRequestID(), kept);
+				}
 			}
 		}
 		for (size_t i = 0; i < plan->fByHandler.size(); ++i)
@@ -527,10 +544,11 @@ private:
 		return true;
 	}
 
-	/** A table's objects: each path its steps reach, the paths ("+" between two - kid-index's UNION) read one after another
+	/** A table's rows: each path its steps reach, the paths ("+" between two - kid-index's UNION) read one after another
 		into the one table (2026-12-21: a story's paragraphs are its body's, its cells' and its footnotes'). */
-	bool Objects(IScript* document, const std::vector<std::string>& steps, std::vector<Row>& rows, std::vector<ScriptList>& keep, std::string& why)
+	bool ReadPaths(IScript* document, const SchemaTable& t, std::vector<std::vector<KValue> >& rows, std::string& why)
 	{
+		const std::vector<std::string>& steps = t.fObjectSteps;
 		std::vector<std::string> path;
 		for (size_t s = 0; s <= steps.size(); ++s)
 		{
@@ -539,46 +557,116 @@ private:
 				path.push_back(steps[s]);
 				continue;
 			}
-			if (!path.empty() && !ObjectsOfPath(document, path, rows, keep, why))
+			if (!path.empty() && !ReadPath(document, path, t, rows, why))
 				return false;
 			path.clear();
 		}
 		return true;
 	}
 
-	bool ObjectsOfPath(IScript* document, const std::vector<std::string>& steps, std::vector<Row>& rows, std::vector<ScriptList>& keep, std::string& why)
+	/** A REQUEST THAT HAS BEEN USED HOLDS EVERY OBJECT IT WAS ASKED OF: ClearReturnData empties an object's answers and keeps the object
+		(CScriptRequestData), and with thousands held each new one takes longer (18,000 cells: a third of the time went on letting them go). So
+		the requests are made anew every kAskedOfOne objects; what a class is stays worked out. Between two objects only. */
+	void LetGo()
 	{
+		if (++fAskedOf < kAskedOfOne)
+			return;
+		fAskedOf = 0;
+		for (size_t which = 0; which < 2; ++which)
+			for (auto plan = fPlans[which].begin(); plan != fPlans[which].end(); ++plan)
+				for (size_t g = 0; g < plan->second->fGroups.size(); ++g)
+				{
+					Group& group = *plan->second->fGroups[g];
+					const InterfacePtr<IScriptRequestData> used(group.fData);		// (CloneRequestData copies the answers, and the objects with them)
+					group.fData.reset(fEngine->CreateScriptRequestData());
+					if (group.fData != nil)
+						ToldWhat(group);
+					else
+						group.fData = used;
+				}
+		const InterfacePtr<IScriptRequestData> one(fEngine->CreateScriptRequestData()), collection(fEngine->CreateScriptRequestData());
+		if (one != nil)
+			fOne = one;
+		if (collection != nil)
+		{
+			collection->SetErrorPolicy(kIgnoreErrors);
+			fCollection = collection;
+		}
+	}
+
+	/** Whether the read has run past its time. */
+	bool Late(const SchemaTable& t, size_t rows, std::string& why)
+	{
+		if (Clock::now() <= fDeadline)
+			return false;
+		why = "reading the table " + t.fName + " took longer than " + std::to_string(fSeconds) + " s and was stopped (" + std::to_string(rows)
+			+ " row(s) read): nothing answered from it";
+		return true;
+	}
+
+	/** One object's row; kCheckedCells of a table's, drawn at random as they pass, are kept for the check (each as likely as any other). */
+	void ReadRow(const InterfacePtr<IScript>& object, int32 position, const SchemaTable& t, Props& props, std::vector<std::vector<KValue> >& rows)
+	{
+		FastProps(object.get(), props);
+		std::vector<KValue> row;
+		row.reserve(t.fColumns.size());
+		for (size_t c = 0; c < t.fColumns.size(); ++c)
+			row.push_back(Eval(object.get(), &props, t.fColumns[c], position, false));
+		rows.push_back(std::move(row));
+		size_t slot = fSampled.size();
+		if (slot < kCheckedCells)
+			fSampled.push_back(Row());
+		else if ((slot = fPick() % rows.size()) >= kCheckedCells)
+			return;
+		fSampled[slot].fObject = object;
+		fSampled[slot].fPosition = position;
+		fSampled[slot].fRow = rows.size() - 1;
+	}
+
+	/** WHAT ONE PARENT HOLDS IS READ AND LET GO BEFORE THE NEXT IS ASKED (2026-12-29): the more text objects are alive, the longer each new one
+		takes - 306 paragraphs of cells took 0.2 s, 18,000 held together 37 s to find and 111 s to read. */
+	bool ReadPath(IScript* document, const std::vector<std::string>& steps, const SchemaTable& t, std::vector<std::vector<KValue> >& rows, std::string& why)
+	{
+		std::vector<ScriptList> keep;
 		std::vector<IScript*> level(1, document);
+		Props props;
 		for (size_t s = 0; s < steps.size(); ++s)
 		{
 			const bool last = s + 1 == steps.size();
 			std::vector<IScript*> next;
 			for (size_t p = 0; p < level.size(); ++p)
 			{
-				if (Clock::now() > fDeadline)
-				{
-					why = "finding the objects took longer than " + std::to_string(fSeconds) + " s and was stopped: nothing answered";
+				if (Late(t, rows.size(), why))
 					return false;
-				}
+				LetGo();
 				ScriptList list;
 				if (!StepObjects(level[p], steps[s], list, why))
 					return false;
+				size_t count = 0;
 				for (size_t i = 0; i < list.size(); ++i)
 				{
 					if (list[i] == nil)
 						continue;
-					if (last)
+					if (!last)
 					{
-						Row r;
-						r.fObject = list[i].get();
-						r.fParent = level[p];
-						r.fPosition = static_cast<int32>(i);
-						rows.push_back(r);
-					}
-					else
 						next.push_back(list[i].get());
+						continue;
+					}
+					if (Late(t, rows.size(), why))
+						return false;
+					++count;
+					ReadRow(list[i], static_cast<int32>(i), t, props, rows);
+					LetGo();
 				}
-				keep.push_back(std::move(list));		// (what keeps them alive until the read ends)
+				if (!last)
+					keep.push_back(std::move(list));		// (what keeps them alive until the path is read)
+				else if (count > 0 && fCountedUnder.size() < kCheckedParents)
+				{
+					const InterfacePtr<IScript> parent(level[p], UseDefaultIID());
+					fCountedUnder.push_back(Under());
+					fCountedUnder.back().fParent = parent;
+					fCountedUnder.back().fCount = count;
+				}
 			}
 			level.swap(next);
 		}
@@ -882,7 +970,7 @@ private:
 	/** THE CHECK: counts under some parents, and a dozen cells, asked again through the handler - what a script gets.
 		tamper (check_tamper, the self-test): the first checked cell is changed in the table first and put back once it is compared -
 		`planted` says one was changed, `caught` that the check found it; every cell after it is checked as ever. */
-	void Check(const SchemaTable& t, const std::vector<Row>& objects, std::vector<std::vector<KValue> >& rows, bool tamper, size_t& checked,
+	void Check(const SchemaTable& t, std::vector<std::vector<KValue> >& rows, bool tamper, size_t& checked,
 			   std::string& disagrees, bool& planted, bool& caught)
 	{
 		checked = 0;
@@ -890,20 +978,15 @@ private:
 		planted = false;
 		caught = false;
 		// (a) counts
-		std::map<IScript*, size_t> under;
-		std::vector<IScript*> parents;
-		for (size_t r = 0; r < objects.size(); ++r)
-			if (under[objects[r].fParent]++ == 0)
-				parents.push_back(objects[r].fParent);
 		const std::string& step = t.fObjectSteps.back();
-		for (size_t p = 0; p < parents.size() && p < kCheckedParents; ++p)
+		for (size_t p = 0; p < fCountedUnder.size(); ++p)
 		{
 			size_t count = 0;
-			if (HandlerCount(parents[p], step, count) && count != under[parents[p]])
+			if (HandlerCount(fCountedUnder[p].fParent.get(), step, count) && count != fCountedUnder[p].fCount)
 			{
-				Plan* const plan = PlanOf(parents[p]);
+				Plan* const plan = PlanOf(fCountedUnder[p].fParent.get());
 				disagrees = t.fName + ": under one " + (plan != nil ? plan->fClass : std::string("object")) + " the DOM has " + std::to_string(count) + " " + step
-					+ ", the table " + std::to_string(under[parents[p]]);
+					+ ", the table " + std::to_string(fCountedUnder[p].fCount);
 				return;
 			}
 		}
@@ -913,22 +996,23 @@ private:
 		for (size_t c = 0; c < t.fColumns.size(); ++c)
 			if (!t.fColumns[c].fPosition)
 				columns.push_back(c);
-		if (rows.empty() || columns.empty())
+		if (fSampled.empty() || columns.empty())
 			return;
-		std::mt19937 pick(static_cast<unsigned>(Clock::now().time_since_epoch().count()));
 		for (size_t i = 0; i < kCheckedCells; ++i)
-			cells.push_back(std::make_pair(pick() % rows.size(), columns[pick() % columns.size()]));
-		const KValue kept = rows[cells[0].first][cells[0].second];
+			cells.push_back(std::make_pair(i % fSampled.size(), columns[fPick() % columns.size()]));
+		const size_t first = fSampled[cells[0].first].fRow;
+		const KValue kept = rows[first][cells[0].second];
 		if (tamper)
 		{
-			KValue& v = rows[cells[0].first][cells[0].second];
+			KValue& v = rows[first][cells[0].second];
 			v = (v.fKind == KValue::kInt) ? KValue::Int(v.fInt + 1) : KValue::Text("(changed by check_tamper)");
 			planted = true;
 		}
 		for (size_t i = 0; i < cells.size(); ++i)
 		{
-			const size_t r = cells[i].first, c = cells[i].second;
-			const KValue dom = Eval(objects[r].fObject, nil, t.fColumns[c], objects[r].fPosition, true);
+			const Row& sampled = fSampled[cells[i].first];
+			const size_t r = sampled.fRow, c = cells[i].second;
+			const KValue dom = Eval(sampled.fObject.get(), nil, t.fColumns[c], sampled.fPosition, true);
 			++checked;
 			if (planted && i == 0)
 			{
@@ -959,6 +1043,10 @@ private:
 	std::set<std::string>				fWantedRow;		///< the first step of each column: what a row is asked
 	std::set<std::string>				fWantedRef;		///< every later step: what an object a path reached is asked
 	std::unordered_map<const ScriptInfo::ObjectScriptElement*, std::unique_ptr<Plan> >	fPlans[2];	///< [0] rows', [1] reached objects'
+	std::vector<Row>					fSampled;		///< the rows the check asks again
+	size_t								fAskedOf = 0;	///< since the requests were last made (LetGo)
+	std::vector<Under>					fCountedUnder;	///< the first kCheckedParents parents that held any
+	std::mt19937						fPick{static_cast<unsigned>(Clock::now().time_since_epoch().count())};
 	std::unordered_map<uint32, Props>	fRefCache;
 	Props								fScratch;
 	std::unordered_map<uint32, std::string>	fEnums;
@@ -1274,7 +1362,8 @@ std::string NamesHint(const DocIndex& idx, const std::string& sql, const std::st
 	std::string out = " - the tables:";
 	for (size_t i = 0; i < idx.fTables.size(); ++i)
 		out += (i ? ", " : " ") + idx.fTables[i].fTable.fName;
-	return out + " (meta.columns lists the columns of each)";
+	return out + " (meta.columns lists the columns of each). Objects of any other kind are a table of yours: action=define table=cells "
+		"objects=stories/tables/cells columns=name,contents (a script: document.kesIndexTable)";
 }
 
 struct Depth

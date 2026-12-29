@@ -106,13 +106,27 @@ function read(chapters) {
 		ch.live = {};
 		var ks = query(d, "select id, kind from stories");
 		for (var i = 0; i < ks.length; i++) ch.kinds[ks[i][0]] = String(ks[i][1]);
-		ch.paras = query(d, "select story, part, n, start, length, style, page, contents, part_id from paragraphs order by story, part, part_id, n");
 		var pn = d.pages.everyItem().name;
 		if (!(pn instanceof Array)) pn = [pn];
 		for (var i = 0; i < pn.length; i++) {
 			if (pageOf[pn[i]] && pageOf[pn[i]] != ch.name) say("pages", ch, pn[i], "a page of this number is in " + pageOf[pn[i]] + " too", pn[i], "");
 			else pageOf[pn[i]] = ch.name;
 		}
+	}
+	// Every paragraph is asked for where a contents or an index is held against them. Without one, those alone that can be a caption or
+	// name a page, a figure, a table; and how many paragraphs each style has, which tells a caption's style (a table of 18,000 cells took 9 s).
+	var every = isBook;
+	for (var c = 0; c < chapters.length && !every; c++) {
+		for (var sid in chapters[c].kinds) if (chapters[c].kinds[sid] == "TOC_STORY" || chapters[c].kinds[sid] == "INDEXING_STORY") every = true;
+		for (var s = 0, ts = chapters[c].doc.tocStyles; s < ts.length && !every; s++) every = ts[s].kesStories.length > 0;
+	}
+	for (var c = 0; c < chapters.length; c++) {
+		var ch = chapters[c], some = "", names = ["page", "p.", "section", "chapter", "fig", "table", U(0x56F3), U(0x8868), U(0x30DA) + U(0x30FC) + U(0x30B8), U(0x9801)];
+		for (var i = 0; i < names.length; i++) some += (i ? " or " : " where ") + "contents like '%" + names[i] + "%'";
+		for (var i = 0, w = ["caption", "figure", "table", U(0x56F3), U(0x8868), U(0x30AD) + U(0x30E3) + U(0x30D7)]; i < w.length; i++) some += " or style like '%" + w[i] + "%'";
+		ch.paras = query(ch.doc, "select story, part, n, start, length, style, page, contents, part_id from paragraphs" + (every ? "" : some) + " order by story, part, part_id, n");
+		for (var i = 1, none = "160,12288,65279,65532"; i <= 32; i++) none += "," + i;		// (spaces, and the marks InDesign puts in the text: a table's, a page number's)
+		ch.counts = every ? null : query(ch.doc, "select style, count(*) from paragraphs where trim(contents, char(" + none + ")) <> '' group by style");
 	}
 
 	// ---- the cross-references
@@ -365,13 +379,23 @@ R"KJS(	// ---- the index
 		var m = LABEL.exec(head);
 		return (m && !/^[.\-]?[0-9]/.test(head.substr(m[0].length))) ? [m[1], words[m[1].toLowerCase()], parseInt(digits(m[2]), 10)] : null;
 	}
+	// (Asked first of every paragraph, one short question: the patterns above are nine, and a table of 18,000 cells held them for 9 s.)
+	var MAY_LABEL = new RegExp("^[\\s\\x00-\\x1F" + U(0xAD) + U(0x200B) + "-" + U(0x200D) + U(0x2060) + U(0xFEFF) + U(0xFFFC) + "]*(?:fig|table|" + ZU + "|" + HYO + ")", "i"), ANYTHING = /[^\s\x00-\x1F]/;
+	var MAY_NAME = new RegExp("page|pp?\\.|section|chapter|fig|table|" + ZU + "|" + HYO + "|" + U(0x30DA) + U(0x30FC) + U(0x30B8) + "|" + U(0x9801), "i");
 	// A caption's style: one named so, or one whose paragraphs begin so ("Figure 3 shows ..." in the text is no caption).
 	var styles = {}, captions = {}, groups = {}, typed = [];
+	for (var c = 0; c < chapters.length; c++) for (var k = 0; chapters[c].counts && k < chapters[c].counts.length; k++) {
+		var n = chapters[c].counts[k];
+		if (!styles[n[0]]) styles[n[0]] = [0, 0, CAPTIONS.test(n[0])];
+		styles[n[0]][0] += n[1];
+	}
 	for (var c = 0; c < chapters.length; c++) for (var k = 0; k < chapters[c].paras.length; k++) {
-		var ch = chapters[c], p = ch.paras[k];
-		if (made(ch, p) || tidy(p[7]) == "") continue;
-		if (!styles[p[5]]) styles[p[5]] = [0, 0];
-		styles[p[5]][0]++;
+		var ch = chapters[c], p = ch.paras[k], one = ch.counts ? 0 : 1;
+		if (!ANYTHING.test(p[7]) || made(ch, p)) continue;
+		if (!styles[p[5]]) styles[p[5]] = [0, 0, CAPTIONS.test(p[5])];
+		if (!styles[p[5]][2] && !MAY_LABEL.test(p[7])) { styles[p[5]][0] += one; continue; }
+		if (tidy(p[7]) == "") continue;
+		styles[p[5]][0] += one;
 		p.label = label(tidy(captionNumber(ch, p) + " " + p[7]));
 		if (p.label) styles[p[5]][1]++;
 	}
@@ -403,7 +427,7 @@ R"KJS(	// ---- the index
 		var ch = chapters[c];
 		for (var k = 0; k < ch.paras.length; k++) {
 			var p = ch.paras[k], m, raw = String(p[7]);
-			if (made(ch, p) || noPage(p)) continue;
+			if (!MAY_NAME.test(raw) || made(ch, p) || noPage(p)) continue;
 			for (var y = 0; y < BLANK.length; y++) for (BLANK[y].lastIndex = 0; (m = BLANK[y].exec(raw)) != null; )
 				say("typed to nothing", ch, p[6], "its number was never filled in: ..." + tidy(raw.substr(Math.max(0, m.index - 24), m[0].length + 40)) + "...", tidy(m[0]), "");
 			for (var y = 0; y < TYPED.length; y++) for (TYPED[y].lastIndex = 0; (m = TYPED[y].exec(raw)) != null; ) {

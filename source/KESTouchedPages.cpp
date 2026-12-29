@@ -97,6 +97,21 @@ UID KESTouchedPages::PageOfItem(IDataBase* db, UID uid)
 }
 
 
+UID KESTouchedPages::OutermostFrame(IDataBase* db, UID uid)
+{
+	UID item = uid;
+	for (int k = 0; db != nil && k < 12; ++k)
+	{
+		InterfacePtr<IHierarchy> inside(db, item, UseDefaultIID());
+		const UID holder = (inside != nil) ? inside->GetParentUID() : kInvalidUID;
+		if (holder == kInvalidUID || db->GetClass(holder) != kSplineItemBoss)
+			break;
+		item = holder;
+	}
+	return item;
+}
+
+
 UID KESTouchedPages::PageOfText(ITextModel* model, TextIndex at)
 {
 	IDataBase* const db = (model != nil) ? ::GetDataBase(model) : nil;
@@ -147,6 +162,12 @@ std::string DomClassOf(IDataBase* db, UID uid)
 }
 
 }	// namespace
+
+
+std::string KESTouchedPages::DomWord(IDataBase* db, UID uid)
+{
+	return (db != nil && uid != kInvalidUID && db->IsValidUID(uid)) ? DomClassOf(db, uid) : std::string();
+}
 
 
 std::string KESTouchedPages::ShapeWord(IDataBase* db, UID uid)

@@ -407,6 +407,7 @@ const char* KESTextRead::InvisibleName(int32 cp)
 	return (cp < 0x20 && cp != kTextChar_Tab && cp != kTextChar_CR) ? "control character" : nil;
 }
 
+
 const char* KESTextRead::OwnedName(IItemStrand* items, int32 at, int32 cp)
 {
 	const char* const generic = InvisibleName(cp);

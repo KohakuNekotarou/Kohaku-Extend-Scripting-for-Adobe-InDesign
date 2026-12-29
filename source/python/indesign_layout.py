@@ -64,6 +64,15 @@ def _follow(host, last, page, new):
     return frame
 
 
+def _blank_after(document, page):
+    """The page after this one when nothing stands on it yet, or None."""
+    at = page.documentOffset + 1
+    if at >= document.pages.length:
+        return None
+    follows = document.pages[at]
+    return follows if not follows.pageItems.length and not follows.parent.guides.length else None
+
+
 def flow(host, target, most):
     if isinstance(most, bool) or not isinstance(most, int) or most < 1:
         raise ValueError('indesign.flow(): most is a whole number of pages, 1 or more - not %r' % (most,))
@@ -89,13 +98,15 @@ def flow(host, target, most):
     made = []
     with host.undo_step('Flow the text'):
         while story.overflows and len(made) < most:
-            new = document.pages.add(after, page)
-            if new.appliedMaster != page.appliedMaster:
-                new.appliedMaster = page.appliedMaster
+            new = _blank_after(document, page)          # (as InDesign's own autoflow: a page that is there is used first)
+            if new is None:
+                new = document.pages.add(after, page)
+                if new.appliedMaster != page.appliedMaster:
+                    new.appliedMaster = page.appliedMaster
             frame = _follow(host, last, page, new)
             last.nextTextFrame = frame
             story.recompose()
-            if not frame.characters.count():
+            if not frame.lines.count():         # (a frame a table runs on in holds no character, and one line)
                 raise ValueError('indesign.flow(): what comes next does not go into a frame of this size, after "%s" on page %s - a table row, a '
                                  'picture or a keep option taller than the frame. Nothing was added.' % (last.contents[-20:].strip(), page.name))
             made.append(frame)

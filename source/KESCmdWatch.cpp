@@ -27,6 +27,7 @@
 #include "IScriptRunner.h"			// IsScriptRunning - RunningScripts
 #include "VisualBasicID.h"			// kOLEAutomationMgrBoss - a COM call's scripting (RunningScripts)
 #include "ScriptData.h"
+#include "PageItemScrapID.h"		// kDeleteCmdBoss, kDeletePageItemCmdBoss - what goes with an item
 #include "PersistUtils.h"			// GetUIDRef - ItemsOf
 #include "ScriptingID.h"			// kSetScriptingTagCmdBoss - ItemsOf
 #include "IRenderingObject.h"		// GetSwatchName - a definition named at sight (Sight, 2026-10-13)
@@ -427,6 +428,9 @@ struct UidRecord
 	*/
 	bool		fPlaceRefused;
 
+	/** A page item on no page - on the pasteboard: seen as one on a page is, but for the page (Sighting::fParkedWhenSeen). */
+	bool		fParked;
+
 	/** NO COMMAND HAS NAMED THIS OBJECT - THE LOOK-AHEAD PUT IT HERE, and that difference has to
 		survive into the report.
 
@@ -466,7 +470,7 @@ struct UidRecord
 
 	UidRecord()
 		: fLastAny(0), fPageAtSight(kInvalidUID), fDbAtSight(nil), fClassAtSight(kInvalidClass), fParentAtSight(kInvalidUID),
-		  fPlaceRefused(false), fSeenAhead(false), fDbOverflow(false), fSightGen(0)
+		  fPlaceRefused(false), fParked(false), fSeenAhead(false), fDbOverflow(false), fSightGen(0)
 	{
 		fDbSeen[0] = fDbSeen[1] = nil;
 		fDbLast[0] = fDbLast[1] = 0;
@@ -577,6 +581,12 @@ int64									gCallStart = 0;
 	is a caveat to report, not a reason to report nothing.
 */
 int64					gBase          = 0;
+
+/** Where the record last began anew (Start with nothing kept, Clear), in the same count. What the ring rotates out moves gBase alone:
+	gByUid still holds every object named since here, so a window that opened after it is whole for the objects (2026-12-29: five hundred
+	frames threaded are more commands than the ring holds, and the first 167 of them were told of nowhere).
+*/
+int64					gBegan         = 0;
 
 /** Notes that a command of class `cls` named this record's UID in `db` at `here`: the mark of that class and that database is
 	moved on, or made.
@@ -690,8 +700,9 @@ void Sight(UidRecord& rec, IDataBase* db, UID uid)
 	rec.fLabelAtSight.clear();
 	rec.fParentAtSight = kInvalidUID;
 	rec.fPlaceRefused = false;
+	rec.fParked = false;
 
-	const UID page = KESTouchedPages::PageOfItem(db, uid);
+	const UID page = KESTouchedPages::PageOfItem(db, KESTouchedPages::OutermostFrame(db, uid));
 	if (page != kInvalidUID)
 	{
 		rec.fClassAtSight = db->GetClass(uid);
@@ -714,6 +725,24 @@ void Sight(UidRecord& rec, IDataBase* db, UID uid)
 
 	if (db->GetClass(uid) == kInvalidClass)
 		return;
+	{
+		// On the pasteboard: a deleted one is still known by what it was and what it stood in (2026-12-29: a picture deleted with the frame
+		//  it was in read "NOT EXPECTED" beside expect=<that frame>).
+		InterfacePtr<IHierarchy> node(db, uid, UseDefaultIID());
+		InterfacePtr<IGeometry> geo(db, uid, UseDefaultIID());
+		InterfacePtr<ISpread> spread(db, uid, UseDefaultIID());
+		InterfacePtr<ISpreadLayer> layer(db, uid, UseDefaultIID());
+		if (node != nil && geo != nil && spread == nil && layer == nil && node->GetSpreadUID() != kInvalidUID)
+		{
+			rec.fParked        = true;
+			rec.fClassAtSight  = db->GetClass(uid);
+			rec.fDbAtSight     = db;
+			rec.fShapeAtSight  = KESTouchedPages::ShapeWord(db, uid);
+			rec.fLabelAtSight  = KESTouchedPages::LabelOf(db, uid);
+			rec.fParentAtSight = node->GetParentUID();
+			return;
+		}
+	}
 	std::string kind, name;
 	{
 		InterfacePtr<IRenderingObject> swatch(db, uid, UseDefaultIID());
@@ -1163,6 +1192,14 @@ void Remember(ICommand* cmd, bool inCall)
 		// model), a real database, and the single command class that needs it.
 		if (touch.fClass == kDeleteLayerCmdBoss && touch.fMainThread && db != nil)
 			LookAheadAtLayerContents(db, items, here);
+		// (and what stands in an item: a frame's picture goes with it, named by no command)
+		if ((touch.fClass == kDeleteCmdBoss || touch.fClass == kDeletePageItemCmdBoss) && touch.fMainThread && db != nil)
+			for (int32 i = 0; i < items->Length() && static_cast<size_t>(i) < kMaxItemsRemembered; ++i)
+			{
+				InterfacePtr<IHierarchy> node(db, items->At(i), UseDefaultIID());
+				for (int32 k = 0; node != nil && k < node->GetChildCount(); ++k)
+					RememberItemAhead(db, node->GetChildUID(k), here, 1);
+			}
 	}
 
 	gTouches.push_back(touch);
@@ -1587,6 +1624,7 @@ bool KESCmdWatch::Start(std::string& out)
 	if (!gKeep)
 	{
 		gBase        += static_cast<int64>(gTouches.size());
+		gBegan        = gBase;
 		gTouches.clear();
 		gByUid.clear();
 		gClassNames.clear();
@@ -2003,6 +2041,7 @@ void KESCmdWatch::Clear()
 {
 	std::lock_guard<std::mutex> lock(gMutex);
 	gBase        += static_cast<int64>(gTouches.size());
+	gBegan        = gBase;
 	gTouches.clear();
 	gByUid.clear();
 	gClassNames.clear();
@@ -2033,6 +2072,8 @@ KESCmdWatch::CommandTally KESCmdWatch::CommandsSince(size_t sinceMark, const IDa
 	CommandTally tally;
 	std::lock_guard<std::mutex> lock(gMutex);
 	const int64 from = (static_cast<int64>(sinceMark) < gBase) ? gBase : static_cast<int64>(sinceMark);
+	const int64 since = (static_cast<int64>(sinceMark) < gBegan) ? gBegan : static_cast<int64>(sinceMark);
+	tally.fGone = (from > since) ? static_cast<size_t>(from - since) : 0;
 	std::map<uint32, size_t> places;		// a class's place in fKinds
 	for (int64 at = from - gBase; at < static_cast<int64>(gTouches.size()); ++at)
 	{
@@ -2084,11 +2125,11 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 		const int64 mark = static_cast<int64>(sinceMark);
 		int64 from = mark;
 
-		if (mark < gBase)
+		if (mark < gBegan)
 		{
 			// The record was reset after that mark: everything still held arrived afterwards.
 			resetSinceMark = true;
-			from = gBase;
+			from = gBegan;
 		}
 
 		const int64 end = gBase + static_cast<int64>(gTouches.size());
@@ -2159,6 +2200,13 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 				// is one fact; eight lines is a wall. The class is what a reader acts on.
 				++out.fNotPlacedByClass[it->second.fClassAtSight.Get()];
 			}
+			else if (it->second.fParked)
+			{
+				Sighting::Placed& parked = out.fParkedWhenSeen[key.str()];
+				parked = Sighting::Placed(0, it->second.fDbAtSight, it->second.fClassAtSight.Get(), it->second.fShapeAtSight,
+										  it->second.fLabelAtSight);
+				parked.fParent = (it->second.fParentAtSight != kInvalidUID) ? it->second.fParentAtSight.Get() : 0;
+			}
 			else if (!it->second.fShapeAtSight.empty())
 			{
 				// A DEFINITION, NAMED AT SIGHT (Sight, 2026-10-13) - apart from the places, whose readers take every
@@ -2184,9 +2232,9 @@ void KESCmdWatch::Evidence(size_t sinceMark, Sighting& out)
 	// window needs.
 	//
 	//   the printed-list cap  - shortens a line. gByUid still holds every object named.
-	//   the ring              - loses OLD records only. A window that BEGINS in the lost part is
-	//                           caught by resetSinceMark, which is about that window rather than
-	//                           about the buffer.
+	//   the ring              - loses OLD records only, of the stream alone. gByUid goes on holding
+	//                           every object named since the record began (gBegan); CommandsSince
+	//                           counts the commands that went (fGone).
 	//
 	// Each of those was once counted here, and each had the same wrong shape: one big operation
 	// tripped it and the alarm stayed off for the rest of the session. What is left counts only
@@ -2272,6 +2320,13 @@ size_t KESCmdWatch::KeepOnly(Sighting& seen, IDataBase* db, size_t* inApplicatio
 			n = seen.fNamedWhenSeen.erase(n);
 		else
 			++n;
+	}
+	for (std::map<std::string, Sighting::Placed>::iterator k = seen.fParkedWhenSeen.begin(); k != seen.fParkedWhenSeen.end(); )
+	{
+		if (k->second.fDb != nil && k->second.fDb != db)
+			k = seen.fParkedWhenSeen.erase(k);
+		else
+			++k;
 	}
 	return left;
 }
@@ -2403,6 +2458,7 @@ void KESCmdWatch::Shutdown()
 
 	std::lock_guard<std::mutex> lock(gMutex);
 	gBase += static_cast<int64>(gTouches.size());	// keep gBase + size monotonic; see gBase
+	gBegan = gBase;
 	gTouches.clear();
 	gByUid.clear();
 	gClassNames.clear();

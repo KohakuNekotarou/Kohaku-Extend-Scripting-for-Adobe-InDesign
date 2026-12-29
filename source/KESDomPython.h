@@ -37,7 +37,7 @@ inline const std::vector<Entry>& All()
 		  "indesign.update_xml(doc, 'new.xml', old='first.xml') - new XML data into a document that was made from XML: only what differs, so what was "
 		  "changed by hand stays. It lists (new, gone, changed, moved, conflicts); apply=True does it, one undo step, read back. In run_python." },
 		{ "overset overflow overflows flow autoflow thread nexttextframe addpages pages reflow",
-		  "indesign.flow(frame) - text that does not fit goes on: the pages it needs are added, each with a frame like the last one threaded to it; "
+		  "indesign.flow(frame) - text that does not fit goes on: the next page with nothing on it, else pages added, each with a frame like the last one threaded to it; "
 		  "the frames made, one undo step." },
 		{ "entirepath pathpoints smooth curve spline bezier catmull points path",
 		  "indesign.path_through([[x, y], ...], corners=[0], closed=False) - the smooth curve THROUGH the points, for item.paths[0].entirePath." },

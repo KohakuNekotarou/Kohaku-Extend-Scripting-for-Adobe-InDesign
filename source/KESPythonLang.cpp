@@ -58,6 +58,7 @@
 #include "KESTrial.h"			// StepOpen
 #include "KESLog.h"				// AddOutput - what a script printed where nobody was reading
 #include "KESPythonModule.h"		// the modules "indesign" and "indesign_xml", as text
+#include "KESQuietDoc.h"			// RecentKept
 #include "KESScriptingDefs.h"
 #include "KESXRefPause.h"		// InDesign's idle check of the cross-references waits while a script runs
 #include "KESPlainText.h"
@@ -469,11 +470,29 @@ namespace
 		return true;
 	}
 
-	// _kes_host._named_copies(): the copies written at the task starts, a line each - "<path>\t<the request it was written before>".
-	bool NamedCopies(const std::vector<KESWire>&, KESWire& answer)
+	// _kes_host._version_file(the document's own file, what names an earlier version of it): "=" and its path, or why there is none.
+	bool VersionFile(const std::vector<KESWire>& arguments, KESWire& answer)
 	{
 		answer = KESWire();
 		answer.kind = KESWire::kText;
+		answer.text = "there is no such file";
+		return true;
+	}
+
+	// _kes_host._recent_kept(turn): File > Open Recent left as it was over an earlier version's opening and closing - 1 before it, 0 after.
+	KESQuietDoc::RecentKept* gRecentKept = nullptr;
+	int gRecentTurns = 0;		// (one version read inside another: the first and the last turn count)
+	bool RecentKept(const std::vector<KESWire>& arguments, KESWire& answer)
+	{
+		answer = KESWire();
+		const bool begins = !arguments.empty() && arguments[0].kind == KESWire::kText && arguments[0].text == "1";
+		if (begins && gRecentTurns++ == 0)
+			gRecentKept = new KESQuietDoc::RecentKept;
+		else if (!begins && gRecentTurns > 0 && --gRecentTurns == 0)
+		{
+			delete gRecentKept;
+			gRecentKept = nullptr;
+		}
 		return true;
 	}
 
@@ -743,7 +762,8 @@ namespace
 					 && KESPython::Provide("_asking", Asking, detail)
 					 && KESPython::Provide("_own_script", OwnScript, detail)
 					 && KESPython::Provide("_module_text", ModuleText, detail)
-					 && KESPython::Provide("_named_copies", NamedCopies, detail)
+					 && KESPython::Provide("_version_file", VersionFile, detail)
+					 && KESPython::Provide("_recent_kept", RecentKept, detail)
 					 && KESPython::InstallModule("indesign", KESPython::IndesignModule(), detail)
 					 && KESPython::InstallModule("_kes_names", kNamesModule, detail);
 			if (!gDoorOpen)
