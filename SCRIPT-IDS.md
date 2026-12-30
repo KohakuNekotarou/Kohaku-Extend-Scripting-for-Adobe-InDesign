@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-513 codes in version 0.5.3: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 106 not
+520 codes in version 0.5.5: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 113 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -54,14 +54,19 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `eKDv` | Method | kes overlaps | PageItem | Registered (2026-12-11) |  |
 | `eKDw` | Method | kes pinned | Application | Registered (2026-12-11) |  |
 | `eKDx` | Method | kes delete shortcut set | Application | Registered (2026-12-11) |  |
+| `eKEA` | Method | kes ruby from marks | Story, Document, Text, TextStyleRange | Not registered yet |  |
+| `eKEB` | Method | kes page bounds | PageItem | Not registered yet |  |
 | `eKEC` | Method | kes check references | Book, Document | Not registered yet |  |
 | `eKEE` | Method | kes export p d f | Document, Book | Not registered yet |  |
 | `eKEG` | Method | kes export p d f picture | Application | Not registered yet |  |
 | `eKEI` | Method | kes check file | Application | Not registered yet |  |
 | `eKEM` | Method | kes validate x m l | Application | Not registered yet |  |
 | `eKEN` | Method | kes import p d f comments | Document | Not registered yet |  |
+| `eKEO` | Method | kes read office | Application | Not registered yet |  |
 | `eKEP` | Method | kes read p d f | Application | Not registered yet |  |
 | `eKEQ` | Method | kes x query | Application | Not registered yet |  |
+| `eKER` | Method | kes ruby marks | Story, Document, Text, TextStyleRange | Not registered yet |  |
+| `eKES` | Method | kes set page bounds | PageItem | Not registered yet |  |
 | `eKEU` | Method | kes update references | Book, Document | Not registered yet |  |
 | `eKEV` | Method | kes validate file | Application | Not registered yet |  |
 | `eKEW` | Method | kes compare x m l | Document | Not registered yet |  |
@@ -318,6 +323,8 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKE0` | Property | kes selected articles | Document | Not registered yet |  |
 | `pKE1` | Property | kes selected bookmarks | Document | Not registered yet |  |
 | `pKE2` | Parameter | kes first page | kesImportPDFComments | Not registered yet |  |
+| `pKE3` | Parameter | kes leave | kesRubyFromMarks | Not registered yet |  |
+| `pKE4` | Parameter | kes titles too | kesRubyFromMarks | Not registered yet |  |
 | `pKEA` | Property | kes recent actions | Application | Not registered yet |  |
 | `pKEB` | Property | kes window bounds | Application | Not registered yet |  |
 | `pKED` | Parameter | kes preset | kesExportPDF | Not registered yet |  |
