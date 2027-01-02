@@ -24,8 +24,16 @@
 
 // Interface includes
 #include "IApplication.h"
+#include "IBook.h"
+#include "IBookManager.h"		// the book in front (BookInFront)
 #include "ICommandSequence.h"
 #include "IDocument.h"			// a document's name, and its script object (BringStandardSets)
+#include "IDocumentList.h"		// the open documents (AnyLayoutWindow)
+#include "IGeometry.h"			// whether what was scaled is a page item (SeeWhetherNumbersTaken)
+#include "IIDXMLElement.h"		// what an element is in (AnchoredInElement)
+#include "IOwnedItem.h"			// where an anchor stands in its text - the same
+#include "IColorData.h"			// a colour's space (ColourOfRgb)
+#include "IColorOverrides.h"	// whether it is a tint - the same
 #include "IScript.h"
 #include "IScriptCoreFunctor.h"
 #include "IScriptEngine.h"
@@ -37,11 +45,19 @@
 #include "IScriptRequestHandler.h"
 #include "IScriptUtils.h"
 #include "IScriptVersionInfo.h"
+#include "ISwatchUtils.h"			// GetNamedSwatch - the same
+#include "ITextModel.h"
+#include "ITextStoryThread.h"		// a cell's text, and where its table stands (AnchoredInElement)
+#include "ITextStoryThreadDict.h"	// the same
+#include "ITextScriptUtils.h"		// QueryTextModel - the text an insertion point is in
+#include "IXMLScriptUtils.h"		// a script's element as the structure has it - the same
+#include "IXMLUtils.h"				// the same
 
 // General includes
 #include "CmdUtils.h"			// a script's own step of undo: BeginCommandSequence / EndCommandSequence
 #include "ErrorUtils.h"
 #include "FileUtils.h"
+#include "GraphicTypes.h"		// kPMCsCalRGB, kPMCsCalHSB
 #include "IDFile.h"
 #include "PMString.h"
 #include "ScriptData.h"
@@ -52,13 +68,20 @@
 #include "ScriptObject.h"		// a reference of every object of a collection (AppendSpecifier with kFormAll)
 #include "ScriptReturnData.h"
 #include "Utils.h"
+#include "XMLReference.h"
 #include "MeasurementSystemID.h"	// kPointsBoss - the same
 
 #include "KESDomRequest.h"
+#include "KESAddedElsewhere.h"	// Added - an item added to a page that stands on another
+#include "IKESUiReader.h"		// a document's layout windows (AnyLayoutWindow)
 #include "KESBookOrder.h"		// OpenAfter - the chapters a page added to a document renumbers
 #include "KESDocWatch.h"		// whether a document came or went inside a script's step of undo
+#include "KESKeptText.h"		// a text object a script holds goes along with its characters
+#include "KESTableWhere.h"		// ComposeText - a paragraph's number is settled by composing it
+#include "KESTouchedPages.h"		// HolderOf - the frame a story starts in
 #include "KESWriteGate.h"		// BeforeWrite - a document's task start in front of a request's first write to it; BeforeFile
 #include "KESImageExport.h"		// WideOf - a file's path, for BeforeFile
+#include "KESItemSize.h"			// HangsInText, Spread - a frame that stands nowhere (StandsNowhere)
 #include "KESCommandEvents.h"	// Recorded / ThrowAwaySince - a step taken back tells none of its commands (2026-11-22, O2)
 #include "KESTypeUnits.h"		// a type size given in words ("13Q") - the units it knows
 #include "KESDom.h"			// what the DOM says of a class, in the dom tool's words - a script's help()
@@ -66,9 +89,11 @@
 #include "KESUtf8.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>		// a type size written as "<points>pt", read from "13Q" - whatever the C locale says
 #include <cstring>		// memcpy, strncpy_s - the crash record's line (gDomAsked)
 #include <cmath>
+#include <filesystem>	// PackageSaid - what a package's folder holds
 #include <map>
 #include <set>
 #include <string>
@@ -105,6 +130,37 @@ namespace
 		process dies. The main thread writes it; a request asked inside another's provider puts the outer one back. */
 	char gDomAsked[288] = "";
 
+	/** The last few lines of one kind, in fixed buffers, the latest over the oldest (KESDomRequest::AskedLately). */
+	class Lately
+	{
+	public:
+		/** A line of its own, or - open - more of the latest one. Longer than the buffer: its beginning, whole characters. */
+		void Add(const char* text, size_t bytes, bool open)
+		{
+			if (!open)
+				fLine[fWritten++ % kLines][0] = '\0';
+			char* const line = fLine[(fWritten - 1) % kLines];
+			const size_t has = ::strlen(line);
+			size_t more = std::min(bytes, kRoom - 1 - has);
+			while (more > 0 && more < bytes && (static_cast<unsigned char>(text[more]) & 0xC0) == 0x80)
+				--more;
+			::memcpy(line + has, text, more);
+			line[has + more] = '\0';
+		}
+		const char* Back(size_t back) const	{ return (back < kLines && back < fWritten) ? fLine[(fWritten - 1 - back) % kLines] : ""; }
+		void Clear()						{ fWritten = 0; }
+	private:
+		static const size_t kLines = 6;
+		static const size_t kRoom = 200;
+		char	fLine[kLines][kRoom];
+		size_t	fWritten;
+	};
+	Lately				gAskedLately;		// (statics: all zero)
+	Lately				gPrintedLately;
+	bool				gPrintedOpen = false;		///< the latest printed line has no end yet
+	unsigned long long	gAskedCount = 0;
+	int					gRunsDeep = 0;				///< KESDomRequest::Run, one inside another
+
 	/** A value as the crash record shows it: short, and never more than a line. */
 	std::string WireHead(const KESWire& w)
 	{
@@ -121,7 +177,13 @@ namespace
 				return number;
 			}
 			case KESWire::kText:		return "'" + w.text.substr(0, 48) + (w.text.size() > 48 ? "...'" : "'") + " (" + std::to_string(w.text.size()) + " bytes)";
-			case KESWire::kList:		return "a list of " + std::to_string(w.items.size());
+			case KESWire::kList:
+			{
+				std::string all;
+				for (size_t i = 0; i < w.items.size() && w.items.size() <= 8 && (w.items[i].kind == KESWire::kInt || w.items[i].kind == KESWire::kFloat); ++i)
+					all += (i > 0 ? ", " : "") + WireHead(w.items[i]);
+				return (all.empty() || static_cast<size_t>(std::count(all.begin(), all.end(), ',')) + 1 != w.items.size()) ? "a list of " + std::to_string(w.items.size()) : "[" + all + "]";
+			}
 			case KESWire::kRecord:	return "a record of " + std::to_string(w.items.size());
 			case KESWire::kObject:	return w.more + " " + w.text.substr(0, 64);
 			case KESWire::kEnum:		return w.text.empty() ? std::to_string(w.i) : w.text;
@@ -141,6 +203,8 @@ namespace
 				if (c == '\n' || c == '\r')
 					c = ' ';
 			::strncpy_s(gDomAsked, sizeof(gDomAsked), line.c_str(), _TRUNCATE);
+			gAskedLately.Add(line.data(), line.size(), false);
+			++gAskedCount;
 		}
 		~NoteAsking()
 		{
@@ -346,29 +410,102 @@ namespace
 	bool				gRunIsOneStep = false;	// KESDomRequest::Run - the run itself is one step
 	std::map<std::string, int>	gNotTaken;		// what was set and reads as another, and how often (TakeNotTaken)
 	const size_t		kMostNotTaken = 12;		// what an answer says of them
+	int					gWordPlaced = 0;		// how many Word files this run has placed (EndsInDesign, of a close)
+	std::map<std::string, int>	gNumbersSeen;	// a property set to numbers, and how many of its sets were read back (SeeWhetherNumbersTaken)
 	std::vector<std::string>	gSets;			// the properties set, "Class.name = value", the first few (TakeSets)
 	size_t				gSetsMore = 0;			// how many more were
 	const size_t		kMostSets = 4;
+	std::vector<std::string>	gDocumentSets;	// those of them that are a document's own settings (TakeDocumentSets)
+	size_t				gDocumentSetsMore = 0;
+	const size_t		kMostDocumentSets = 8;
 
-	/** One property set, for TakeSets. A long text's value is left out. */
-	void NoteSet(const std::string& named, const KESWire& given)
+	bool						gObjectsSet = false;	// a property of an object in a document was set, and no setting of the document's (TakeObjectsSet)
+
+	std::vector<std::string>	gRemarks;		// what a request did that nothing else of an answer says (TakeRemarks)
+
+	/** One more of them, each once. */
+	void Remark(const std::string& said)
 	{
-		std::string one = named;
-		if (given.kind == KESWire::kText)
-			one += given.text.size() <= 40 ? " = '" + given.text + "'" : "";
-		else if (given.kind != KESWire::kObject && given.kind != KESWire::kList && given.kind != KESWire::kRecord)
-			one += " = " + WireHead(given);
-		// (set again, its last value)
-		for (std::string& said : gSets)
+		const size_t most = 8;
+		if (!said.empty() && gRemarks.size() < most && std::find(gRemarks.begin(), gRemarks.end(), said) == gRemarks.end())
+			gRemarks.push_back(said);
+	}
+
+	/** Whether a reference is to a document itself or to a set of its settings ("/document[@id=1]/@footnote-options"), and to no object in it: what an
+		object has of the same settings stands behind the object ("/document[@id=1]//page[@id=214]/@margin-preferences"). */
+	bool IsADocumentsSetting(const std::string& reference)
+	{
+		const std::string document = "/document[";
+		if (reference.compare(0, document.size(), document) != 0)
+			return false;
+		const size_t step = reference.find("]/");
+		if (step == std::string::npos)
+			return true;
+		for (size_t at = step + 1; at != std::string::npos; at = reference.find('/', at + 1))
+			if (reference.compare(at, 2, "/@") != 0)
+				return false;
+		return true;
+	}
+
+	/** One more of a list of what was set, "Class.name = value": set again, its last value; past `most`, counted alone. */
+	void KeepSet(std::vector<std::string>& sets, size_t& more, size_t most, const std::string& named, const std::string& one)
+	{
+		for (std::string& said : sets)
 			if (said == named || said.compare(0, named.size() + 3, named + " = ") == 0)
 			{
 				said = one;
 				return;
 			}
-		if (gSets.size() < kMostSets)
-			gSets.push_back(one);
+		if (sets.size() < most)
+			sets.push_back(one);
 		else
-			++gSetsMore;
+			++more;
+	}
+
+	/** What a list of those reads as, and the list emptied. */
+	std::string TakeKept(std::vector<std::string>& sets, size_t& more)
+	{
+		std::string out;
+		for (const std::string& one : sets)
+			out += (out.empty() ? "" : ", ") + one;
+		if (more > 0)
+			out += ", ...";
+		sets.clear();
+		more = 0;
+		return out;
+	}
+
+	/** How many sets of this run InDesign did not take, so far (gNotTaken). */
+	int HowManyNotTaken()
+	{
+		int all = 0;
+		for (const std::pair<const std::string, int>& one : gNotTaken)
+			all += one.second;
+		return all;
+	}
+
+	std::map<std::string, std::string>	gStoodAs;	// a document's setting, "<its object>.<name>", and what it was before the run first set it
+
+	/** One property set, for TakeSets. A long text's value is left out.
+		@param asItWas IN it is a document's setting, and stands now as it did before the run: switched for a while and put back.
+		@param reads IN with asItWas, what it reads as when the script gave a text for a number ('3mm'): whether the two are one length is not
+			known here, so the value is said; "" when what was given is what stands. */
+	void NoteSet(const std::string& kind, const std::string& property, const KESWire& given, const std::string& reference, bool asItWas,
+				 const std::string& reads = std::string())
+	{
+		const std::string named = kind + "." + property;
+		std::string one = named;
+		if (given.kind == KESWire::kText)
+			one += given.text.size() <= 40 ? " = '" + given.text + "'" : "";
+		else if (given.kind != KESWire::kObject && given.kind != KESWire::kList && given.kind != KESWire::kRecord)
+			one += " = " + WireHead(given);
+		KeepSet(gSets, gSetsMore, kMostSets, named, asItWas ? one + (reads.empty() ? " (as it was)" : " (reads " + reads + ", as before)") : one);
+		gObjectsSet = gObjectsSet || (reference.compare(0, 10, "/document[") == 0 && !IsADocumentsSetting(reference));
+		if (asItWas)
+			gDocumentSets.erase(std::remove_if(gDocumentSets.begin(), gDocumentSets.end(), [&named](const std::string& said)
+				{ return said == named || said.compare(0, named.size() + 3, named + " = ") == 0; }), gDocumentSets.end());
+		else if (IsADocumentsSetting(reference))
+			KeepSet(gDocumentSets, gDocumentSetsMore, kMostDocumentSets, named, one);
 	}
 	std::map<std::string, std::string>	gBroughtIn;	// a document's name, and what of it took InDesign's own sets (TakeBroughtIn)
 
@@ -379,6 +516,9 @@ namespace
 	// A function of a script's as InDesign holds one, made and read by the language it is of (KESDomRequest::Functions).
 	KESDomRequest::MakeFunction gMakeFunction = nil;
 	KESDomRequest::ReadFunction gReadFunction = nil;
+
+	// What draws a picture for the answer of the script that runs (KESDomRequest::Looks); nil: nobody reads one.
+	KESDomRequest::Look gLook = nil;
 
 	// The objects InDesign handed a function it calls back, each under the reference it travels by, for as long as the
 	// call lasts (KESDomRequest::Held) - a reference held here: let go by Held's end. gHolding: the value being made
@@ -528,6 +668,142 @@ namespace
 		return elementClass == "Change" && (parentClass == "Table" || parentClass == "Row" || parentClass == "Column");
 	}
 
+	/** Whether a text is in a frame that itself stands nowhere - its anchor is in overset text. InDesign 21.6 ends when an object is
+		anchored there (measured 2026-12-29). */
+	bool StandsNowhere(IScript* point)
+	{
+		InterfacePtr<ITextModel> model(Utils<ITextScriptUtils>()->QueryTextModel(point));
+		IDataBase* const db = ::GetDataBase(model);
+		const UIDRef frame(db, (db != nil) ? KESTouchedPages::HolderOf(db, ::GetUID(model)) : kInvalidUID);
+		if (frame.GetUID() == kInvalidUID || !KESItemSize::HangsInText(frame))
+			return false;
+		KESItemSize::ComposeAnchor(frame);		// (made a moment ago it still reads as standing: the text it hangs in is not composed)
+		return KESItemSize::Spread(frame) == kInvalidUID;
+	}
+
+	/** Whether a page item stands in what an XML element tags: anchored between its two marks, or in a cell, a note, a frame that is.
+		InDesign 21.6.1 ends when the element is given that item, or the item the element: it would hold itself. (Measured 2026-12-31, 12 times,
+		at XML.RPLN, a text frame at +0xebe9e: an empty element, one with words, the parent of the one the anchor stands in, an item
+		another element has already. An element that is a whole text, or stands around one, InDesign refuses in words of its own; an item
+		anchored outside the element is taken.) */
+	bool AnchoredInElement(IScript* element, IScript* item)
+	{
+		Utils<IXMLScriptUtils> scripts;
+		Utils<IXMLUtils> xml;
+		InterfacePtr<IIDXMLElement> its(scripts.Exists() ? scripts->QueryXMLElement(element) : nil);
+		InterfacePtr<ITextModel> text((its != nil && xml.Exists()) ? xml->QueryTextModel(its) : nil);
+		TextIndex start = kInvalidTextIndex, end = kInvalidTextIndex;
+		if (text == nil || !xml->GetElementIndices(its, &start, &end))		// (kFalse: a whole text, without marks)
+			return false;
+		UIDRef ref = ::GetUIDRef(item);
+		for (int32 steps = 0; steps < 32; ++steps)
+		{
+			const UID anchor = KESItemSize::Anchor(ref);
+			if (anchor == kInvalidUID)
+				return false;
+			InterfacePtr<IOwnedItem> owned(ref.GetDataBase(), anchor, UseDefaultIID());
+			InterfacePtr<ITextModel> model(owned != nil ? owned->QueryTextModel() : nil);
+			if (model == nil)
+				return false;
+			TextIndex at = owned->GetTextIndex();
+			for (int32 threads = 0; at >= 0 && threads < 32; ++threads)
+			{
+				if (::GetUIDRef(text) == ::GetUIDRef(model) && start < at && at < end)
+					return true;
+				InterfacePtr<ITextStoryThread> thread(at < model->GetPrimaryStoryThreadSpan() ? nil : model->QueryStoryThread(at));
+				if (thread == nil || thread->GetDictUID() == kInvalidUID)
+					break;
+				InterfacePtr<ITextStoryThreadDict> cells(ref.GetDataBase(), thread->GetDictUID(), UseDefaultIID());
+				bool16 anchored = kFalse;
+				at = (cells != nil) ? cells->GetAnchorTextRange(&anchored).Start(nil) : -1;		// (where the table, or the note, stands)
+				if (!anchored)
+					break;
+			}
+			ref = UIDRef(ref.GetDataBase(), KESTouchedPages::HolderOf(ref.GetDataBase(), ::GetUID(model)));		// (the frame of that text)
+		}
+		return false;
+	}
+
+	/** Whether any open document has a layout window; true where no window can be asked about. */
+	bool AnyLayoutWindow()
+	{
+		ISession* const session = GetExecutionContextSession();
+		InterfacePtr<IKESUiReader> ui(session, UseDefaultIID());
+		InterfacePtr<IApplication> app(session != nil ? session->QueryApplication() : nil);
+		InterfacePtr<IDocumentList> docs(app != nil ? app->QueryDocumentList() : nil);
+		if (ui == nil || docs == nil)
+			return true;
+		for (int32 i = 0; i < docs->GetDocCount(); ++i)
+		{
+			int32 count = 0;
+			InterfacePtr<IPMUnknown> window(ui->QueryLayoutWindowInOrder(::GetDataBase(docs->GetNthDoc(i)), 0, count));
+			if (count > 0)
+				return true;
+		}
+		return false;
+	}
+
+	/** How many documents are open, those without a window too. */
+	int32 OpenDocuments()
+	{
+		ISession* const session = GetExecutionContextSession();
+		InterfacePtr<IApplication> app(session != nil ? session->QueryApplication() : nil);
+		InterfacePtr<IDocumentList> docs(app != nil ? app->QueryDocumentList() : nil);
+		return (docs != nil) ? docs->GetDocCount() : 0;
+	}
+
+	/** Whether a path is that of a file InDesign's Word filter reads. */
+	bool IsWordFile(const std::string& path)
+	{
+		std::string tail = path.substr(path.size() - std::min<size_t>(path.size(), 5));
+		std::transform(tail.begin(), tail.end(), tail.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+		return tail == ".docx" || (tail.size() == 5 && (tail.compare(1, 4, ".doc") == 0 || tail.compare(1, 4, ".rtf") == 0));
+	}
+
+	/** The book a request changes stands in front while the request is made, and the one that did comes back after.
+		INDESIGN NUMBERS A BOOK BY THE BOOK IN FRONT (measured 2026-12-31 on 21.6.1): repaginate(), updateAllNumbers(), automaticPagination,
+		repaginationOption and a chapter's move(), asked of an open book that was not app.activeBook, began its chapters at page 1 again - and
+		saved them so. The Book panel never asks it of another. */
+	class BookInFront
+	{
+	public:
+		BookInFront(const std::string& op, const std::string& kind, const std::string& name, IScript* target) : fWas(nil)
+		{
+			if ((op != "set" && op != "call" && op != "callc") || (kind != "Book" && kind != "BookContent") || name == "close" || name == "save")
+				return;
+			InterfacePtr<IBookManager> books(GetExecutionContextSession(), UseDefaultIID());
+			IBook* const front = (books != nil) ? books->GetCurrentActiveBook() : nil;		// not counted, as GetNthBook's
+			IDataBase* const db = ::GetDataBase(target);
+			if (front == nil || db == nil || ::GetDataBase(front) == db)
+				return;
+			for (int32 i = 0; i < books->GetBookCount(); ++i)
+			{
+				IBook* const book = books->GetNthBook(i);
+				if (book == nil || ::GetDataBase(book) != db)
+					continue;
+				books->SetCurrentActiveBook(book);
+				fWas = front;
+				return;
+			}
+		}
+		~BookInFront()
+		{
+			if (fWas == nil)
+				return;
+			InterfacePtr<IBookManager> books(GetExecutionContextSession(), UseDefaultIID());
+			for (int32 i = 0; books != nil && i < books->GetBookCount(); ++i)
+				if (books->GetNthBook(i) == fWas)			// (the request may have closed it)
+				{
+					books->SetCurrentActiveBook(fWas);
+					return;
+				}
+		}
+	private:
+		IBook*	fWas;
+		BookInFront(const BookInFront&);
+		BookInFront& operator=(const BookInFront&);
+	};
+
 	// ---- type sizes in a unit of their own (KESDomRequest::TypeUnits, 2026-12-18) --------------------------------------
 	double	gTypePointsPer = 0.0;		// points in one of the unit; 0: nothing is converted
 	size_t	gTypeConverted = 0;			// the values converted so far, either way (counted up)
@@ -676,11 +952,51 @@ namespace
 			if (op == "untaken")
 			{
 				// What the script set and InDesign did not take without an error, as the module found it (TakeNotTaken).
-				if (a.size() != 2 || a[1].kind != Wire::kText)
+				// With a[2]: unless the same property was noted already when it was set ("TextFrame.geometricBounds = ...").
+				if (a.size() < 2 || a.size() > 3 || a[1].kind != Wire::kText)
 					return Refuse(answer, "untaken takes its words");
+				answer = Wire();
+				if (a.size() == 3)
+				{
+					const std::string named = a[1].text.substr(0, a[1].text.find(" = ") + 3);
+					const std::map<std::string, int>::const_iterator noted = gNotTaken.lower_bound(named);
+					if (noted != gNotTaken.end() && noted->first.compare(0, named.size(), named) == 0)
+						return true;
+				}
 				if (gNotTaken.size() < kMostNotTaken || gNotTaken.count(a[1].text) > 0)
 					++gNotTaken[a[1].text];
+				return true;
+			}
+
+			if (op == "look")
+				return Look(a, answer);
+
+			if (op == "drop")
+			{
+				// The text objects the script holds no longer (KESKeptText).
+				for (size_t n = 1; n < a.size(); ++n)
+					KESKeptText::LetGo(a[n].i);
 				answer = Wire();
+				return true;
+			}
+
+			if (op == "same")
+			{
+				// Whether two text objects are the same characters now.
+				if (a.size() != 3)
+					return Refuse(answer, "same takes two objects");
+				answer = Wire();
+				answer.kind = Wire::kBool;
+				answer.b = KESKeptText::Same(fContext, a[1].i, a[2].i);
+				return true;
+			}
+
+			if (op == "spec")
+			{
+				// The reference of an object where it stands now: a kept text's numbers are another's after an edit in front of it.
+				if (a.size() != 2 || a[1].kind != Wire::kObject)
+					return Refuse(answer, "spec takes an object");
+				answer = TextWire(ReferenceNow(a[1]));
 				return true;
 			}
 
@@ -698,6 +1014,222 @@ namespace
 				return true;
 			}
 
+			// (A kept text that moved: what is named after its reference below is named after the one it has now.)
+			if (a.size() > 1 && a[1].kind == Wire::kObject && a[1].i != 0 && KESKeptText::Moved(fContext, a[1].i))
+			{
+				const std::string now = ReferenceNow(a[1]);
+				if (now != a[1].text)
+				{
+					std::vector<Wire> moved(a);
+					moved[1].text = now;
+					return Asked(op, moved, answer);
+				}
+			}
+			return Asked(op, a, answer);
+		}
+
+		/** A picture of something for the answer this script's caller reads (KESDomRequest::Looks): a[1] the document or nothing, a[2] target,
+			a[3] page, a[4] what, a[5] the box or nothing, a[6] pad, a[7] dpi. The answer is what is said of it. */
+		bool Look(const std::vector<Wire>& a, Wire& answer)
+		{
+			if (a.size() != 8 || a[2].kind != Wire::kText || a[3].kind != Wire::kText || a[4].kind != Wire::kText || a[6].kind != Wire::kBool || a[7].kind != Wire::kFloat)
+				return Refuse(answer, "look takes a document, a target, a page, its words, a box, whether it is padded and a resolution");
+			KESDomRequest::LookAsked asked;
+			asked.target = a[2].text;
+			asked.page = a[3].text;
+			asked.what = a[4].text;
+			asked.pad = a[6].b;
+			asked.dpi = a[7].f;
+			if (a[5].kind == Wire::kList && a[5].items.size() == 4)
+			{
+				asked.part = true;
+				for (size_t n = 0; n < 4; ++n)
+					asked.box[n] = a[5].items[n].kind == Wire::kFloat ? a[5].items[n].f : static_cast<double>(a[5].items[n].i);
+			}
+			if (gLook == nil)
+			{
+				answer = TextWire("[no picture of " + asked.what + ": indesign.look() draws into the answer of run_python and read_python, and this script was run another way]");
+				return true;
+			}
+			if (a[1].kind == Wire::kObject)
+			{
+				// (nothing of the document is held while it is drawn)
+				InterfacePtr<IScript> object;
+				std::string gone;
+				const IDataBase* const db = Resolve(a[1], object, gone) ? ::GetDataBase(object) : nil;
+				InterfacePtr<IApplication> application(GetExecutionContextSession()->QueryApplication());
+				InterfacePtr<IDocumentList> documents(application != nil ? application->QueryDocumentList() : nil);
+				for (int32 n = 0; db != nil && documents != nil && n < documents->GetDocCount(); ++n)
+					if (::GetDataBase(documents->GetNthDoc(n)) == db)
+						asked.document = n + 1;
+				if (asked.document == 0)
+				{
+					answer = TextWire("[no picture of " + asked.what + ": " + (gone.empty() ? std::string("its document is not among the open ones") : gone) + "]");
+					return true;
+				}
+			}
+			std::string said;
+			gLook(asked, said);
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			answer = TextWire(said);
+			return true;
+		}
+
+		// What composing settles: right after the paragraph took its style, or its list changed, InDesign answers "" and -1.
+		static bool IsComposedNumber(const ScriptID& property)
+		{
+			return property == ScriptID(p_BulletAndNumberingResultText) || property == ScriptID(p_NumberingResultNumber);
+		}
+
+		// The reference of a kept text where it stands now; any other object's, as the script holds it.
+		std::string ReferenceNow(const Wire& wire)
+		{
+			InterfacePtr<IScript> object;
+			std::string gone;
+			PMString reference;
+			if (wire.i == 0 || !Kept(wire, object, gone) || object == nil)
+				return wire.text;
+			const ErrorCode err = Utils<IScriptUtils>()->GenerateSpecifier(fContext, object, reference, kFormDefault);
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			return (err == kSuccess && !reference.IsEmpty()) ? U8(reference) : wire.text;
+		}
+
+		/** Whether a swatch - the object, or its name in the document of the item it is given to - is an RGB or an HSB colour, or a tint
+			of one. InDesign 21.6 ends when a formula is given one (measured 2026-12-30); a CMYK or a LAB one and its tints it takes. */
+		bool ColourOfRgb(IScript* item, const Wire& wire)
+		{
+			InterfacePtr<IScript> colour;
+			std::string gone;
+			if (wire.kind == Wire::kObject)
+				Resolve(wire, colour, gone);
+			else if (wire.kind == Wire::kText)
+			{
+				PMString name;
+				name.SetUTF8String(wire.text);
+				name.SetTranslatable(kFalse);
+				IDataBase* const db = ::GetDataBase(item);
+				Utils<ISwatchUtils> swatches;
+				const UID named = (db != nil && swatches.Exists()) ? swatches->GetNamedSwatch(name, db) : kInvalidUID;
+				if (named != kInvalidUID)
+					colour.reset(InterfacePtr<IScript>(db, named, UseDefaultIID()).forget());
+			}
+			for (int32 depth = 0; colour != nil && depth < 4; ++depth)
+			{
+				InterfacePtr<IColorData> data(colour, UseDefaultIID());
+				const int32 space = (data != nil) ? data->GetColorSpace() : kPMCsCalCMYK;
+				if (space == kPMCsCalRGB || space == kPMCsCalHSB)
+					return true;
+				InterfacePtr<IColorOverrides> overrides(colour, UseDefaultIID());
+				InterfacePtr<IScriptRequestData> read((overrides != nil && overrides->GetTint() >= 0) ? fEngine->CreateScriptRequestData() : nil);
+				if (read == nil || fHandler->DoGetProperty(colour, ScriptID(p_BaseColor), read) != kSuccess || read->GetNumReturnData(colour) == 0)
+					return false;
+				colour.reset(read->GetNthReturnData(colour, 0).GetReturnValue().QueryObject());
+			}
+			return false;
+		}
+
+		/** Whether the window in front is a Story Editor's: app.activeWindow, asked of InDesign. */
+		bool StoryEditorInFront()
+		{
+			std::string why;
+			const Class* const application = ClassOf("Application", why);
+			InterfacePtr<IScript> app(Utils<IScriptUtils>()->QueryApplicationScript());
+			InterfacePtr<IScriptRequestData> read(fEngine->CreateScriptRequestData());
+			if (application == nil || app == nil || read == nil)
+				return false;
+			const std::map<std::string, Member>::const_iterator window = application->members.find("activeWindow");
+			if (window == application->members.end() || fHandler->DoGetProperty(app, window->second.id, read) != kSuccess || read->GetNumReturnData(app) == 0)
+			{
+				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+				return false;
+			}
+			InterfacePtr<IScript> front(read->GetNthReturnData(app, 0).GetReturnValue().QueryObject());
+			const ScriptInfo::ObjectScriptElement* const itsClass = (front != nil) ? front->GetObjectInfo(fContext) : nil;
+			return itsClass != nil && ClassName(itsClass) == "StoryWindow";
+		}
+
+		/** Why this request is not made: InDesign 21 ends at it. "" - it is made. Asked of every road a request comes by - one object,
+			several at once (Many), a record of properties. */
+		std::string EndsInDesign(const std::string& op, const std::string& kind, IScript* target, const std::string& name, const Wire& given)
+		{
+			// (a document takes one: it is what the next formula begins with, and the formula made comes out black)
+			if (op == "set" && kind == "MathObject")
+			{
+				std::vector<const Wire*> swatches;
+				if (name == "appliedMathMLSwatch")
+					swatches.push_back(&given);
+				else if (name == "properties" && given.kind == Wire::kRecord)
+					for (size_t n = 0; n < given.items.size() && n < given.names.size(); ++n)
+						if (given.names[n] == "appliedMathMLSwatch")
+							swatches.push_back(&given.items[n]);
+				for (const Wire* const swatch : swatches)
+					if (ColourOfRgb(target, *swatch))
+						return "InDesign 21 ends when a formula is given an RGB or HSB colour, or a tint of one, as its swatch: math.appliedMathMLRgbColor = "
+							   "[red, green, blue] (0 to 255) gives it the colour, a CMYK swatch is taken";
+			}
+			// (measured 2027-01-01: InDesign 21.6 reads three values whatever the list holds - of two, the third is what the memory beside them has;
+			//  of none, it ends)
+			{
+				const auto three = [](const std::string& property) { return property == "horizontalLayoutConstraints" || property == "verticalLayoutConstraints"; };
+				std::vector<const Wire*> lists;
+				if (op == "set" && three(name))
+					lists.push_back(&given);
+				std::vector<const Wire*> records(1, &given);
+				for (size_t r = 0; r < records.size(); ++r)		// (properties = {...}, and the values an add() or a duplicate() is given)
+					for (size_t n = 0; n < records[r]->items.size(); ++n)
+					{
+						const Wire& one = records[r]->items[n];
+						if (n < records[r]->names.size() && three(records[r]->names[n]))
+							lists.push_back(&one);
+						else if (one.kind == Wire::kRecord)
+							records.push_back(&one);
+					}
+				for (const Wire* const list : lists)
+					if (list->kind == Wire::kList && list->items.size() != 3)
+						return "horizontalLayoutConstraints and verticalLayoutConstraints are three DimensionsConstraints each - the margin before the item, the item itself, the "
+							   "margin after it: InDesign 21 reads three whatever it is given, and ends or takes what is no value when it is given " + std::to_string(list->items.size());
+			}
+			if (op == "call" && name == "insertAnchoredObject" && !given.items.empty() && given.items[0].kind == Wire::kObject)
+			{
+				InterfacePtr<IScript> point;
+				std::string gone;
+				if (Resolve(given.items[0], point, gone) && point != nil && StandsNowhere(point))
+					return "the frame of this text stands on no page - it is anchored in text that is overset - and InDesign 21 ends when an object "
+						   "is anchored in it: make room for that text first (frame.geometricBounds reads once the frame stands)";
+			}
+			if (op == "call" && name == "markup" && !given.items.empty() && given.items[0].kind == Wire::kObject)
+			{
+				InterfacePtr<IScript> with;
+				std::string gone;
+				if (Resolve(given.items[0], with, gone) && with != nil && AnchoredInElement((kind == "XMLElement") ? target : with.get(), (kind == "XMLElement") ? with.get() : target))
+					return "this item stands inside that element - anchored in its text, or in a table or a frame there - and InDesign 21 ends when an element is given such an item: anchor it "
+						   "outside the element - parent.insertionPoints[...] before or after it, still in the same text - and then element.markup(item)";
+			}
+			// (measured 2027-01-01, three times over: a package that makes a PDF as well ends InDesign 21.6 where a Story Editor's window is in
+			//  front; without the PDF, or with a layout window in front, it does not. exportFile does not end it.)
+			bool pdfToo = false;
+			if (op == "call" && name == "packageForPrint")
+				for (size_t n = 0; n < given.items.size() && n < given.names.size(); ++n)
+					pdfToo = pdfToo || (given.names[n] == "includePdf" && given.items[n].kind == Wire::kBool && given.items[n].b);
+			if (pdfToo && StoryEditorInFront())
+				return "a Story Editor window is in front, and InDesign 21 ends when a package makes its PDF then: "
+					   "app.activeWindow = document.layoutWindows[0] first, or close the Story Editor's window";
+			// (measured 2026-12-31, five times over: with no layout window open at all, a contents or an index that does not fit its frame ends
+			//  InDesign 21.6 as it is made; with one, of any document, it does not. updateTOC() does not end it.)
+			if (op == "call" && ((name == "createTOC" && kind == "Document") || (name == "generate" && kind == "Index")) && !AnyLayoutWindow())
+				return "no document has a window open, and InDesign 21 ends when a contents or an index made so does not fit its frame: "
+					   "document.windows.add() first, or open the document with its window";
+			// (measured 2027-01-01, by InDesign's own place() alone: the last open document closed in the run that had placed a .docx in it two times
+			//  or more ended InDesign 21.6 in some three runs of five; placed once, closed by the next run, or with another document open, never.)
+			if (op == "call" && kind == "Document" && name == "close" && gWordPlaced >= 2 && OpenDocuments() == 1)
+				return "this script has placed " + std::to_string(gWordPlaced) + " Word files, and InDesign 21 often ends when the last open document is closed in the "
+					   "same run: document.save() here, and close it in the next one";
+			return std::string();
+		}
+
+		// A request asked of an object.
+		bool Asked(const std::string& op, const std::vector<Wire>& a, Wire& answer)
+		{
 			// The rest are asked of an object: a[1], and a[2] names its property, method or collection.
 			if (a.size() < 3 || a[2].kind != Wire::kText)
 				return Refuse(answer, op + " takes an object and a name");
@@ -728,6 +1260,15 @@ namespace
 									+ ((op == "set" && a.size() == 4) ? " = " + WireHead(a[3]) : std::string())
 									+ " of " + a[1].text.substr(0, 96));
 
+			if (a.size() == 4 || (op == "callc" && a.size() == 5))
+			{
+				const std::string ends = EndsInDesign(op, kind, target, a[2].text, a.back());
+				if (!ends.empty())
+					return Refuse(answer, ends);
+			}
+			const BookInFront front(op, kind, a[2].text, target);
+			const std::string library = LibraryFile(op, kind, target, a[2].text);
+
 			// THE DOCUMENT'S TASK START, IN FRONT OF THE REQUEST'S FIRST WRITE TO IT (StartsTaken).
 			{
 				const bool onCollection = (op == "callc" && a.size() == 5 && a[3].kind == Wire::kText);
@@ -748,6 +1289,8 @@ namespace
 				// properties are read again, each alone (TypeOutOfProperties).
 				const TypeKind type = TypeKindOf(a[2].text, table);
 				bool done = false;
+				if (IsComposedNumber(member.id))
+					KESTableWhere::ComposeText(target);
 				{
 					const PointsWhileAsked points(fEngine, type == kTypeInUnits);
 					done = Answered(target, fHandler->DoGetProperty(target, member.id, data), data, answer);
@@ -782,6 +1325,7 @@ namespace
 				if (given->kind == Wire::kNone)
 					value = ScriptData(static_cast<IScript*>(nil));
 				bool done = false;
+				KESKeptText::Written written(fContext, KESKeptText::Written::Writes(op, a[2].text, a[3]) ? a[1].i : 0);
 				ScriptRecordData record;
 				if (member.id == ScriptID(p_Properties) && given->kind == Wire::kRecord && value.GetRecord(record) == kSuccess)
 				{
@@ -811,21 +1355,41 @@ namespace
 					if (data->InsertRequestData(settable) != kSuccess)
 						return Refuse(answer, "InDesign did not take the properties");
 					done = Answered(target, fHandler->SetProperties(target, data), data, answer);
+					if (done)
+						NoteSet(kind, a[2].text, a[3], a[1].text, false);
 				}
 				else
 				{
 					// The value goes under the property's own ID, where a provider extracts it.
 					if (data->InsertRequestData(member.id, value) != kSuccess)
 						return Refuse(answer, "InDesign did not take the value");
+					const bool setting = IsADocumentsSetting(a[1].text);
+					const std::string settingKey = a[1].text + "." + a[2].text;
+					if (setting && gStoodAs.find(settingKey) == gStoodAs.end())
+						gStoodAs[settingKey] = StandsAs(target, member.id);
 					done = Answered(target, fHandler->DoSetProperty(target, member.id, data), data, answer);
+					const int refusedBefore = HowManyNotTaken();
 					if (done && given->kind == Wire::kEnum)
 						SeeWhetherTaken(target, member.id, *given, value, kind + "." + a[2].text);
-					if (done)
-						NoteSet(kind + "." + a[2].text, a[3]);
+					else if (done && !(a[2].text == "strokeWeight" && WireHead(*given) == "0"))		// (0 gives a stroke: InDesign's, said by itself)
+						SeeWhetherNumbersTaken(target, member.id, *given, kind + "." + a[2].text);
+					if (done && HowManyNotTaken() > refusedBefore)		// (TakeNotTaken says it: no value of the script's stands there)
+						gObjectsSet = gObjectsSet || (a[1].text.compare(0, 10, "/document[") == 0 && !IsADocumentsSetting(a[1].text));
+					else if (done)
+					{
+						const std::string stood = setting ? gStoodAs[settingKey] : std::string();
+						const bool asItWas = !stood.empty() && stood == StandsAs(target, member.id);
+						NoteSet(kind, a[2].text, a[3], a[1].text, asItWas, asItWas && a[3].kind == Wire::kText && stood[0] != '\'' ? stood : std::string());
+					}
+					if (done && !library.empty())
+						Remark(LibraryWritten(library));
 				}
 				fChanged = true;
 				if (done)
+				{
+					written.Done();
 					answer = Wire();
+				}
 				return done;
 			}
 			if (op == "call" && a.size() == 4 && member.what == Member::kMethod)
@@ -834,8 +1398,24 @@ namespace
 				if (data == nil || !Arguments(a[3], member.method, table, data, why))
 					return Refuse(answer, why.empty() ? "no request could be made" : why);
 				const Expecting expecting(*this, itsClass, member);
+				KESKeptText::Written written(fContext, KESKeptText::Written::Writes(op, a[2].text, a[3]) ? a[1].i : 0);
 				const bool done = Answered(target, fHandler->DoHandleMethod(target, member.method.id, data), data, answer);
 				fChanged = true;
+				if (done)
+					written.Done();
+				if (done && !library.empty())
+					Remark(LibraryWritten(library));
+				if (done && a[2].text == "place" && !a[3].items.empty() && IsWordFile(a[3].items[0].text))
+					++gWordPlaced;
+				if (done && a[2].text == "packageForPrint" && !a[3].items.empty())
+					Remark(PackageSaid(answer, a[3].items[0]));
+				if (done && KESAddedElsewhere::Counting() && a[2].text == "override" && answer.kind == Wire::kObject && !a[3].items.empty() && a[3].items[0].kind == Wire::kObject)
+				{
+					InterfacePtr<IScript> made, onto;
+					std::string gone;
+					if (Resolve(answer, made, gone) && made != nil && Resolve(a[3].items[0], onto, gone) && onto != nil)
+						KESAddedElsewhere::Overridden(onto, made);
+				}
 				return done;
 			}
 			if (member.what != Member::kCollection)
@@ -881,6 +1461,13 @@ namespace
 					return Refuse(answer, why.empty() ? "no request could be made" : why);
 				const bool done = Answered(target, fHandler->DoHandleCollectionMethod(target, member.id, method->second.id, data), data, answer);
 				fChanged = true;
+				if (done && KESAddedElsewhere::Counting() && kind == "Page" && a[3].text == "add" && answer.kind == Wire::kObject && a[2].text != "guides")
+				{
+					InterfacePtr<IScript> made;
+					std::string gone;
+					if (Resolve(answer, made, gone) && made != nil)
+						KESAddedElsewhere::Added(target, made);
+				}
 				return done;
 			}
 			if (op == "count" && a.size() == 3)
@@ -902,6 +1489,7 @@ namespace
 				if (!Items(target, member, kFormAll, ScriptData(), answer))
 					return false;
 				const long long count = static_cast<long long>(answer.items.size());
+				KESKeptText::LetGo(answer);
 				answer = Wire();
 				answer.kind = Wire::kInt;
 				answer.i = count;
@@ -944,6 +1532,8 @@ namespace
 				if (answer.items.empty())
 					return Refuse(answer, kind + "." + a[2].text + " holds no such " + member.element);
 				const Wire first = answer.items[0];
+				answer.items.erase(answer.items.begin());
+				KESKeptText::LetGo(answer);
 				answer = first;
 				return true;
 			}
@@ -965,7 +1555,9 @@ namespace
 		//  they are known. rubyFontSize and kentenFontSize are numbers of points to the DOM whatever the units (typed Real: it
 		//  refuses "6pt"), -1 their "auto". The rest of what reads as points under AUTO_VALUE are lengths of the line kind
 		//  (strokes, underline offsets) and stay in units=.
-		enum TypeKind { kNotType, kTypeInUnits, kTypeInPoints };
+		//  A grid's lineAki and characterAki are numbers of points too, whatever the units (2026-12-30: they refuse "5mm"), and
+		//  may be negative: -1 is no "auto" there.
+		enum TypeKind { kNotType, kTypeInUnits, kTypeInPoints, kTypeInPointsOrAuto };
 		//  A composite font's entry has a baselineShift too, and it is a percentage (typed Real: it refuses "7pt", 2026-12-25).
 		static TypeKind TypeKindOf(const std::string& name, const Class* table)
 		{
@@ -973,14 +1565,12 @@ namespace
 				return kNotType;
 			static const char* const kInUnits[] = { "pointSize", "leading", "baselineShift", "opticalMarginSize",
 													"leadingKeyIncrement", "baselineShiftKeyIncrement" };
-			static const char* const kInPoints[] = { "rubyFontSize", "kentenFontSize" };
 			for (const char* one : kInUnits)
 				if (name == one)
 					return kTypeInUnits;
-			for (const char* one : kInPoints)
-				if (name == one)
-					return kTypeInPoints;
-			return kNotType;
+			if (name == "rubyFontSize" || name == "kentenFontSize")
+				return kTypeInPointsOrAuto;
+			return (name == "lineAki" || name == "characterAki") ? kTypeInPoints : kNotType;
 		}
 
 		// "<points>pt": a measurement in points whatever unit the script's numbers are in (written with a point whatever the
@@ -1027,7 +1617,7 @@ namespace
 			if (value.kind != Wire::kFloat && value.kind != Wire::kInt)
 				return;
 			const double points = (value.kind == Wire::kFloat) ? value.f : static_cast<double>(value.i);
-			if (kind == kTypeInPoints && points < 0.0)
+			if (kind == kTypeInPointsOrAuto && points < 0.0)
 				return;
 			value = Wire();
 			value.kind = Wire::kFloat;
@@ -1044,7 +1634,7 @@ namespace
 			if (value.kind == Wire::kFloat || value.kind == Wire::kInt)
 			{
 				const double given = (value.kind == Wire::kFloat) ? value.f : static_cast<double>(value.i);
-				if (!std::isfinite(given) || (kind == kTypeInPoints && given < 0.0))
+				if (!std::isfinite(given) || (kind == kTypeInPointsOrAuto && given < 0.0))
 					return;		// (FromWire refuses an infinite one; -1 is "auto")
 				points = given * gTypePointsPer;
 			}
@@ -1082,7 +1672,7 @@ namespace
 				const TypeKind type = TypeKindOf(record.names[n], table);
 				if (type == kNotType || (record.items[n].kind != Wire::kFloat && record.items[n].kind != Wire::kInt))
 					continue;
-				if (type == kTypeInPoints)
+				if (type == kTypeInPoints || type == kTypeInPointsOrAuto)
 				{
 					TypeOut(record.items[n], type);
 					continue;
@@ -1400,12 +1990,26 @@ namespace
 			const ErrorCode err = Utils<IScriptUtils>()->GenerateSpecifier(fContext, object, specifier, kFormDefault);
 			const ScriptInfo::ObjectScriptElement* const element = object->GetObjectInfo(fContext);
 			const std::string className = (element != nil) ? ClassName(element) : std::string();
-			if (err == kSuccess && !gHolding)
+			// (never handed over as the other of its name - and a list with it in it is refused whole)
+			if (className == "Book")
+			{
+				why = KESBookOrder::HiddenByName(object);
+				if (!why.empty())
+				{
+					ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+					return false;
+				}
+			}
+			// (A text's object is kept, and needs no reference that finds it again.)
+			const long long kept = (err == kSuccess && !gHolding) ? KESKeptText::Keep(object, className) : 0;
+			if (err == kSuccess && !gHolding && kept == 0)
 			{
 				const bool standing = !PlacedWrong(className) && FoundAgainOrAnother(object, className, specifier);
 				PMString named;
 				if (position >= 0 && fListing.collection != nullptr && NamedInCollection(object, className, specifier, standing, position, named))
 					specifier = named;
+				else if (PlacedWrong(className))
+					PlaceRight(object, className, specifier);
 			}
 			std::string reference = (err == kSuccess) ? U8(specifier) : std::string();
 			// (the font of a grid is given as one of its story's, or its named grid's - ".../story[@id=236]/font[@name=...]" - which InDesign
@@ -1445,6 +2049,7 @@ namespace
 			}
 			out = Wire();
 			out.kind = Wire::kObject;
+			out.i = kept;
 			out.text = reference;
 			out.more = className;
 			return true;
@@ -1457,6 +2062,152 @@ namespace
 		{
 			return className == "DataMergeField" || className == "DataMergeTextPlaceholder" || className == "DataMergeImagePlaceholder"
 				|| className == "DataMergeQrcodePlaceholder";
+		}
+
+		// A property of an object, as the DOM has it.
+		bool Read(IScript* object, const std::string& className, const char* property, ScriptData& out)
+		{
+			ScriptID id;
+			std::string why;
+			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
+			const bool read = data != nil && PropertyId(ClassOf(className, why), property, id) && fHandler->DoGetProperty(object, id, data) == kSuccess
+							  && data->GetNumReturnData(object) > 0;
+			if (read)
+				out = data->GetNthReturnData(object, 0).GetReturnValue();
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			return read;
+		}
+
+		// ---- A LIBRARY BY ITS FILE: a reference of this plug-in's own, for one of two open libraries of one name (FoundAgainOrAnother) ----
+		static constexpr int32 kMostLibraries = 64;
+		static constexpr const char* kLibraryByFile = "/library[@file=\"";
+
+		static std::string LibraryPlace(int32 i)
+		{
+			return "/library[" + std::to_string(i) + "]";
+		}
+
+		// The file of the library a reference finds; "" for none.
+		std::string LibraryAt(const std::string& reference)
+		{
+			ScriptList found;
+			const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, PMString(Plain(reference)), found);
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			ScriptData value;
+			Wire file;
+			std::string why;
+			return (err == kSuccess && found.size() == 1 && found[0] != nil && Read(found[0].get(), "Library", "fullName", value) && this->Value(value, file, why))
+					   ? file.text : std::string();
+		}
+
+		// A reference as InDesign reads it: one by a library's file, with the place that library has now - any other, as it is.
+		std::string InDesignsOwn(const std::string& reference)
+		{
+			const std::string head = kLibraryByFile;
+			const size_t end = reference.compare(0, head.size(), head) == 0 ? reference.find("\"]") : std::string::npos;
+			for (int32 i = 0; end != std::string::npos && i < kMostLibraries; ++i)
+			{
+				const std::string file = LibraryAt(LibraryPlace(i));
+				if (file.empty())
+					break;
+				if (reference.compare(head.size(), end - head.size(), file) == 0)
+					return LibraryPlace(i) + reference.substr(end + 2);
+			}
+			return reference;
+		}
+
+		// The file of the library that a request writes to - an item stored in it, one taken out or changed; "" for any other request.
+		std::string LibraryFile(const std::string& op, const std::string& kind, IScript* target, const std::string& name)
+		{
+			const bool inIt = (kind == "Asset") && (op == "set" || (op == "call" && name == "remove"));
+			if (!inIt && !(kind == "Library" && op == "call" && name == "store"))
+				return std::string();
+			ScriptData value;
+			InterfacePtr<IScript> parent((inIt && Read(target, kind, "parent", value)) ? value.QueryObject() : nil);
+			IScript* const library = inIt ? parent.get() : target;
+			Wire file;
+			std::string why;
+			return (library != nil && Read(library, "Library", "fullName", value) && this->Value(value, file, why)) ? file.text : std::string();
+		}
+
+		static std::string LibraryWritten(const std::string& file)
+		{
+			return "A LIBRARY WAS WRITTEN, at once in its file and with no undo: " + file;
+		}
+
+		// What came of a package: the files in its folder, or that InDesign gave no reason for making none.
+		static std::string PackageSaid(const Wire& answer, const Wire& folder)
+		{
+			if (answer.kind == Wire::kBool && !answer.b)
+				return "packageForPrint answered False: NOTHING WAS PACKAGED, and InDesign does not say why. Where ignorePreflightErrors is False its own check stops it at one "
+					   "placed picture in RGB or Lab (any JPEG of a camera), and at a link missing or out of date: True packages all the same. So does a folder it cannot write to.";
+			std::error_code failed;
+			const std::filesystem::path root = std::filesystem::u8path(folder.text);
+			std::string loose, inFolders;
+			for (std::filesystem::directory_iterator one(root, failed), end; !failed && one != end; one.increment(failed))
+			{
+				const std::string name = one->path().filename().u8string();
+				std::error_code ignored;
+				if (!one->is_directory(ignored))
+				{
+					loose += (loose.empty() ? "" : ", ") + name;
+					continue;
+				}
+				size_t files = 0;
+				std::string first;			// (the links by their names: "Links (2)" left a reader to look which)
+				for (std::filesystem::directory_iterator inner(one->path(), ignored), last; !ignored && inner != last; inner.increment(ignored))
+					if (++files <= 6)
+						first += (first.empty() ? "" : ", ") + inner->path().filename().u8string();
+				inFolders += ", " + name + " (" + std::to_string(files) + (name == "Links" ? ": " + first + (files > 6 ? ", ..." : "") : std::string()) + ")";
+			}
+			return loose.empty() && inFolders.empty() ? std::string() : "PACKAGED, now in " + folder.text + ": " + loose + inFolders;
+		}
+
+		// What tells one of those from the others of its collection: a field's name, where a placeholder stands. "" when it does not say.
+		std::string MarkOf(IScript* object, const std::string& className)
+		{
+			ScriptID id;
+			std::string why;
+			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
+			if (data == nil || !PropertyId(ClassOf(className, why), (className == "DataMergeField") ? "fieldName"
+										   : (className == "DataMergeTextPlaceholder") ? "storyOffset" : "placeholderPageItem", id))
+				return std::string();
+			PMString mark;
+			if (fHandler->DoGetProperty(object, id, data) == kSuccess && data->GetNumReturnData(object) > 0)
+			{
+				const ScriptData value = data->GetNthReturnData(object, 0).GetReturnValue();
+				InterfacePtr<IScript> place(value.QueryObject());
+				if (place != nil)
+					Utils<IScriptUtils>()->GenerateSpecifier(fContext, place, mark, kFormDefault);
+				else
+					value.GetPMString(mark);
+			}
+			ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+			return U8(mark);
+		}
+
+		// One of those answered alone - a placeholder's field, what add() made - or in a slice: its reference with the place at which one of
+		//  the same mark is found. (Measured 2026-12-30, 21.6: a placeholder's field was data-merge-field[1] whichever it was, and what
+		//  add() made data-merge-text-placeholder[0], so three fields put in through dataMergeFields[:3] were one field three times.)
+		void PlaceRight(IScript* object, const std::string& className, PMString& reference)
+		{
+			const std::string own = U8(reference);
+			const size_t place = own.rfind('[');
+			const std::string mark = (place != std::string::npos && own[own.size() - 1] == ']') ? MarkOf(object, className) : std::string();
+			for (int32 i = 0; !mark.empty() && i < 10000; ++i)
+			{
+				const PMString other(Plain(own.substr(0, place) + "[" + std::to_string(i) + "]"));
+				ScriptList found;
+				const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, other, found);
+				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
+				if (err != kSuccess || found.size() != 1 || found[0] == nil)
+					return;
+				if (MarkOf(found[0], className) == mark)
+				{
+					reference = other;
+					return;
+				}
+			}
 		}
 
 		// Whether a reference finds one object of the class again - and, given one, that it is that object (IScript::IsEqual:
@@ -1498,6 +2249,27 @@ namespace
 			//  again; the class's default had been kept from the panels that have one, and Python read them as gone. Such a
 			//  reference is neither trusted for the class nor kept: the other forms below, each checked to be the same object.
 			const bool noName = text.find("[@name=\"\"]") != std::string::npos;
+			// TWO OPEN LIBRARIES OF ONE NAME (2027-01-01, a benchmark): a library's own reference is its name, /library[@name="boxes.indl"], and finds the
+			//  first of that name - what a script stored in the one it had just made went into another job's, read back as the new one's. One of a name
+			//  there is another of is named by its file, and so is an asset in it (by its place it was another's once one before it closed): InDesignsOwn.
+			const std::string library = "/library[@name=";
+			const size_t named = text.compare(0, library.size(), library) == 0 ? text.find("\"]") : std::string::npos;
+			if (named != std::string::npos)
+			{
+				if (FoundAgain(reference, className, object))
+					return true;
+				for (int32 i = 0; i < kMostLibraries; ++i)
+				{
+					const std::string place = LibraryPlace(i);
+					if (!FoundAgain(PMString(Plain(place + text.substr(named + 2))), className, object))
+						continue;
+					const std::string file = LibraryAt(place);
+					if (!file.empty())
+						reference = Plain(kLibraryByFile + file + "\"]" + text.substr(named + 2));
+					return !file.empty();
+				}
+				return false;
+			}
 			static std::set<std::string> defaultFoundAgain;
 			if (!noName && defaultFoundAgain.count(className) != 0)
 				return true;
@@ -1656,7 +2428,7 @@ namespace
 				"nextItem", "previousItem",
 				"extractLabel", "resolve", "toSpecifier", "toSource", "getElements", "select", "addEventListener",
 				"removeEventListener", "asynchronousExportFile", "print",
-				"kesQuery", "kesXPath", "kesCompareXML", "kesCheckReferences", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPointsAlong", "kesItemAt",
+				"kesQuery", "kesXPath", "kesCompareXML", "kesCheckReferences", "kesItemsLeaving", "kesShortBleeds", "kesDuplicateItems", "kesOverlappingItems", "kesNearestItems", "kesPageBounds", "kesPointsAlong", "kesItemAt",
 				"kesColorsAt", "kesInksAt", "kesContains", "kesOverlaps", "kesIdmlValue", "kesListObjects", "kesPinned",
 				"kesLayoutWindow", "kesHyphenate", "kesWorkOut", "kesShowNow", "kesSendSelection", "kesKeep",
 				// (on the screen alone - nothing goes into the document)
@@ -1674,7 +2446,7 @@ namespace
 		static bool ReachesAnyDocument(const std::string& op, const std::string& kind, const std::string& name)
 		{
 			if (kind == "Book" || kind == "BookContent")
-				return op == "set" || name == "synchronize" || name == "repaginate" || name == "kesUpdateReferences" || name.compare(0, 6, "update") == 0;
+				return op == "set" || name == "add" || name == "move" || name == "remove" || name == "synchronize" || name == "repaginate" || name == "kesUpdateReferences" || name.compare(0, 6, "update") == 0;
 			if (op == "set")
 				return false;
 			if (kind == "MenuAction" || kind == "ScriptMenuAction")
@@ -1728,6 +2500,17 @@ namespace
 			return false;
 		}
 
+		// Whether a close says that nothing is to be saved: SaveOptions.NO.
+		static bool SavesNothing(const Wire* parameters)
+		{
+			if (parameters == nil || parameters->kind != Wire::kRecord)
+				return false;
+			for (size_t i = 0; i < parameters->items.size() && i < parameters->names.size(); ++i)
+				if (parameters->names[i] == "saving" && parameters->items[i].kind == Wire::kEnum)
+					return parameters->items[i].i == 0x6E6F2020;		// 'no  '
+			return false;
+		}
+
 		// The starts of the documents the objects in a value belong to (but: the target's own, taken already). "" or the refusal.
 		std::string StartsOfObjectsIn(const Wire& value, IDataBase* but, int depth = 0)
 		{
@@ -1737,6 +2520,10 @@ namespace
 				std::string gone;
 				if (!Resolve(value, object, gone) || object == nil)
 					return std::string();
+				// (a contents made of a whole book numbers its chapters again)
+				const ScriptInfo::ObjectScriptElement* const itsClass = object->GetObjectInfo(fContext);
+				if (itsClass != nil && ClassName(itsClass) == "Book")
+					return KESWriteGate::BeforeWriteAnywhere();
 				IDataBase* const db = object->GetDataBase(fContext);
 				return (db == nil || db == but) ? std::string() : KESWriteGate::BeforeWrite(db);
 			}
@@ -1757,7 +2544,7 @@ namespace
 		bool StartsTaken(const std::string& op, IScript* target, const std::string& kind, const std::string& name, const Wire* parameters, std::string& why,
 						 const std::string& reference = std::string(), const std::string& collection = std::string())
 		{
-			if (!KESWriteGate::LazyCall() || (op != "set" && op != "call" && op != "callc") || target == nil)
+			if (!KESWriteGate::LazyCall() || KESWriteGate::InOwnWrites() || (op != "set" && op != "call" && op != "callc") || target == nil)
 				return true;
 			std::string refused;
 			// A MENU ACTION WORKS ON WHAT IS IN FRONT (measured live, 2026-12-19: every open document took a start in front of any
@@ -1786,7 +2573,7 @@ namespace
 					//  is read first, for a comparison asked for later. Where a start is taken in front of a write, a document can be
 					//  read: between two requests of the script, outside a trial.
 					if (op == "call" && kind == "Document" && name == "close")
-						KESWriteGate::BeforeClose(db);
+						KESWriteGate::BeforeClose(db, SavesNothing(parameters));
 					// A SAVE AND A CLOSE WRITE NOTHING IN THE DOCUMENT, and take no start (2026-12-24, "save and close them all"
 					//  after another request: seven starts in seven seconds, each to go with its close a moment later, and each start's
 					//  copy written over the one that led back to before the request that had changed the document).
@@ -1811,6 +2598,24 @@ namespace
 			return false;
 		}
 
+		// The text object kept under the wire's number (KESKeptText). True when that is the answer: the object, or - its text deleted
+		//  since - none, why saying so. False when nothing is kept: the reference finds it.
+		bool Kept(const Wire& wire, InterfacePtr<IScript>& out, std::string& why)
+		{
+			if (wire.i == 0)
+				return false;
+			IScript* object = nil;
+			const KESKeptText::State state = KESKeptText::Find(fContext, wire.i, object);
+			if (state == KESKeptText::kUnknown)
+				return false;
+			if (state == KESKeptText::kStands)
+				out.reset(object);
+			else
+				why = "the " + wire.more + " is no longer there: its text was deleted, or moved away, after the script was given it - " + wire.text
+					+ " then. Ask for it again";
+			return true;
+		}
+
 		// The one object a reference stands for now.
 		bool Resolve(const Wire& wire, InterfacePtr<IScript>& out, std::string& why)
 		{
@@ -1819,6 +2624,8 @@ namespace
 				why = "an object was expected";
 				return false;
 			}
+			if (Kept(wire, out, why))
+				return out != nil;
 			// An object InDesign handed the function it is calling back is the one it handed, while the call lasts
 			// (KESDomRequest::Held) - the last handed first: a call inside a call has its own.
 			for (size_t at = gHeld.size(); at-- > 0; )
@@ -1831,7 +2638,7 @@ namespace
 				}
 			}
 			ScriptList found;
-			const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, Plain(wire.text), found);
+			const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, Plain(InDesignsOwn(wire.text)), found);
 			if (err != kSuccess || found.size() != 1 || found[0] == nil)
 			{
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
@@ -1889,6 +2696,13 @@ namespace
 				why = "an object was expected";
 				return false;
 			}
+			InterfacePtr<IScript> kept;
+			if (Kept(wire, kept, why))
+			{
+				if (kept != nil)
+					out.push_back(kept);
+				return kept != nil;
+			}
 			for (size_t at = gHeld.size(); at-- > 0; )
 			{
 				if (gHeld[at].reference == wire.text)
@@ -1899,7 +2713,7 @@ namespace
 				}
 			}
 			ScriptList found;
-			const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, Plain(wire.text), found);
+			const ErrorCode err = Utils<IScriptUtils>()->ResolveSpecifier(fContext, Plain(InDesignsOwn(wire.text)), found);
 			if (err != kSuccess || found.empty())
 			{
 				ErrorUtils::PMSetGlobalErrorCode(kSuccess);
@@ -2472,6 +3286,88 @@ namespace
 				++gNotTaken[named + " = " + WireHead(given) + " - reads " + WireHead(now)];
 		}
 
+		/** The numbers of a value: one, or a list of nothing else. @return false for any other value, and for a measurement in points. */
+		static bool NumbersOf(const Wire& value, std::vector<double>& out)
+		{
+			if (value.kind == Wire::kInt || value.kind == Wire::kFloat)
+			{
+				out.push_back(value.kind == Wire::kInt ? static_cast<double>(value.i) : value.f);
+				return true;
+			}
+			if (value.kind != Wire::kList || value.items.empty() || value.items.size() > 8)
+				return false;
+			for (const Wire& one : value.items)
+				if ((one.kind != Wire::kInt && one.kind != Wire::kFloat) || !NumbersOf(one, out))
+					return false;
+			return true;
+		}
+
+		/** A number or a few were set and no error raised: noted when the property reads as others now (TakeNotTaken) - a script that did not ask
+			went on as if it stood. The first two of a property in a run:
+			a loop sets thousands, and what InDesign does not take it does not take the first time. */
+		void SeeWhetherNumbersTaken(IScript* target, const ScriptID& property, const Wire& given, const std::string& named)
+		{
+			std::vector<double> asked, stands;
+			if (!NumbersOf(given, asked) || (gNumbersSeen.size() > 400 && gNumbersSeen.count(named) == 0) || ++gNumbersSeen[named] > 2)
+				return;
+			Wire now;
+			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
+			if (data == nil || !Answered(target, fHandler->DoGetProperty(target, property, data), data, now))
+				return;
+			// (A contour round a picture is the picture's: its frame's offset reads NOTHING, and drops what is set. Elsewhere NOTHING may be what a
+			//  group or the like reads of its members, which took it.)
+			if (now.kind == Wire::kEnum && named == "TextWrapPreference.textWrapOffset" && gNotTaken.size() < kMostNotTaken)
+				++gNotTaken[named + " = " + WireHead(given) + " - reads " + WireHead(now) + " (a contour round a picture: set it on the frame's graphics[0].textWrapPreferences)"];
+			if (!NumbersOf(now, stands))
+				return;
+			// (one for all four sides reads as four, and four alike may read as one)
+			if (asked.size() == 1)
+				asked.resize(stands.size(), asked[0]);
+			else if (stands.size() == 1)
+				stands.resize(asked.size(), stands[0]);
+			if (asked.size() != stands.size())
+				return;
+			// (a tint of 100 reads -1: "as the swatch has it", which is the whole of it)
+			if (asked.size() == 1 && asked[0] == 100.0 && stands[0] == -1.0 && named.size() > 4 && named.compare(named.size() - 4, 4, "Tint") == 0)
+				return;
+			// (an item scaled is given the size, and its scale reads 100% again, unless the preferences keep the percentage: it was taken)
+			if (asked.size() == 1 && stands[0] == 100.0 && (named.find(".horizontalScale") != std::string::npos || named.find(".verticalScale") != std::string::npos
+				|| named.find(".absoluteHorizontalScale") != std::string::npos || named.find(".absoluteVerticalScale") != std::string::npos))
+			{
+				InterfacePtr<IGeometry> item(target, UseDefaultIID());
+				if (item != nil)
+					return;
+			}
+			// (a box of the size it was given that stands elsewhere: the module reads it again as the run ends, and says why - indesign.py, _box_said)
+			const size_t bounds = sizeof("Bounds") - 1;
+			if (asked.size() == 4 && named.size() > bounds && named.compare(named.size() - bounds, bounds, "Bounds") == 0
+				&& std::fabs((asked[2] - asked[0]) - (stands[2] - stands[0])) < 0.01 && std::fabs((asked[3] - asked[1]) - (stands[3] - stands[1])) < 0.01)
+				return;
+			const bool angle = named.find("Angle") != std::string::npos;
+			for (size_t i = 0; i < asked.size(); ++i)
+			{
+				double apart = std::fabs(asked[i] - stands[i]);
+				if (angle)
+					apart = std::fabs(std::remainder(apart, 360.0));
+				if (apart > (std::max)(0.01, std::fabs(asked[i]) * 0.001))
+				{
+					if (gNotTaken.size() < kMostNotTaken)
+						++gNotTaken[named + " = " + WireHead(given) + " - reads " + WireHead(now)];
+					return;
+				}
+			}
+		}
+
+		/** What a property reads as, to be set beside another reading of it; "" for what is no single value, and for one that does not read. */
+		std::string StandsAs(IScript* target, const ScriptID& property)
+		{
+			Wire now;
+			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
+			if (data == nil || !Answered(target, fHandler->DoGetProperty(target, property, data), data, now) || now.kind == Wire::kObject || now.kind == Wire::kList || now.kind == Wire::kRecord)
+				return std::string();
+			return now.kind == Wire::kText ? "'" + now.text : WireHead(now);
+		}
+
 		bool ReadsAnother(IScript* target, const ScriptID& property, const Wire& given, Wire& now)
 		{
 			InterfacePtr<IScriptRequestData> data(fEngine->CreateScriptRequestData());
@@ -2624,6 +3520,28 @@ namespace
 				targets.push_back(target);
 			}
 
+			if (targets.empty())
+				return Refuse(answer, "no object was given");
+			// (as Asked notes its own - for the crash record)
+			const NoteAsking asking(op + " " + kind + "." + a[2].text + ((op == "set" && a.size() == 4) ? " = " + WireHead(a[3]) : std::string())
+									+ " of " + std::to_string(targets.size()) + " objects, " + a[1].items[0].text.substr(0, 80));
+			if (a.size() == 4)
+			{
+				IDataBase* of = nil;		// (a swatch's name is looked up in the document of the object: once for each)
+				for (size_t t = 0; t < targets.size(); ++t)
+				{
+					InterfacePtr<IScript> target(targets[t]);
+					IDataBase* const its = ::GetDataBase(target);
+					if (t > 0 && its == of)
+						continue;
+					of = its;
+					const std::string ends = EndsInDesign(op, kind, target, a[2].text, a[3]);
+					if (!ends.empty())
+						return Refuse(answer, ends);
+				}
+			}
+			const BookInFront front(op, kind, a[2].text, targets[0]);
+
 			// EACH OBJECT'S DOCUMENT TAKES ITS TASK START IN FRONT OF THE REQUEST'S FIRST WRITE TO IT (StartsTaken).
 			if (op != "get")
 				for (size_t t = 0; t < targets.size(); ++t)
@@ -2642,6 +3560,9 @@ namespace
 			const TypeKind type = TypeKindOf(a[2].text, table);		// (a type size in the type unit - KESDomRequest::TypeUnits)
 			if (op == "get" && a.size() == 3 && member->what == Member::kProperty)
 			{
+				if (IsComposedNumber(member->id))
+					for (size_t t = 0; t < targets.size(); ++t)
+						KESTableWhere::ComposeText(targets[t]);
 				const PointsWhileAsked points(fEngine, type == kTypeInUnits);
 				err = fHandler->DoGetProperty(targets, member->id, data);
 			}
@@ -2720,6 +3641,8 @@ namespace
 				return false;
 			}
 			answer = Wire();
+			if (op == "set" && !a[1].items.empty())
+				NoteSet(kind, a[2].text, a[3], a[1].items[0].text, false);
 			if (!valued)
 				return true;
 			const Expecting expecting(*this, firstClass, *member);
@@ -2858,6 +3781,8 @@ bool KESDomRequest::Handle(IScriptEngine* engine, const std::vector<KESWire>& ar
 	}
 	const bool done = request.Run(arguments, answer);
 	scheduled = request.Changed();
+	if (scheduled)
+		KESKeptText::NoteWrite();
 	return done;
 }
 
@@ -2901,25 +3826,51 @@ void KESDomRequest::Functions(MakeFunction make, ReadFunction read)
 	gReadFunction = read;
 }
 
+KESDomRequest::Look KESDomRequest::Looks(Look look)
+{
+	const Look before = gLook;
+	gLook = look;
+	return before;
+}
+
 std::string KESDomRequest::TakeNotTaken()
 {
 	std::string out;
 	for (std::map<std::string, int>::const_iterator one = gNotTaken.begin(); one != gNotTaken.end(); ++one)
 		out += "\n  " + one->first + (one->second > 1 ? " (" + std::to_string(one->second) + " times)" : std::string());
 	gNotTaken.clear();
+	gNumbersSeen.clear();
 	return out;
+}
+
+int KESDomRequest::TakeTextNotKept()
+{
+	return KESKeptText::TakeUnkept();
 }
 
 std::string KESDomRequest::TakeSets()
 {
-	std::string out;
-	for (const std::string& one : gSets)
-		out += (out.empty() ? "" : ", ") + one;
-	if (gSetsMore > 0)
-		out += ", ...";
-	gSets.clear();
-	gSetsMore = 0;
+	gStoodAs.clear();
+	return TakeKept(gSets, gSetsMore);
+}
+
+bool KESDomRequest::TakeObjectsSet()
+{
+	const bool set = gObjectsSet;
+	gObjectsSet = false;
+	return set;
+}
+
+std::vector<std::string> KESDomRequest::TakeRemarks()
+{
+	std::vector<std::string> out;
+	out.swap(gRemarks);
 	return out;
+}
+
+std::string KESDomRequest::TakeDocumentSets()
+{
+	return TakeKept(gDocumentSets, gDocumentSetsMore);
 }
 
 std::string KESDomRequest::TakeBroughtIn()
@@ -2962,6 +3913,13 @@ KESDomRequest::Run::Run(bool oneStep) : fWasOneStep(gRunIsOneStep), fStepWasOpen
 {
 	// (A run inside a run that is one step - a function InDesign calls back while such a script runs - is inside that step.)
 	gRunIsOneStep = oneStep || fWasOneStep;
+	if (gRunsDeep++ == 0)
+	{
+		gWordPlaced = 0;
+		gAskedLately.Clear();
+		gPrintedLately.Clear();
+		gPrintedOpen = false;
+	}
 }
 
 KESDomRequest::Run::~Run()
@@ -2970,11 +3928,43 @@ KESDomRequest::Run::~Run()
 	if ((gStep != nil || gInnerStep != nil) && !fStepWasOpen)
 		EndStep(false);
 	gRunIsOneStep = fWasOneStep;
+	--gRunsDeep;
 }
 
 const char* KESDomRequest::AskedNow()
 {
 	return gDomAsked;
+}
+
+const char* KESDomRequest::AskedLately(size_t back)
+{
+	return (gRunsDeep > 0) ? gAskedLately.Back(back) : "";
+}
+
+const char* KESDomRequest::PrintedLately(size_t back)
+{
+	return (gRunsDeep > 0) ? gPrintedLately.Back(back) : "";
+}
+
+void KESDomRequest::NotePrinted(const std::string& text)
+{
+	for (size_t at = 0; at < text.size(); )
+	{
+		const size_t end = std::min(text.find('\n', at), text.size());
+		if (end > at)
+		{
+			gPrintedLately.Add(text.data() + at, end - at, gPrintedOpen);
+			gPrintedOpen = true;
+		}
+		if (end < text.size())
+			gPrintedOpen = false;
+		at = end + 1;
+	}
+}
+
+unsigned long long KESDomRequest::AskedCount()
+{
+	return gAskedCount;
 }
 
 KESDomRequest::TypeUnits::TypeUnits(double pointsPerUnit) : fBefore(gTypePointsPer), fMark(gTypeConverted)

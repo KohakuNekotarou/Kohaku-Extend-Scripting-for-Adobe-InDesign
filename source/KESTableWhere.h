@@ -52,6 +52,10 @@ namespace KESTableWhere
 		measured.) The caller keeps a clean document clean (SaveRestoreModifiedState). */
 	void ComposeThrough(ITextModel* model, TextIndex at);
 
+	/** The text a script object stands for (a paragraph, a range...) composed through its end, a clean document kept clean; nothing
+		for what is no text. The number of a paragraph is settled by composing: read before, its text is "" and its number -1. */
+	void ComposeText(IScript* text);
+
 	/** The text frame (the spline item) the character at `at` is laid out in - body, cell or footnote alike - composed through
 		it first as Locate does; kInvalidUID where it is overset. What is anchored in a text is drawn by that frame (2026-11-10,
 		KESSvgExport: an anchored frame is no child of the frame in the hierarchy, and its holder has no parent to climb to). */

@@ -12,6 +12,7 @@
 #include "IAttrReport.h"			// what an attribute is applied as
 #include "IComposeScanner.h"		// the way to an attribute's value over a range
 #include "IRubyStrand.h"		// IRubyAttrStrand - the file is IRubyStrand.h, the class is not
+#include "ITextAttrBoolean.h"		// kTAMojiRubyBoss - per character, or the group
 #include "ITextAttrClassID.h"	// kTextAttrComposerBoss - which composer sets a paragraph
 #include "ITextAttrWideString.h"	// kTARubyStringBoss - the reading itself
 #include "ITextModel.h"
@@ -28,7 +29,10 @@
 #include "TextIterator.h"
 #include "WideString.h"
 
+#include <algorithm>
+
 // Project includes:
+#include "KESRubyMarkText.h"	// IsKanji
 #include "KESRubyText.h"
 #include "KESUtf8.h"
 
@@ -251,6 +255,49 @@ bool KESRubyText::At(ITextModel* model, TextIndex at, std::string& outBaseUtf8)
 	it.AppendToStringAndIncrement(&baseText, static_cast<int32>(runEnd - from));
 	AppendWide(outBaseUtf8, baseText);
 	return true;
+}
+
+
+/* OnFirstAlone
+   The strand walked run by run, as the tool ruby's ScanRubyInto walks a paragraph, and each run a stretch of one reading at a time. No
+   kTAMojiRubyBoss reads as per character, InDesign's own default (KESMissingGlyphs, RubyBase).
+*/
+void KESRubyText::OnFirstAlone(ITextModel* model, std::vector<RangeData>& out)
+{
+	out.clear();
+	InterfacePtr<IRubyAttrStrand> strand(model != nil ? (IRubyAttrStrand*)model->QueryStrand(kRubyAttrStrandBoss, IRubyAttrStrand::kDefaultIID) : nil);
+	InterfacePtr<IComposeScanner> scanner(model, UseDefaultIID());
+	if (strand == nil || scanner == nil)
+		return;						// no ruby strand: no ruby anywhere in this story
+	const TextIndex end = model->TotalLength();
+	for (TextIndex at = 0; at < end; )
+	{
+		int32 length = 0;
+		const bool on = strand->GetRubyRun(at, &length) != kFalse;
+		if (length <= 0)
+			return;
+		const TextIndex to = std::min(at + length, end);
+		if (on && to - at > 1)
+		{
+			InterfacePtr<const IAttrReport> mojiAttr(scanner->QueryAttributeAt(at, to, kTAMojiRubyBoss));
+			InterfacePtr<const ITextAttrBoolean> moji(mojiAttr, UseDefaultIID());
+			InterfacePtr<const IAttrReport> held(scanner->QueryAttributeAt(at, to, kTARubyStringBoss));
+			InterfacePtr<const ITextAttrWideString> reading(held, UseDefaultIID());
+			bool parted = (reading == nil || reading->Get().CharCount() < 2);
+			for (int32 k = 0; !parted && k < reading->Get().CharCount(); ++k)
+			{
+				const int32 c = static_cast<int32>(reading->Get().GetChar(k).GetValue());
+				parted = c <= 0x20 || c == 0x3000;
+			}
+			bool kanji = false;
+			TextIterator it(model, at + 1);
+			for (TextIndex i = at + 1; !kanji && i < to; ++i, ++it)
+				kanji = KESRubyMarkText::IsKanji(static_cast<char32_t>((*it).GetValue()));
+			if (!parted && kanji && (moji == nil || moji->Get() != kFalse))
+				out.push_back(RangeData(at, to));
+		}
+		at = to;
+	}
 }
 
 // End, KESRubyText.cpp.

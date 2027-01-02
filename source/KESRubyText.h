@@ -11,6 +11,7 @@
 #define __KESRubyText_h__
 
 #include <string>
+#include <vector>
 
 #include "TextRange.h"		// TextIndex
 #include "KESDoor.h"			// KES_API
@@ -38,6 +39,11 @@ namespace KESRubyText
 	/** Whether a reading (UTF-8) holds anything a person could see - a footnote's marker carries rubyFlag with a control
 		character as its reading, by InDesign's own doing. */
 	KES_API bool HasVisible(const std::string& utf8);
+
+	/** The words whose ruby stands over their first character alone: per-character ruby (rubyType PER_CHARACTER_RUBY, InDesign's default) gives each
+		character the part of the reading between two spaces, and a reading with none goes whole over the first (measured: whatever the order the
+		values are given in). Said of a word with a kanji after its first character - kana there need no reading. In text order. */
+	KES_API void OnFirstAlone(ITextModel* model, std::vector<RangeData>& out);
 }
 
 #endif // __KESRubyText_h__

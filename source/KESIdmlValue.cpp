@@ -124,8 +124,8 @@ const ScriptInfo::ObjectScriptElement* ChildNamed(IScript* object, const std::st
 	return nil;
 }
 
-/* Whether a script's DOM gives the object a property of that ScriptID - and, when it does, its name there. */
-bool ScriptHas(IScript* object, const ScriptID& id, const RequestContext& script, std::string* nameThere = nil)
+/* Whether a script's DOM gives the object a property of that ScriptID - and, when it does, its name there and whether a script may only read it. */
+bool ScriptHas(IScript* object, const ScriptID& id, const RequestContext& script, std::string* nameThere = nil, bool* readOnlyThere = nil)
 {
 	const ScriptInfo::ObjectScriptElement* const element = (object != nil) ? object->GetObjectInfo(script) : nil;
 	if (element == nil)
@@ -137,6 +137,8 @@ bool ScriptHas(IScript* object, const ScriptID& id, const RequestContext& script
 		{
 			if (nameThere != nil)
 				*nameThere = U8(property->GetFormattedName(script, kPropertyElement));
+			if (readOnlyThere != nil)
+				*readOnlyThere = element->IsPropertyReadOnly(property->GetScriptElementID());
 			return true;
 		}
 	}
@@ -586,9 +588,15 @@ ErrorCode WriteNamed(IScriptRequestData* data, IScript* object, const std::vecto
 		return kInvalidParameterError;
 	}
 	std::string scriptName;
-	if (onlyWhatScriptingLacks && reachable && ScriptHas(at, property->GetScriptID(), script, &scriptName))
+	bool readOnly = false;
+	if (onlyWhatScriptingLacks && reachable && ScriptHas(at, property->GetScriptID(), script, &scriptName, &readOnly))
 	{
-		why = last + " is in a script's DOM - write " + scriptName + " (kesSetIdmlValue writes only what scripting has no name for)";
+		// (2027-01-01: "write userName" was said of a tracked change's, which a script can only read)
+		if (readOnly)
+			why = last + " is " + scriptName + " in a script's DOM, and READ-ONLY there: no script sets it on an open document. An IDML of the document carries it, and an InCopy file (ICML) of a story - "
+				  "changed in that file, it is so in the document opened from it, or in the story placed from it";
+		else
+			why = last + " is in a script's DOM - write " + scriptName + " (kesSetIdmlValue writes only what scripting has no name for)";
 		return kInvalidParameterError;
 	}
 	ScriptData value;

@@ -25,7 +25,7 @@ class IScriptRequestData;
 
 namespace KESExportPdf
 {
-	/** document / book.kesExportPDF(to, [settings], [preset], [interactive]): the file written. What is refused is said in why, and
+	/** document / book.kesExportPDF(to, [settings], [preset], [interactive], [with layers], [without layers], [condition set]): the file written. What is refused is said in why, and
 		nothing is exported. */
 	ErrorCode Export(ScriptID methodID, IScriptRequestData* data, IScript* script, std::string& why);
 

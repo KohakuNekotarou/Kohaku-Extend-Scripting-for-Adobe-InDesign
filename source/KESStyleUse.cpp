@@ -25,6 +25,7 @@
 #include "UIDList.h"
 #include "textstoryaccesstypes.h"	// kUserAccessible
 
+#include "KESStyleName.h"			// a follower by its group and its name: two groups may hold a "Head" each
 #include "KESStyleUse.h"
 
 #include <algorithm>
@@ -254,12 +255,10 @@ std::string KESStyleUse::Reach(const UIDRef& style)
 	const size_t kNamed = 6;
 	for (size_t i = 0; i < followers.size() && i < kNamed; ++i)
 	{
-		InterfacePtr<IStyleInfo> other(db, followers[i], UseDefaultIID());
-		PMString name(other != nil ? other->GetName() : PMString());
-		name.SetTranslatable(kFalse);
+		const std::string name = KESStyleName::Of(db, followers[i].Get());
 		int32 has = 0;
 		Count(UIDRef(db, followers[i]), has, why);
-		out += (i == 0 ? "; based on it, so changed with it where they do not say otherwise: \"" : ", \"") + name.GetUTF8String() + "\" ("
+		out += (i == 0 ? "; based on it, so changed with it where they do not say otherwise: \"" : ", \"") + name + "\" ("
 			   + (i == 0 ? Counted(has, paragraphs) : std::to_string(has)) + ")";
 	}
 	if (followers.size() > kNamed)

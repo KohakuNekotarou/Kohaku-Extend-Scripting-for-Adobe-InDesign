@@ -156,6 +156,31 @@ bool MatchesWords(const std::string& name, const std::string& help, const std::s
 	return true;
 }
 
+/** Whether every word of the phrase begins a word in the text - a name's hump, or a word of the prose - and a word of three letters or fewer is
+	one there whole: "tab order" is in "tabOrder" and in "the tab order", not in "Table ... border". */
+bool AtWordStarts(const std::string& text, const std::string& phrase)
+{
+	const auto letter = [&text](size_t i) { return i < text.size() && std::isalpha(static_cast<unsigned char>(text[i])) != 0; };
+	const auto lower = [&text](size_t i) { return i < text.size() && std::islower(static_cast<unsigned char>(text[i])) != 0; };
+	const std::string all = Lowered(text);
+	std::istringstream words(Lowered(phrase));
+	for (std::string word; words >> word;)
+	{
+		bool there = false;
+		for (size_t at = all.find(word); at != std::string::npos && !there; at = all.find(word, at + 1))
+		{
+			const bool begins = at == 0 || !letter(at - 1) || (!lower(at) && (lower(at - 1) || lower(at + 1)));
+			size_t end = at + word.size();
+			if (word.size() <= 3 && end < text.size() && text[end] == 's')
+				++end;
+			there = begins && (word.size() > 3 || !lower(end));
+		}
+		if (!there)
+			return false;
+	}
+	return true;
+}
+
 /** MatchesWords for one of the query's alternatives at least: "kinsoku|hang" is either.
 	"a|b" ANSWERED ZERO UNTIL 2026-12-11 - the bar was searched for as part of the word, and a caller who reaches for grep's
 	 way of saying "either" (find="kinsoku|hang" on Line) was told the object had neither, kesKinsoku with it. An alternative
@@ -525,6 +550,33 @@ std::string ParamNames(const ScriptInfo::MethodScriptElement* method,
 }
 
 
+/** A method's signature where a find by a word lists it: whole when it is short, or when the method's own name is asked for; else its parameters by name.
+	A BENCHMARK'S CALLER ASKED FOR "size" AND READ RESIZE'S SIX HUNDRED CHARACTERS OF TYPES, three times in a day (2027-01-02). */
+std::string SignatureInList(IScriptManager* manager,
+							const ScriptInfo::RequestContext& context,
+							const ScriptInfo::MethodScriptElement* method,
+							const ScriptInfo::ObjectScriptElement* object,
+							const std::string& methodName,
+							const std::string& filter)
+{
+	const size_t kLong = 220;
+	const std::string whole = Signature(manager, context, method, object, methodName);
+	if (filter.empty() || whole.size() <= kLong)
+		return whole;
+	for (size_t at = 0; at <= filter.size(); )
+	{
+		const size_t bar = std::min(filter.find('|', at), filter.size());
+		if (::_stricmp(methodName.c_str(), filter.substr(at, bar - at).c_str()) == 0)
+			return whole;
+		at = bar + 1;
+	}
+	std::string names = ParamNames(method, object, context);
+	for (size_t at = names.find(' '); at != std::string::npos; at = names.find(' ', at + 2))
+		names.replace(at, 1, ", ");
+	return methodName + "(" + names + ") [find=" + methodName + " has their types]";
+}
+
+
 /** Each parameter's own help, a line each under the method's (2026-12-15: a fresh session read kesExportWebP's bounds as
 	undocumented - its help, "[y1, x1, y2, x2] where geometricBounds measures", was in the DOM, and no answer here showed a
 	parameter's help). Shown only for a method asked for by its name (ParamHelpAsked): a find by a word lists many. */
@@ -661,6 +713,49 @@ const ScriptInfo::EnumScriptElement* FindEnum(IScriptInfoManager* info,
 }
 
 
+/** Whether a type is this one, or takes it among others. */
+bool TakesType(const ScriptInfo::TypeInfo& type, const ScriptElementID& wanted, int depth = 0)
+{
+	if (type.GetType() == wanted)
+		return true;
+	if (!type.IsVariableType() || depth > 3)
+		return false;
+	const ScriptInfo::TypeInfoList& each = type.GetVariableTypes();
+	for (int32 i = 0; i < static_cast<int32>(each.size()); ++i)
+		if (TakesType(each[i], wanted, depth + 1))
+			return true;
+	return false;
+}
+
+/** " - for TaggedPDFPreference.structureOrder": the properties an enumeration is written to, one object named for each, or "" (a method's
+	argument alone). An enumeration found by its name did not say where it goes, and the property was searched for again (2027-01-01). */
+std::string EnumTakenBy(IScriptInfoManager* info, const ScriptInfo::RequestContext& context, const ScriptInfo::EnumScriptElement* enumeration)
+{
+	const size_t kNamed = 4;
+	std::set<std::string> properties;
+	std::string named;
+	for (ScriptInfo::ObjectElementIterator it = info->Objects(); it.current() != it.end(); ++it)
+	{
+		const ScriptInfo::ObjectScriptElement* object = it;
+		if (object == nil)
+			continue;
+		for (ScriptInfo::PropertyProviderIterator pit = object->Properties(kFalse); pit.current() != pit.end(); ++pit)
+		{
+			const ScriptInfo::PropertyScriptElement* property = pit->Element();
+			if (property == nil || !(TakesType(property->GetStorageType(object), enumeration->GetScriptElementID())
+									 || TakesType(property->GetStorageType(object, kTrue), enumeration->GetScriptElementID())))
+				continue;
+			const std::string name = FormattedName(property, context, kPropertyElement);
+			if (properties.insert(name).second && properties.size() <= kNamed)
+				named += (named.empty() ? "" : ", ") + FormattedName(object, context, kObjectElement) + "." + name;
+		}
+	}
+	if (named.empty())
+		return named;
+	return " - for " + named + (properties.size() > kNamed ? " and " + std::to_string(properties.size() - kNamed) + " more" : std::string());
+}
+
+
 /** enum mode - the enumerators of one enumeration, which is what a caller has to type.
 
 	THIS IS THE HOLE THE TOOL SHIPPED WITH, found by using it (2026-08-26). Enumerations were
@@ -684,12 +779,13 @@ const ScriptInfo::EnumScriptElement* FindEnum(IScriptInfoManager* info,
 	@param filter IN empty for every enumerator; otherwise only those whose name contains every
 	       word of it. object="Justification" find="CENTER" printed all nine until 2026-09-02.
 */
-std::string DescribeEnum(const ScriptInfo::EnumScriptElement* enumeration,
+std::string DescribeEnum(IScriptInfoManager* info,
+						 const ScriptInfo::EnumScriptElement* enumeration,
 						 const ScriptInfo::RequestContext& context,
 						 const std::string& filter)
 {
 	std::ostringstream o;
-	o << FormattedName(enumeration, context, kEnumElement) << "   (an enumeration)";
+	o << FormattedName(enumeration, context, kEnumElement) << "   (an enumeration" << EnumTakenBy(info, context, enumeration) << ")";
 	if (!filter.empty())
 		o << "   - enumerators matching \"" << filter << "\"";
 	o << "\n";
@@ -922,6 +1018,42 @@ std::string SettingsElsewhere(IScriptInfoManager* info,
 }
 
 
+/** The values of the enumerations an answer names, when they are few: a property said to be a "FitOptions enumerator" sent the caller back for its
+	values, or to a guess. @param said IN the answer as far as it is. */
+std::string EnumsSaid(IScriptInfoManager* info, const ScriptInfo::RequestContext& context, const std::string& said)
+{
+	const size_t kMostEnums = 6, kMostValues = 24;
+	const std::string mark(" enumerator");
+	std::vector<std::string> names;
+	for (size_t at = said.find(mark); at != std::string::npos; at = said.find(mark, at + 1))
+	{
+		size_t from = at;
+		while (from > 0 && IsWordChar(said[from - 1]))
+			--from;
+		const std::string name = said.substr(from, at - from);
+		if (!name.empty() && std::isupper(static_cast<unsigned char>(name[0])) != 0 && std::find(names.begin(), names.end(), name) == names.end())
+			names.push_back(name);
+	}
+	if (names.empty() || names.size() > kMostEnums)
+		return std::string();
+	std::string out;
+	for (ScriptInfo::EnumElementIterator it = info->Enums(); it.current() != it.end(); ++it)
+	{
+		const ScriptInfo::EnumScriptElement* enumeration = it;
+		if (enumeration == nil)
+			continue;
+		const std::string name = FormattedName(enumeration, context, kEnumElement);
+		const ScriptInfo::EnumValueList& values = enumeration->GetValues();
+		if (std::find(names.begin(), names.end(), name) == names.end() || values.size() > kMostValues)
+			continue;
+		out += "  " + name + ".";
+		for (size_t i = 0; i < values.size(); ++i)
+			out += (i == 0 ? "" : " | ") + FormattedName(&values[i], context, kEnumValueElement);
+		out += "\n";
+	}
+	return out.empty() ? out : "\nvalues:\n" + out;
+}
+
 bool DescribeObject(IScriptInfoManager* info,
 					IScriptManager* manager,
 					const ScriptInfo::RequestContext& context,
@@ -993,7 +1125,7 @@ bool DescribeObject(IScriptInfoManager* info,
 		const ScriptInfo::EnumScriptElement* enumeration = FindEnum(info, context, name);
 		if (enumeration != nil)
 		{
-			out = DescribeEnum(enumeration, context, filter);
+			out = DescribeEnum(info, enumeration, context, filter);
 			return true;
 		}
 	}
@@ -1132,9 +1264,76 @@ bool DescribeObject(IScriptInfoManager* info,
 			 base != nil && depth < 16; base = base->FindBaseObject(), ++depth)
 			chain += (chain.empty() ? std::string() : std::string(" > ")) + FormattedName(base, context, kObjectElement);
 		o << "  based on: " << (chain.empty() ? std::string("no other object") : chain) << "\n";
+		if (filter.empty() && (" > " + FormattedName(object, context, kObjectElement) + " > " + chain + " > ").find(" > Widget > ") != std::string::npos)
+			o << "  It stands in a dialog of a script's own (app.dialogs.add()). A form field of a document or a PDF is a TextBox, a CheckBox, a RadioButton, "
+				 "a ComboBox, a ListBox, a Button or a SignatureField - radio buttons are one group by their NAME.\n";
 	}
 	o << SettingsElsewhere(info, manager, context, object, filter, compact);
 	const bool fold = filter.empty() && IsExtendScript(context);		// (OnEveryObject; the IDML DOM's own differ)
+
+	// A BUTTON'S OWN, NOT EVERY PAGE ITEM'S AGAIN (2027-01-01, a benchmark: RadioButton, TextBox and ComboBox were asked for one after
+	//  the other, and each answered with the names of the same 160 members and 40 children, its own few among them without their types).
+	//  What a drawn shape or a group has is told whole: those are the page items a caller asks for by it.
+	std::set<std::string> shared;
+	if (fold)
+	{
+		const ScriptInfo::ObjectScriptElement* pageItem = nil;
+		bool shape = FormattedName(object, context, kObjectElement) == "Group";
+		int32 depth = 0;
+		for (const ScriptInfo::ObjectScriptElement* base = object->FindBaseObject(); base != nil && depth < 16; base = base->FindBaseObject(), ++depth)
+		{
+			const std::string baseName = FormattedName(base, context, kObjectElement);
+			shape = shape || baseName == "SplineItem";
+			if (baseName == "PageItem")
+				pageItem = base;
+		}
+		if (pageItem != nil && !shape)
+		{
+			for (ScriptInfo::PropertyProviderIterator it = pageItem->Properties(kTrue); it.current() != it.end(); ++it)
+				if (it->Element() != nil)
+					shared.insert(FormattedName(it->Element(), context, kPropertyElement));
+			for (ScriptInfo::MethodProviderIterator it = pageItem->Methods(kTrue); it.current() != it.end(); ++it)
+				if (it->Element() != nil)
+					shared.insert(FormattedName(it->Element(), context, kMethodElement) + "()");
+			for (ScriptInfo::ChildProviderIterator it = pageItem->Children(); it.current() != it.end(); ++it)
+				if (it->Element() != nil)
+					shared.insert(">" + FormattedName(it->Element(), context, kObjectElement));
+			o << "  What every page item has is counted here and not listed: object=PageItem names it.\n";
+		}
+	}
+	const auto everyPageItems = [&shared](int32 count) { return count > 0 ? "  and " + std::to_string(count) + " that every page item has\n" : std::string(); };
+
+	// WHERE A NAME HAS THE WORD, THE HELP TEXTS THAT HOLD IT ARE NOT SHOWN, ONLY NAMED (the same benchmark: find="name|description" of a
+	//  SignatureField gave its two properties and 5,000 characters of QR codes and of formulas whose help says "name").
+	std::string inHelp;						// the alternatives no name has
+	std::vector<std::string> helpOnly;		// the members whose help alone has one of the others
+	if (!filter.empty())
+	{
+		std::vector<std::string> members;
+		for (ScriptInfo::PropertyProviderIterator it = object->Properties(kTrue); it.current() != it.end(); ++it)
+			if (it->Element() != nil)
+				members.push_back(FormattedName(it->Element(), context, kPropertyElement));
+		for (ScriptInfo::MethodProviderIterator it = object->Methods(kTrue); it.current() != it.end(); ++it)
+			if (it->Element() != nil)
+				members.push_back(FormattedName(it->Element(), context, kMethodElement));
+		if (object->HasCollection())
+			for (ScriptInfo::CollectionMethodProviderIterator it = object->CollectionMethods(nil); it.current() != it.end(); ++it)
+				if (it->Element() != nil)
+					members.push_back(FormattedName(it->Element(), context, kMethodElement));
+		std::istringstream alternatives(filter);
+		for (std::string one; std::getline(alternatives, one, '|');)
+			if (one.find_first_not_of(' ') != std::string::npos
+				&& std::none_of(members.begin(), members.end(), [&one](const std::string& member) { return MatchesWords(member, std::string(), one); }))
+				inHelp += (inHelp.empty() ? "" : "|") + one;
+	}
+	const auto wanted = [&filter, &inHelp, &helpOnly](const std::string& member, const std::string& help)
+	{
+		if (MatchesAll(member, std::string(), filter) || (!inHelp.empty() && MatchesAll(member, help, inHelp)))
+			return true;
+		if (MatchesAll(member, help, filter) && std::find(helpOnly.begin(), helpOnly.end(), member) == helpOnly.end())
+			helpOnly.push_back(member);
+		return false;
+	};
 
 	// Properties. iterateBaseObjects = kTrue: what a caller can write, not what this level
 	// happens to declare.
@@ -1143,6 +1342,7 @@ bool DescribeObject(IScriptInfoManager* info,
 		std::vector<std::string> names, everywhere;
 		int32 total = 0;
 		int32 shown = 0;
+		int32 everyItems = 0;		// (shared)
 		for (ScriptInfo::PropertyProviderIterator it = object->Properties(kTrue);
 			 it.current() != it.end(); ++it)
 		{
@@ -1156,9 +1356,14 @@ bool DescribeObject(IScriptInfoManager* info,
 			//  It is what a caller who has found the name still needs, and a plug-in's own
 			//  properties carry theirs from the .fr, so they read exactly like InDesign's.
 			const std::string help = U8(property->GetFormattedDescription(object));
-			if (!filter.empty() && !MatchesAll(propertyName, help, filter))
+			if (!filter.empty() && !wanted(propertyName, help))
 				continue;
 			++matched;
+			if (shared.count(propertyName) != 0 && !OnEveryObject(propertyName))
+			{
+				++everyItems;
+				continue;
+			}
 			if (shown >= kMaxRows)
 				continue;
 			++shown;
@@ -1189,9 +1394,9 @@ bool DescribeObject(IScriptInfoManager* info,
 			rows << "\n";
 		}
 		if (compact)
-			o << "\nproperties (" << total << "):\n" << Wrapped(names) << AsOnEveryObject(everywhere);
+			o << "\nproperties (" << total << "):\n" << Wrapped(names) << everyPageItems(everyItems) << AsOnEveryObject(everywhere);
 		else if (filter.empty())
-			o << "\nproperties (" << shown << " shown of " << total << "):\n" << rows.str() << AsOnEveryObject(everywhere);
+			o << "\nproperties (" << shown << " shown of " << total << "):\n" << rows.str() << everyPageItems(everyItems) << AsOnEveryObject(everywhere);
 		else if (shown > 0)
 			o << "\nproperties (" << shown << " of " << total << " match):\n" << rows.str();
 	}
@@ -1202,6 +1407,7 @@ bool DescribeObject(IScriptInfoManager* info,
 		std::vector<std::string> names, everywhere;
 		int32 total = 0;
 		int32 shown = 0;
+		int32 everyItems = 0;		// (shared)
 		for (ScriptInfo::MethodProviderIterator it = object->Methods(kTrue);
 			 it.current() != it.end(); ++it)
 		{
@@ -1213,9 +1419,14 @@ bool DescribeObject(IScriptInfoManager* info,
 			const std::string methodName = FormattedName(method, context, kMethodElement);
 			const std::string help = U8(method->GetFormattedDescription(object));
 			if (!filter.empty()
-				&& !MatchesAll(methodName, help + " " + ParamNames(method, object, context), filter))
+				&& !wanted(methodName, help + " " + ParamNames(method, object, context)))
 				continue;
 			++matched;
+			if (shared.count(methodName + "()") != 0 && !OnEveryObject(methodName))
+			{
+				++everyItems;
+				continue;
+			}
 			if (shown >= kMaxRows)
 				continue;
 			++shown;
@@ -1230,7 +1441,7 @@ bool DescribeObject(IScriptInfoManager* info,
 				continue;
 			}
 
-			rows << "  " << Pad(Signature(manager, context, method, object, methodName), 52)
+			rows << "  " << Pad(SignatureInList(manager, context, method, object, methodName, filter), 52)
 				 << "-> " << TypeName(manager, context, method->GetReturnType(object), object);
 			if (!help.empty())
 				rows << "   - " << HelpInList(methodName, help, filter);
@@ -1239,9 +1450,9 @@ bool DescribeObject(IScriptInfoManager* info,
 				rows << ParamHelp(method, object, context);
 		}
 		if (compact)
-			o << "\nmethods (" << total << "):\n" << Wrapped(names) << AsOnEveryObject(everywhere);
+			o << "\nmethods (" << total << "):\n" << Wrapped(names) << everyPageItems(everyItems) << AsOnEveryObject(everywhere);
 		else if (filter.empty())
-			o << "\nmethods (" << shown << " shown of " << total << "):\n" << rows.str() << AsOnEveryObject(everywhere);
+			o << "\nmethods (" << shown << " shown of " << total << "):\n" << rows.str() << everyPageItems(everyItems) << AsOnEveryObject(everywhere);
 		else if (shown > 0)
 			o << "\nmethods (" << shown << " of " << total << " match):\n" << rows.str();
 	}
@@ -1271,7 +1482,7 @@ bool DescribeObject(IScriptInfoManager* info,
 			++total;
 			const std::string help = U8(method->GetFormattedDescription(object));
 			if (!filter.empty()
-				&& !MatchesAll(methodName, help + " " + ParamNames(method, object, context), filter))
+				&& !wanted(methodName, help + " " + ParamNames(method, object, context)))
 				continue;
 			++matched;
 			if (shown >= kMaxRows)
@@ -1367,6 +1578,8 @@ bool DescribeObject(IScriptInfoManager* info,
 			const std::string childName = FormattedName(child, context, kObjectElement);
 			if (fold && (childName == "Event" || childName == "EventListener" || childName == "MutationEvent"))
 				continue;		// every object's
+			if (shared.count(">" + childName) != 0)
+				continue;		// every page item's
 			if (!filter.empty() && !MatchesAll(childName, std::string(), filter))
 				continue;
 			++matched;
@@ -1378,11 +1591,21 @@ bool DescribeObject(IScriptInfoManager* info,
 			o << "\nchildren (" << total << "):\n" << Wrapped(names);
 	}
 
-	if (!filter.empty() && matched == 0)
+	if (!helpOnly.empty())
+	{
+		const size_t most = 12;
+		o << "\n" << (matched > 0 ? "the help text alone has it" : "in help texts") << ": ";
+		for (size_t i = 0; i < helpOnly.size() && i < most; ++i)
+			o << (i ? ", " : "") << helpOnly[i];
+		o << (helpOnly.size() > most ? " and " + std::to_string(helpOnly.size() - most) + " more" : std::string()) << " (find=<name> for one).\n";
+	}
+	if (!filter.empty() && matched == 0 && helpOnly.empty())
 		o << "  nothing on " << FormattedName(object, context, kObjectElement)
 		  << " has \"" << filter << "\" in its name or help text (inherited members included). "
 			 "find=\"" << filter << "\" alone searches the whole DOM.\n";
 
+	if (IsExtendScript(context) && !compact)
+		o << EnumsSaid(info, context, o.str());
 	o << ContextLine(context);
 	out = o.str();
 	return true;
@@ -1601,6 +1824,8 @@ struct Hit
 	bool		byName;		///< the query is in the name; otherwise only in the help text
 	bool		addition;	///< this InDesign's own (IsAddition): listed first, its text cut later
 	std::string	deep;		///< the words asked stand only further on in the help text: the passage that has them (Passage)
+	bool		firm;		///< it has one of the alternatives as a single word, or as words that begin words in it (AtWordStarts)
+	std::vector<size_t>	loosely;	///< the others it has: letters in the middle of words
 };
 
 /** A hit's name as its row begins with it: "Text.kesAki", "PageItem.kesWarp". */
@@ -1650,6 +1875,14 @@ bool DescribeFind(IScriptInfoManager* info,
 	//  file has none - see IsExtendScript.
 	const int langHits = IsExtendScript(context) ? KESScriptApi::Find(query, langRows) : 0;
 
+	std::vector<std::string> alternatives;
+	{
+		std::istringstream all(query);
+		for (std::string one; std::getline(all, one, '|');)
+			if (one.find_first_not_of(' ') != std::string::npos)
+				alternatives.push_back(one);
+	}
+	std::set<size_t> met;		// the alternatives something has firmly (Hit::firm)
 	const auto emit = [&](const std::string& kind, const std::string& text,
 						  const std::string& owner, bool byName = true, bool addition = false,
 						  const std::string& help = std::string())
@@ -1660,6 +1893,23 @@ bool DescribeFind(IScriptInfoManager* info,
 		hit.owner    = owner;
 		hit.byName   = byName;
 		hit.addition = addition;
+		hit.firm     = false;
+		const std::string itsName = NameOf(hit);
+		for (size_t i = 0; i < alternatives.size(); ++i)
+		{
+			if (!MatchesWords(itsName, byName ? std::string() : help, alternatives[i]))
+				continue;
+			std::istringstream words(alternatives[i]);
+			std::string first, second;
+			if (!(words >> first >> second) || AtWordStarts(byName ? itsName : itsName + " " + help, alternatives[i]))
+			{
+				hit.firm = true;
+				met.insert(i);
+			}
+			else
+				hit.loosely.push_back(i);
+		}
+		hit.firm = hit.firm || hit.loosely.empty();
 		if (!byName)
 		{
 			const std::string seen = text.substr(0, text.find("   - ")) + " " + FirstSentence(help);
@@ -1796,6 +2046,7 @@ bool DescribeFind(IScriptInfoManager* info,
 	// are also the ones a caller genuinely cannot guess: everything else here is camelCase built
 	// from ordinary English, while these are SHOUTED_WITH_UNDERSCORES and often carry a suffix
 	// nothing predicts (TEXT_TYPE, not TEXT). This is the search that most needed to work.
+	int32 enumsMet = 0;		// (where the first ones go is said: each is a walk through every property there is)
 	for (ScriptInfo::EnumElementIterator it = info->Enums(); it.current() != it.end(); ++it)
 	{
 		const ScriptInfo::EnumScriptElement* enumeration = it;
@@ -1809,10 +2060,17 @@ bool DescribeFind(IScriptInfoManager* info,
 		{
 			std::ostringstream text;
 			text << Pad(enumName, 44) << values.size()
-				 << " enumerators - ask object=" << enumName << " to list them";
+				 << " enumerators" << (enumsMet < 3 ? EnumTakenBy(info, context, enumeration) : std::string());
+			// A short one's values are the answer, no second question (2027-01-02).
+			const size_t kValuesSaid = 10;
+			if (enumsMet++ < 8 && values.size() <= kValuesSaid)
+				for (size_t i = 0; i < values.size(); ++i)
+					text << (i > 0 ? " | " : ": ") << FormattedName(&values[i], context, kEnumValueElement);
+			else
+				text << " - ask object=" << enumName << " to list them";
 			emit("enum", text.str(), enumName, true, IsAdditionType(enumName));
-			// THE VALUES ARE NOT UNROLLED WHEN THE ENUMERATION ITSELF MATCHED - the row above
-			//  already points at all of them. THIS SENTENCE STOOD HERE WHILE THE CODE DID THE
+			// NO ROW FOR EACH VALUE WHEN THE ENUMERATION ITSELF MATCHED - the row above
+			//  names or points at all of them. THIS SENTENCE STOOD HERE WHILE THE CODE DID THE
 			//  OPPOSITE (until 2026-09-02): the values were matched on their QUALIFIED name, so
 			//  "FitOptions.CONTENT_TO_FRAME" matched find="fit" through the enumeration's own name
 			//  and every value was printed under the row that said "ask object= to list them".
@@ -1838,6 +2096,12 @@ bool DescribeFind(IScriptInfoManager* info,
 		}
 	}
 
+	// "tab order" IS NOT "Table ... BORDER" (2027-01-01, a benchmark: 80 of 92 names were a table's strokes): what has the letters of several
+	//  words only within other words goes, where something has the words.
+	hits.erase(std::remove_if(hits.begin(), hits.end(), [&met](const Hit& hit)
+							  { return !hit.firm && std::all_of(hit.loosely.begin(), hit.loosely.end(), [&met](size_t i) { return met.count(i) != 0; }); }),
+			   hits.end());
+
 	// THIS INDESIGN'S OWN FIRST (IsAddition), in each pile in the order found - and named together at the top, so they are
 	//  read even where the rows are cut: find="wave" (the fourth tryout) came to 135 hits, cut at 10,000 characters, with
 	//  ClippingPathSettings and LanguageWithVendors.dictionaryPaths above kesWarp.
@@ -1854,6 +2118,35 @@ bool DescribeFind(IScriptInfoManager* info,
 	int32 total = 0;
 	int32 helpTotal = 0;
 	std::map<std::string, int32> perOwner;
+	// WHAT IS ON THE THING ITSELF IS NOT TOLD AGAIN ON THE FIND AND CHANGE SETTINGS (2027-01-02): of the 68 names of find="vertical" a third were
+	//  Text.verticalScale once more, as FindTextPreference's, ChangeGrepPreference's ... - one line says so for all of them.
+	const auto memberOf = [](const Hit& hit) -> std::string
+	{
+		const std::string name = NameOf(hit);
+		const size_t dot = name.find('.');
+		return dot == std::string::npos ? std::string() : name.substr(dot + 1);
+	};
+	const auto onASearch = [](const Hit& hit) -> bool
+	{
+		const std::string& owner = hit.owner;
+		const std::string end = "Preference";
+		return (owner.compare(0, 4, "Find") == 0 || owner.compare(0, 6, "Change") == 0) && owner.size() > end.size()
+			&& owner.compare(owner.size() - end.size(), end.size(), end) == 0;
+	};
+	std::set<std::string> onThings;
+	for (size_t i = 0; i < hits.size(); ++i)
+		if (!onASearch(hits[i]) && !memberOf(hits[i]).empty())
+			onThings.insert(memberOf(hits[i]));
+	int32 onSearches = 0;
+	const std::string asksFor = Lowered(query);
+	const bool ofSearches = asksFor.find("find") != std::string::npos || asksFor.find("change") != std::string::npos || asksFor.find("preference") != std::string::npos;
+	if (!ofSearches)
+		hits.erase(std::remove_if(hits.begin(), hits.end(), [&](const Hit& hit)
+	{
+		const bool told = onASearch(hit) && onThings.count(memberOf(hit)) != 0;
+		onSearches += told ? 1 : 0;
+		return told;
+	}), hits.end());
 	for (size_t i = 0; i < hits.size(); ++i)
 	{
 		if (hits[i].byName)
@@ -1975,6 +2268,7 @@ bool DescribeFind(IScriptInfoManager* info,
 	const bool namesAnswer = total >= 6;
 	const int32 kMaxPassages = namesAnswer ? 3 : 16;
 	const int32 kHelpWithText = namesAnswer ? 5 : kMaxHelpRows;
+	const int32 kMaxNamedOnly = namesAnswer ? 16 : 40;
 	int32 passages = 0;
 	int32 namedOnly = 0;
 	std::set<std::string> foldedShown;
@@ -1999,8 +2293,8 @@ bool DescribeFind(IScriptInfoManager* info,
 					++passages;
 					passageRows << "  " << NameOf(hit) << alsoOn(hit) << ": " << hit.deep << "\n";
 				}
-				else
-					passageNames << (namedOnly++ > 0 ? ", " : "") << NameOf(hit) << alsoOn(hit);
+				else if (namedOnly++ < kMaxNamedOnly)
+					passageNames << (namedOnly > 1 ? ", " : "") << NameOf(hit);
 				continue;
 			}
 			if (repeated)
@@ -2012,7 +2306,8 @@ bool DescribeFind(IScriptInfoManager* info,
 			if (namesAnswer && helpRowsWritten >= kHelpWithText && !hit.addition)
 			{
 				++helpShown;
-				passageNames << (namedOnly++ > 0 ? ", " : "") << NameOf(hit) << alsoOn(hit);
+				if (namedOnly++ < kMaxNamedOnly)
+					passageNames << (namedOnly > 1 ? ", " : "") << NameOf(hit);
 				continue;
 			}
 			if (helpRowsWritten >= kMaxHelpRows)
@@ -2045,7 +2340,8 @@ bool DescribeFind(IScriptInfoManager* info,
 	if (passages > 0)
 		helpRows << "  further on in their help text (find=\"Object.name\" gives one whole):\n" << passageRows.str();
 	if (namedOnly > 0)
-		helpRows << "  and in that of (find=\"Object.name\" gives one): " << passageNames.str() << "\n";
+		helpRows << "  and in that of (find=\"Object.name\" gives one): " << passageNames.str()
+				 << (namedOnly > kMaxNamedOnly ? ", +" + std::to_string(namedOnly - kMaxNamedOnly) + " more" : std::string()) << "\n";
 
 	std::ostringstream o;
 	o << "find \"" << query << "\" - " << shown << " shown of " << total << " name matches";
@@ -2055,6 +2351,8 @@ bool DescribeFind(IScriptInfoManager* info,
 		o << ", " << helpShown << " shown of " << helpTotal << " help-text matches";
 	if (langHits > 0)
 		o << ", and " << langHits << " in the language itself";
+	if (onSearches > 0)
+		o << "; the Find and Change settings (FindTextPreference ...) have " << onSearches << " of the same names";
 	o << "\n";
 	// Named at the top only when rows found by name stand above theirs (2026-12-23) - without those they are the first rows.
 	if (!hits.empty() && hits[0].addition && (ownNames.empty() || total == 0))
@@ -2289,10 +2587,8 @@ void StrokeWeightNote(std::string& out, const ScriptInfo::RequestContext& contex
 	if (!listed)
 		return;
 	out.insert(at,
-		"\n  \xE2\x9A\xA0strokeWeight = 0 on a stroke with no colour GIVES it a stroke - the document's default weight, in a colour (InDesign's "
-		"own bug; measured in 21.0.2: a rectangle, a line, properties, add({...}), \"0pt\"). Take a stroke away with "
-		"strokeColor = \"None\": it sets the weight to 0 too. Of an ExtendScript this server runs, a stroke such a 0 gave is put back, when the script names no other "
-		"stroke.\n");
+		"\n  \xE2\x9A\xA0strokeWeight = 0 on a stroke with no colour GIVES it a stroke (InDesign's own bug): strokeColor = \"None\" takes one "
+		"away, the weight with it.\n");
 }
 
 void UnitNote(std::string& out, const ScriptInfo::RequestContext& context)
@@ -2318,27 +2614,30 @@ void UnitNote(std::string& out, const ScriptInfo::RequestContext& context)
 const size_t kMaxChars = 10000;		// 40,000 until 2026-09-02
 /** What an answer is brought to by shortening its texts, when that is enough (2026-12-23: a caller pays for each character of
 	it for the rest of its session). This InDesign's own keep 500 characters of theirs for it, no less - see Cap. */
-const size_t kWantedChars = 6000;
+const size_t kWantedChars = 4500;
+/** Past this the texts go and the names stay (2027-01-02): a broad word's fifty rows are read for the one name, which is then asked about. */
+const size_t kSpareChars = 6000;
 /** EVERY NAME BEFORE EVERY WORD (2026-12-02, met using the DOM as a user would): object=Application find=kmcp came back cut in
 	its METHODS' heading - the properties' long help texts had used the whole cap, and all 38 methods went unseen, with "a longer
 	fragment matches fewer names" the only way on. A member's line ("  name   type   - help") is cut to its help's first sentence
-	(140 characters at most) before anything is cut away, so the names are all there to ask about one by one.
+	(100 characters at most) before anything is cut away, so the names are all there to ask about one by one.
 	BUT NOT THIS INDESIGN'S OWN FIRST, AND NEVER THE ONE ASKED FOR BY NAME (2026-12-15, the fourth tryout - see IsAddition):
 	ownChars is how much of their texts stays - std::string::npos all of it, 0 their first sentence as every other's - and a
-	line whose names hold the word asked (asked, compared without case) keeps its whole text. */
-std::string Briefly(const std::string& out, bool namesOnly, size_t ownChars, const std::string& asked)
+	line whose names hold the word asked (asked, compared without case) keeps its whole text. bare: with namesOnly, this
+	InDesign's own without their texts too - a question that lists nothing but them. */
+std::string Briefly(const std::string& out, bool namesOnly, bool bare, size_t ownChars, const std::string& asked)
 {
 	std::istringstream in(out);
 	std::string line, brief;
 	while (std::getline(in, line))
 	{
 		const size_t help = (line.compare(0, 2, "  ") == 0 && line.size() > 2 && line[2] != ' ') ? line.find("   - ") : std::string::npos;
-		if (help != std::string::npos && namesOnly)
+		bool own = false;
+		const bool named = help != std::string::npos && HoldsWord(line.substr(0, help), asked, &own);
+		if (help != std::string::npos && namesOnly && (bare || !own))		// (this InDesign's own is in no manual: a name of it alone says nothing)
 			line = line.substr(0, help);
 		else if (help != std::string::npos)
 		{
-			bool own = false;
-			const bool named = HoldsWord(line.substr(0, help), asked, &own);
 			const size_t from = help + 5;
 			if (named || (own && ownChars == std::string::npos))
 			{
@@ -2367,9 +2666,9 @@ std::string Briefly(const std::string& out, bool namesOnly, size_t ownChars, con
 			{
 				size_t end = line.find(". ", from);
 				end = (end == std::string::npos) ? line.size() : end + 1;
-				if (end - from > 140)
+				if (end - from > 100)
 				{
-					end = from + 140;
+					end = from + 100;
 					while (end > from && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80)
 						--end;
 					line = line.substr(0, end) + "...";
@@ -2394,12 +2693,13 @@ void Cap(std::string& out, const ScriptInfo::RequestContext& context, const std:
 	// The others' texts cut to their first sentence, this InDesign's own kept whole, then cut to less and less - then theirs
 	//  cut as well; then every text left out: the names and types alone. Said, and how to read one member whole.
 	const size_t kOwnSteps[] = { std::string::npos, 1500, 900, 500, 0 };
-	const size_t kKeptStep = 3;		// 500: up to here for kWantedChars, from here on for kMaxChars alone
-	for (size_t step = 0; step <= sizeof(kOwnSteps) / sizeof(kOwnSteps[0]); ++step)
+	const size_t kKeptStep = 3;		// 500: up to here for kWantedChars, from here on for kSpareChars
+	const size_t kSteps = sizeof(kOwnSteps) / sizeof(kOwnSteps[0]);
+	for (size_t step = 0; step <= kSteps + 1; ++step)
 	{
-		const bool namesOnly = (step == sizeof(kOwnSteps) / sizeof(kOwnSteps[0]));
+		const bool namesOnly = (step >= kSteps), bare = (step > kSteps);
 		const size_t ownChars = namesOnly ? 0 : kOwnSteps[step];
-		const std::string brief = Briefly(out, namesOnly, ownChars, asked);
+		const std::string brief = Briefly(out, namesOnly, bare, ownChars, asked);
 		const size_t at = brief.rfind("\nread from:");
 		std::ostringstream said;
 		if (namesOnly)
@@ -2415,13 +2715,13 @@ void Cap(std::string& out, const ScriptInfo::RequestContext& context, const std:
 			shown.insert(at, said.str());
 		else
 			shown += said.str();
-		if (shown.size() <= (step < kKeptStep ? kWantedChars : kMaxChars))
+		if (shown.size() <= (step < kKeptStep ? kWantedChars : namesOnly ? kMaxChars : kSpareChars))
 		{
 			if (brief.size() < out.size() || out.size() > kMaxChars)		// nothing to shorten: as it is, with no word of a cut
 				out = shown;
 			return;
 		}
-		if (namesOnly)
+		if (bare)
 			out = brief;		// still too long: cut below, the names shown as far as they go
 	}
 	const size_t cut = out.rfind('\n', kMaxChars);
@@ -2722,7 +3022,7 @@ static bool DescribeAsked(const ScriptInfo::RequestContext& extendScript,
 	// find="traps": the shelf of what was measured, whole.
 	if (object.empty() && KESDomTraps::AsksForAll(find))
 	{
-		out = KESDomTraps::Everything();
+		out = KESDomTraps::Everything(find);
 		return true;
 	}
 

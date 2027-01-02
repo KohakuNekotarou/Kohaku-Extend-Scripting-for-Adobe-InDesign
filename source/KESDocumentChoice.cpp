@@ -104,7 +104,7 @@ IDocument* KESDocumentChoice::Choose(const std::string& wanted, std::string& why
 	const int32 count = documents->GetDocCount();
 	if (count == 0)
 	{
-		why = "no document is open, so there is no page to photograph";
+		why = "no document is open";
 		return nil;
 	}
 

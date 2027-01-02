@@ -20,13 +20,51 @@
 #include "ISession.h"
 
 // General includes:
+#include "FileUtils.h"
 #include "IDFile.h"
+#include "PMString.h"
 #include "PersistUtils.h"			// GetDataBase
 
 #include <algorithm>
 
 // Project includes:
 #include "KESBookOrder.h"
+
+
+static std::string FileOf(IBook* book)
+{
+	PMString path = FileUtils::SysFileToPMString(book->GetBookFileSpec());
+	path.SetTranslatable(kFalse);
+	return path.GetUTF8String();
+}
+
+
+std::string KESBookOrder::HiddenByName(const IPMUnknown* object)
+{
+	ISession* const session = GetExecutionContextSession();
+	InterfacePtr<IBook> book(object, UseDefaultIID());
+	InterfacePtr<IBookManager> books(session, UseDefaultIID());
+	if (book == nil || books == nil)
+		return std::string();
+	IDataBase* const own = ::GetDataBase(book);
+	PMString name(book->GetBookTitleName());
+	name.SetTranslatable(kFalse);
+	for (int32 b = 0; b < books->GetBookCount(); ++b)
+	{
+		IBook* const one = books->GetNthBook(b);		// not counted - no Query in the name
+		if (one == nil || !one->IsOpen())
+			continue;
+		if (::GetDataBase(one) == own)
+			return std::string();		// (the first of its name)
+		PMString other(one->GetBookTitleName());
+		other.SetTranslatable(kFalse);
+		if (other.Compare(kFalse, name) == 0)
+			return "two open books are called \"" + std::string(name.GetUTF8String()) + "\", and InDesign finds a book by its name alone: it would take "
+				   + FileOf(one) + " for " + FileOf(book) + ". The second can be worked on once the first is closed (app.books[" + std::to_string(b)
+				   + "].close() - a person's book: ask them), or under another name";
+	}
+	return std::string();
+}
 
 
 std::vector<IDataBase*> KESBookOrder::OpenAfter(IDataBase* db)

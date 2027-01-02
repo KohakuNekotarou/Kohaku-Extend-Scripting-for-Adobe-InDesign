@@ -47,7 +47,9 @@
 // Project includes:
 #include "IKESUiReader.h"		// ScriptRequestBegins / Done - a request made as ExtendScript's are (AskDom)
 #include "KESCaller.h"			// a call of the host's at work: no alert of a listener's failure then
+#include "KESCmdWatch.h"			// Quiet
 #include "KESCommandEvents.h"	// CallJob - a kesOnCommand job's functor is called through this language's runner
+#include "KESDocWatch.h"			// Quiet
 #include "KESDomRequest.h"
 #include "KESID.h"
 #include "KESOpenWith.h"		// Ask - Windows' "Open with" chooser, for Edit Script on a .py
@@ -57,9 +59,10 @@
 #include "KESTextFocus.h"		// Settle
 #include "KESTrial.h"			// StepOpen
 #include "KESLog.h"				// AddOutput - what a script printed where nobody was reading
-#include "KESPythonModule.h"		// the modules "indesign" and "indesign_xml", as text
+#include "KESPythonModule.h"		// the modules "indesign", "indesign_book", "indesign_changes", "indesign_layout", "indesign_look", "indesign_merge", "indesign_pdf", "indesign_show", "indesign_word" and "indesign_xml", as text
 #include "KESQuietDoc.h"			// RecentKept
 #include "KESScriptingDefs.h"
+#include "KESWriteGate.h"		// OwnWrites - a module's own documents take no start
 #include "KESXRefPause.h"		// InDesign's idle check of the cross-references waits while a script runs
 #include "KESPlainText.h"
 #include "MeasurementSystemID.h"	// kPointsBoss ... - UnitNamed
@@ -70,6 +73,7 @@
 #include <atomic>
 #include <cwchar>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -394,6 +398,15 @@ namespace
 		return ours.found;
 	}
 
+	// _kes_host._printed(text): what a script wrote, as it writes it - its last lines are for the crash record.
+	bool Said(const std::vector<KESWire>& arguments, KESWire& answer)
+	{
+		answer = KESWire();
+		if (arguments.size() == 1 && arguments[0].kind == KESWire::kText)
+			KESDomRequest::NotePrinted(arguments[0].text);
+		return true;
+	}
+
 	// _kes_host._asking(): the script is about to ask a person something in a dialog.
 	bool Asking(const std::vector<KESWire>&, KESWire& answer)
 	{
@@ -456,16 +469,24 @@ namespace
 		return true;
 	}
 
-	// _kes_host._module_text(name): a module the plug-in carries and Python reads when it is first asked for - "indesign_layout", "indesign_xml"
-	// takes 70 ms to read, and most runs never touch XML - or nothing for a name there is none of.
+	// _kes_host._module_text(name): a module the plug-in carries and Python reads when it is first asked for - "indesign_book", "indesign_changes", "indesign_layout",
+	// "indesign_look", "indesign_merge", "indesign_pdf", "indesign_show", "indesign_word", "indesign_xml" (which takes 70 ms to read, and most runs never touch XML) - or nothing for a name there is none of.
 	bool ModuleText(const std::vector<KESWire>& arguments, KESWire& answer)
 	{
 		answer = KESWire();
 		const std::string name = (!arguments.empty() && arguments[0].kind == KESWire::kText) ? arguments[0].text : std::string();
-		if (name == "indesign_xml" || name == "indesign_layout")
+		if (name == "indesign_xml" || name == "indesign_layout" || name == "indesign_merge" || name == "indesign_pdf" || name == "indesign_word"
+			|| name == "indesign_book" || name == "indesign_show" || name == "indesign_look" || name == "indesign_changes")
 		{
 			answer.kind = KESWire::kText;
-			answer.text = (name == "indesign_xml") ? KESPython::IndesignXmlModule() : KESPython::IndesignLayoutModule();
+			answer.text = (name == "indesign_xml") ? KESPython::IndesignXmlModule()
+				: (name == "indesign_book") ? KESPython::IndesignBookModule()
+				: (name == "indesign_merge") ? KESPython::IndesignMergeModule()
+				: (name == "indesign_pdf") ? KESPython::IndesignPdfModule()
+				: (name == "indesign_show") ? KESPython::IndesignShowModule()
+				: (name == "indesign_look") ? KESPython::IndesignLookModule()
+				: (name == "indesign_changes") ? KESPython::IndesignChangesModule()
+				: (name == "indesign_word") ? KESPython::IndesignWordModule() : KESPython::IndesignLayoutModule();
 		}
 		return true;
 	}
@@ -494,6 +515,48 @@ namespace
 			gRecentKept = nullptr;
 		}
 		return true;
+	}
+
+	// _kes_host._own_documents(turn): what a module opens, changes and closes on its own behalf is told of nobody - 1 before it, 0 after.
+	struct OwnWork
+	{
+		KESDocWatch::Quiet fDocuments;
+		KESCmdWatch::Quiet fCommands;
+	};
+	std::vector<std::unique_ptr<OwnWork>> gOwnDocuments;
+	bool OwnDocuments(const std::vector<KESWire>& arguments, KESWire& answer)
+	{
+		answer = KESWire();
+		if (!arguments.empty() && arguments[0].kind == KESWire::kText && arguments[0].text == "1")
+		{
+			gOwnDocuments.push_back(std::make_unique<OwnWork>());
+			KESWriteGate::OwnWrites(true);
+			KESDocWatch::CountUnseen();
+		}
+		else if (!gOwnDocuments.empty())
+		{
+			gOwnDocuments.pop_back();
+			KESWriteGate::OwnWrites(false);
+		}
+		return true;
+	}
+
+	// _kes_host._own_writes(turn): the writes in between go to such a document, and what comes of them is the script's (a data merge's
+	// document) - 1 before them, 0 after.
+	bool OwnWrites(const std::vector<KESWire>& arguments, KESWire& answer)
+	{
+		answer = KESWire();
+		KESWriteGate::OwnWrites(!arguments.empty() && arguments[0].kind == KESWire::kText && arguments[0].text == "1");
+		return true;
+	}
+
+	// Neither outlasts the script that began it, whatever ended that: with no Python script around it, a run begins with none.
+	void NothingOwn()
+	{
+		if (KESPython::Running())
+			return;
+		gOwnDocuments.clear();
+		KESWriteGate::NoOwnWrites();
 	}
 
 	// _kes_host._own_script(name): one of the lines of ExtendScript the module runs through app.doScript (alert, the
@@ -595,10 +658,10 @@ namespace
 	{
 		InterfacePtr<IKESUiReader> ui;
 		void* begun;
-		explicit RequestAsExtendScriptsAre(IScriptEngine* engine) : ui(GetExecutionContextSession(), UseDefaultIID()), begun(nil)
+		RequestAsExtendScriptsAre(IScriptEngine* engine, bool silent) : ui(GetExecutionContextSession(), UseDefaultIID()), begun(nil)
 		{
 			if (ui != nil && engine != nil)
-				begun = ui->ScriptRequestBegins(engine->GetShowAlerts() != kFalse, engine->GetShowDialogs() != kFalse);
+				begun = ui->ScriptRequestBegins(!silent && engine->GetShowAlerts() != kFalse, !silent && engine->GetShowDialogs() != kFalse);
 		}
 		~RequestAsExtendScriptsAre()
 		{
@@ -608,6 +671,23 @@ namespace
 		RequestAsExtendScriptsAre(const RequestAsExtendScriptsAre&) = delete;
 		RequestAsExtendScriptsAre& operator=(const RequestAsExtendScriptsAre&) = delete;
 	};
+
+	/** Whether a request is made past InDesign's questions, at whatever level the script stands: in a tool call, whose caller sees no
+		screen, a warning of a font or a picture that is not there stops the call in the middle of opening, exporting or numbering - 30
+		chapters, 30 times. What it would have said can be read afterwards (font.status, link.status). A script a person runs is asked. */
+	bool PastQuestions(const std::vector<KESWire>& arguments)
+	{
+		if (gTool == nullptr || gTool->own || arguments.size() < 4 || arguments[0].kind != KESWire::kText)
+			return false;
+		const bool ofCollection = arguments[0].text == "callc";
+		if (!ofCollection && arguments[0].text != "call")
+			return false;
+		const std::string& name = arguments[ofCollection ? 3 : 2].text;
+		if (ofCollection)
+			return arguments[2].text == "bookContents" && name == "add";
+		static const char* const kNames[] = { "open", "exportFile", "kesExportPDF", "repaginate", "updateAllNumbers", "synchronize", "move" };
+		return std::find(std::begin(kNames), std::end(kNames), name) != std::end(kNames);
+	}
 
 	bool AskDom(const std::vector<KESWire>& arguments, KESWire& answer)
 	{
@@ -624,7 +704,7 @@ namespace
 		bool done = false;
 		{
 			// (The request and the commands it scheduled under the script's level; the idle tasks after them, below, not.)
-			RequestAsExtendScriptsAre asExtendScripts(engine);
+			RequestAsExtendScriptsAre asExtendScripts(engine, PastQuestions(arguments));
 			bool scheduled = false;
 			done = KESDomRequest::Handle(engine, arguments, answer, scheduled);
 			// INSIDE A FUNCTION INDESIGN IS CALLING BACK (an event's listener) NEITHER OF THE TWO BELOW IS DONE. InDesign is
@@ -760,10 +840,13 @@ namespace
 			std::string detail;
 			gDoorOpen = KESPython::Provide("_dom", AskDom, detail)
 					 && KESPython::Provide("_asking", Asking, detail)
+					 && KESPython::Provide("_printed", Said, detail)
 					 && KESPython::Provide("_own_script", OwnScript, detail)
 					 && KESPython::Provide("_module_text", ModuleText, detail)
 					 && KESPython::Provide("_version_file", VersionFile, detail)
 					 && KESPython::Provide("_recent_kept", RecentKept, detail)
+					 && KESPython::Provide("_own_documents", OwnDocuments, detail)
+					 && KESPython::Provide("_own_writes", OwnWrites, detail)
 					 && KESPython::InstallModule("indesign", KESPython::IndesignModule(), detail)
 					 && KESPython::InstallModule("_kes_names", kNamesModule, detail);
 			if (!gDoorOpen)
@@ -894,6 +977,7 @@ public:
 		KESPythonLang::Ran ran;
 		KESPython::Given given;
 		ErrorCode refused = kSuccess;
+		NothingOwn();
 		ran.missing = !StartPython(ran.why);
 		// A .py MAY BE AN EVENT'S LISTENER (the DOM takes a file where it takes a function): InDesign then runs it in
 		//  the middle of the event, and hands it the event. An object handed to a run is held for the run, and such a run
@@ -926,6 +1010,7 @@ public:
 		KESPythonLang::Ran ran;
 		KESPython::Given given;
 		ErrorCode refused = kSuccess;
+		NothingOwn();
 		ran.missing = !StartPython(ran.why);
 		KESDomRequest::Held held;		// (as RunFile)
 		bool listener = false;
@@ -1381,8 +1466,12 @@ KESPythonLang::Ran KESPythonLang::RunText(const std::string& utf8, const ScriptD
 	PutArguments(params, arguments);
 	const size_t stepsBack = KESDomRequest::StepsTakenBack();
 	KESDomRequest::TakeNotTaken();
+	KESDomRequest::TakeTextNotKept();
 	KESDomRequest::TakeBroughtIn();
 	KESDomRequest::TakeSets();
+	KESDomRequest::TakeDocumentSets();
+	KESDomRequest::TakeObjectsSet();
+	KESDomRequest::TakeRemarks();
 	runner->RunScript(Plain("run_python"), params);
 	gTool = outer;
 	if (outer == nullptr && !KESTrial::StepOpen())		// (a trial's step settles as it closes)
@@ -1415,8 +1504,12 @@ KESPythonLang::Ran KESPythonLang::RunFile(const std::string& utf8Path, const Scr
 	PutArguments(params, arguments);
 	const size_t stepsBack = KESDomRequest::StepsTakenBack();
 	KESDomRequest::TakeNotTaken();
+	KESDomRequest::TakeTextNotKept();
 	KESDomRequest::TakeBroughtIn();
 	KESDomRequest::TakeSets();
+	KESDomRequest::TakeDocumentSets();
+	KESDomRequest::TakeObjectsSet();
+	KESDomRequest::TakeRemarks();
 	runner->RunFile(file, params);
 	gTool = outer;
 	if (outer == nullptr && !KESTrial::StepOpen())

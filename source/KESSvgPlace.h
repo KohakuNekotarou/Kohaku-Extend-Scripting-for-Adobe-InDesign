@@ -30,8 +30,10 @@
 
 #include <string>
 
+class IAbortableCmdSeq;
 class IScript;
 class IScriptRequestData;
+class UIDList;
 
 namespace KESSvgPlace
 {
@@ -56,10 +58,30 @@ namespace KESSvgPlace
 		the frame is taken away, and what hangs from it would go too. */
 	ErrorCode Convert(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why);
 
+	/** Items that are not the SVG's own, put into its groups. */
+	class Guests
+	{
+	public:
+		virtual ~Guests() {}
+		/** Asked for every group as it is made: the items that belong in the one the SVG calls `id` are appended to `items`. */
+		virtual void Join(const std::string& id, UIDList& items) = 0;
+	};
+
 	/** The tree made page items in `parentLayer` (a spread layer), `toPasteboard` taking the tree's points onto the pasteboard -
 		inside the caller's command sequence. The made item: the root's one child alone, or a group of its children; a nil UIDRef
 		and why when nothing was drawn or a command failed. */
-	UIDRef Make(const KESSvg::Node& root, const PMMatrix& toPasteboard, const UIDRef& parentLayer, std::string& why);
+	UIDRef Make(const KESSvg::Node& root, const PMMatrix& toPasteboard, const UIDRef& parentLayer, std::string& why, Guests* guests = nil);
+
+	/** The spread layer of the document's active layer on `spread` - where a new item goes. nil, and why, when there is none or it
+		is locked. */
+	UIDRef ActiveSpreadLayer(IDataBase* db, UID spread, std::string& why);
+
+	/** The argument "kes origin" as a place on the pasteboard; `at` keeps what it was when the argument was left out. `what` goes
+		there, in the words of the refusal. */
+	ErrorCode OriginGiven(const UIDRef& page, const char* what, IScriptRequestData* data, IScript* script, PMPoint& at, std::string& why);
+
+	/** The one undo step the items are made in, named; nil with why when it is not begun. */
+	IAbortableCmdSeq* Begin(const char* name, std::string& why);
 }
 
 #endif // __KESSvgPlace_h__

@@ -493,7 +493,7 @@ resource VersionedScriptElementInfo(1)
 			kKESDoPythonMethodScriptElement,
 			e_KESDoPython,
 			"kes do python",					// name -> app.kesDoPython("len(app.documents)")
-			"Runs a Python script from a script of another language, as app.doScript runs one of InDesign's own languages - its arguments are app.doScript's without the language: app.kesDoPython(script, withArguments, undoMode, undoName). The script is its text or its file (a File whose name ends in .py). It is a program of its own, with app, the enumerations and the module indesign as every Python script here has them, and what it is handed it reads as the list arguments. Returns what the script's last line gave when that line is an expression: a number (a whole number past 32 bits as a real), a string, true or false, a list (an array, lists inside it too), a date, a file, an enumerator, an object of InDesign's (a page item made in Python comes back as that page item), a dict whose keys are properties' names - and anything else as the text Python shows for it (its repr()); nothing for None, or for a last line that is no expression. Undo is app.doScript's: UndoModes.SCRIPT_REQUEST (each change a step - the default), ENTIRE_SCRIPT or FAST_ENTIRE_SCRIPT (one step, named undoName), AUTO_UNDO. A script that fails throws here, with the last line of Python's error and the script's line, and what it changed before it failed is taken back - in every undo mode, with no step left in the undo history, as a failing script run by app.doScript is. No alert is raised. While it runs a document it closes is closed only when this call has returned, and no idle task runs. Refused in words: no Python beside the plug-in (the folder KohakuExtendScripting-python), a script that is neither a string nor a .py File, and a call made while a Python script is running already - Python here runs one script at a time, so a Python script cannot run ExtendScript that runs Python. InDesign's own app.doScript(script, ScriptLanguage.KES_PYTHON, withArguments, undoMode, undoName) runs Python too, with app.doScript's undo modes. Without this plug-in it is undefined.",
+			"Runs a Python script from a script of another language, as app.doScript runs one of InDesign's own languages - its arguments are app.doScript's without the language: app.kesDoPython(script, withArguments, undoMode, undoName). The script is its text or its file (a File whose name ends in .py). It is a program of its own, with app, the enumerations and the module indesign as every Python script here has them, and what it is handed it reads as the list arguments. Returns what the script's last line gave when that line is an expression: a number (a whole number past 32 bits as a real), a string, true or false, a list (an array, lists inside it too), a date, a file, an enumerator, an object of InDesign's (a page item made in Python comes back as that page item), a dict whose keys are properties' names - and anything else as the text Python shows for it (its repr()); nothing for None, or for a last line that is no expression. Undo is app.doScript's: UndoModes.SCRIPT_REQUEST (each change a step - the default), ENTIRE_SCRIPT or FAST_ENTIRE_SCRIPT (one step, named undoName), AUTO_UNDO. A script that fails throws here, with the last line of Python's error and the script's line. What it changed before it failed is then as after a failing app.doScript: ENTIRE_SCRIPT, FAST_ENTIRE_SCRIPT and AUTO_UNDO take all of it back, no step left; SCRIPT_REQUEST takes back the last request alone, and the steps before it stand. No alert is raised. While it runs a document it closes is closed only when this call has returned, and no idle task runs. Refused in words: no Python beside the plug-in (the folder KohakuExtendScripting-python), a script that is neither a string nor a .py File, and a call made while a Python script is running already - Python here runs one script at a time, so a Python script cannot run ExtendScript that runs Python. InDesign's own app.doScript(script, ScriptLanguage.KES_PYTHON, withArguments, undoMode, undoName) runs Python too, with app.doScript's undo modes. Without this plug-in it is undefined.",
 			AnyType, "what the script's last line gave, when that line is an expression",
 			{
 				p_KESDoPythonScript, "kes script", "The Python script: its text, or its file (a File whose name ends in .py).", VariableType { FileType, StringType }, kRequired,
@@ -632,6 +632,30 @@ resource VersionedScriptElementInfo(1)
 			"Removes every ruby attribute from this text - all thirty, so nothing is left behind that the scripting DOM cannot reach. Call it on any text: app.selection[0] when text is selected, or a character, word, line or paragraph. Returns how many characters were cleared, or why none were.",
 			StringType, "what was cleared, or the refusal",
 			{
+			}
+		}
+
+		// A MANUSCRIPT'S RUBY MARKS (KESRubyMarks): told, and made ruby.
+		Method
+		{
+			kKESRubyMarksMethodScriptElement,
+			e_KESRubyMarks,
+			"kes ruby marks",					// name -> story.kesRubyMarks()[0] = [text, "base", "reading", ""]
+			"Lists the ruby a manuscript wrote out in its text the way Aozora Bunko does - a base and its reading in the marks U+300A and U+300B, with a bar (U+FF5C or |) before the base where it is not plain - and changes nothing: [[text, base, reading, why], ...] in text order. Without a bar the base is the run of one kind of character right before the reading: kanji, hiragana, katakana, full-width or ASCII letters and digits. why is empty for a mark that kesRubyFromMarks makes ruby, and says why for one it leaves: the title of a book stands in the same marks. Call it on a story, a document or any text. Without this plug-in it is undefined.",
+			VariableArrayType( kVariableLength ){ VariableArrayType( 4 ){ ObjectType( kTextObjectScriptElement ), StringType, StringType, StringType } }, "[[text, base, reading, why], ...]",
+			{
+			}
+		}
+		Method
+		{
+			kKESRubyFromMarksMethodScriptElement,
+			e_KESRubyFromMarks,
+			"kes ruby from marks",				// name -> story.kesRubyFromMarks()
+			"Makes the ruby marks of a manuscript (kesRubyMarks lists them) ruby: each reading goes over its base, and the marks and the bar leave the text. Over one character it is mono ruby, over more a group; a reading of as many words as the base has characters, with spaces between them, goes a word over each. One undo step. Returns what was left as it was, as kesRubyMarks lists it: a mark that may be a title (hiragana right before it and no bar), one with no base, one not closed. Throws, with nothing changed, where the composer of a paragraph draws no ruby (set paragraph.composer = \"$ID/HL Composer J\") and where Track Changes keeps the deleted marks. Call it on a story, a document or any text. Without this plug-in it is undefined.",
+			VariableArrayType( kVariableLength ){ VariableArrayType( 4 ){ ObjectType( kTextObjectScriptElement ), StringType, StringType, StringType } }, "what was left: [[text, base, reading, why], ...]",
+			{
+				p_KESRubyLeave, "kes leave", "The marks to leave as they are, by the words inside them: a string or an array of strings - the titles in the text.", VariableType{ StringType, StringArrayType( kVariableLength ) }, kOptional,
+				p_KESRubyTitlesToo, "kes titles too", "true: a mark with hiragana right before it and no bar is made ruby too. false when left out.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 
@@ -1016,6 +1040,20 @@ resource VersionedScriptElementInfo(1)
 			}
 		}
 
+		// A manuscript's ruby marks (KESRubyMarks): of a story, a document or any text.
+		Provider
+		{
+			kKESScriptProviderBoss,
+			{
+				Object{ kStoryObjectScriptElement },
+				Object{ kDocumentObjectScriptElement },
+				Object{ kTextObjectScriptElement },
+				Object{ kTextStyleRangeObjectScriptElement },
+				Method{ kKESRubyMarksMethodScriptElement },
+				Method{ kKESRubyFromMarksMethodScriptElement },
+			}
+		}
+
 		// WHERE A TABLE'S CELL OR ROW STANDS (KESTableWhere.cpp: the DOM gives a page item
 		// its parentPage and a text its parentTextFrames, and a Cell and a Row neither). One block per object, naming the same
 		// boss, as the ruby pair above does.
@@ -1128,6 +1166,9 @@ resource VersionedScriptElementInfo(1)
 				// where page items stand, asked of many at once (KESSpatial)
 				Method{ kKESOverlappingItemsMethodScriptElement },
 				Method{ kKESNearestItemsMethodScriptElement },
+				// where it stands on its page, whatever the rulers count from (KESPagePlace)
+				Method{ kKESPageBoundsMethodScriptElement },
+				Method{ kKESSetPageBoundsMethodScriptElement },
 				// a master item overridden where InDesign's own UI puts it (KESMasterOverride)
 				Method{ kKESOverrideMethodScriptElement },
 				// an existing item moved into a group, onto a layer or into an empty frame (KESMoveInto)
@@ -1483,7 +1524,7 @@ resource VersionedScriptElementInfo(1)
 			kKESUseCountPropertyScriptElement,
 			p_KESUseCount,
 			"kes use count",				// name -> paragraphStyle.kesUseCount, characterStyle.kesUseCount
-			"How many paragraphs (a paragraph style) or characters (a character style) of this document's text have this style applied - every story, in a frame or in none, overset text, table cells, footnotes, notes and hidden conditional text alike; 0 when no text has it, and for the application's default styles. Read once for the document as it stands, so asking every style is quick. A style at 0 may still be another style's Based On or Next Style, or an object, cell, TOC, GREP or nested style's. Without this plug-in it is undefined.",
+			"How many paragraphs (a paragraph style) or characters (a character style) of this document's text have this style applied - every story, in a frame or in none, overset text, table cells, footnotes, notes and hidden conditional text alike; 0 when no text has it - an unused style - and for the application's default styles. Read once for the document as it stands, so asking every style is quick. A style at 0 may still be another style's Based On or Next Style, or an object, cell, TOC, GREP or nested style's. Without this plug-in it is undefined.",
 			Int32Type,
 			{}
 			kNoAttributeClass,
@@ -1699,7 +1740,18 @@ resource VersionedScriptElementInfo(1)
 				Object{ kPageObjectScriptElement },
 				Property{ kKESUseMasterGridPropertyScriptElement, kReadWrite },
 				Property{ kKESGridStartingPointPropertyScriptElement, kReadWrite },
+				Property{ kKESPrintedNamePropertyScriptElement, kReadOnly },		// (KESVerifyShared)
 			}
+		}
+		Property
+		{
+			kKESPrintedNamePropertyScriptElement,
+			p_KESPrintedName,
+			"kes printed name",				// name -> page.kesPrintedName
+			"The number this page prints: what an automatic page number (SpecialCharacters.AUTO_PAGE_NUMBER) shows on it, its section's prefix and style with it. It is page.name, but for two cases of InDesign's own: a page of a hidden spread (spread.spreadHidden) gives \"#\", and the pages after it are numbered as though it were not there; and a chapter a book started on the next odd or even page with no blank page before it prints on from the chapter before. The Pages panel, a table of contents, an index and a cross-reference say page.name all the same. A parent page has none: \"\". Read-only. Without this plug-in it is undefined.",
+			StringType,
+			{}
+			kNoAttributeClass,
 		}
 		Property
 		{
@@ -2409,6 +2461,29 @@ resource VersionedScriptElementInfo(1)
 		}
 		Method
 		{
+			kKESPageBoundsMethodScriptElement,
+			e_KESPageBounds,
+			"kes page bounds",				// name -> var b = item.kesPageBounds()
+			"Where this item stands on its page: [top, left, bottom, right] from the page's top left corner, in the script's units - the box geometricBounds reads, whatever the rulers count from (page.bounds and geometricBounds count from different places on a right-hand page). item.kesSetPageBounds(...) puts it there. An item on no page: give the page.",
+			UnitArrayType( 4 ), "[top, left, bottom, right]",
+			{
+				p_KESOverridePage, "kes page", "The page to count from (document.pages[n]); the item's own when left out.", ObjectType( kPageObjectScriptElement ), kOptional,
+			}
+		}
+		Method
+		{
+			kKESSetPageBoundsMethodScriptElement,
+			e_KESSetPageBounds,
+			"kes set page bounds",			// name -> item.kesSetPageBounds(["20mm", "15mm"])
+			"Puts this item on its page by places counted from the page's top left corner, as kesPageBounds reads them, whatever the rulers count from: [top, left, bottom, right], or [top, left] to move it as it is. Returns where it stands then. To a page of another spread: item.move(page) first. Refused: an item anchored in text.",
+			UnitArrayType( 4 ), "[top, left, bottom, right], read back",
+			{
+				p_KESPixelBounds, "kes bounds", "[top, left, bottom, right] or [top, left], in the script's units (or strings with a unit, \"20mm\").", AnyType, kRequired,
+				p_KESOverridePage, "kes page", "The page to count from, one of the item's spread; the item's own when left out.", ObjectType( kPageObjectScriptElement ), kOptional,
+			}
+		}
+		Method
+		{
 			kKESItemsLeavingMethodScriptElement,
 			e_KESItemsLeaving,
 			"kes items leaving",			// name -> doc.kesItemsLeaving("bleed")
@@ -2436,9 +2511,10 @@ resource VersionedScriptElementInfo(1)
 			kKESShortBleedsMethodScriptElement,
 			e_KESShortBleeds,
 			"kes short bleeds",				// name -> doc.kesShortBleeds()
-			"On a document - its spreads, then its parent spreads - (or one spread, or one master spread): the edges of items that were meant to run off the page and stop short of the bleed, where a hair of paper shows once the page is trimmed: [[item, edge, short, bleed], ...]. edge is \"left\", \"top\", \"right\" or \"bottom\"; short is how much is missing up to the bleed, bleed how wide it is there, both in the script's units - short is the whole bleed for an item that stops at the trim, more for one that stops inside it. Asked are edges that reach the trim or stop less than 3 points inside it, of a rectangle with a fill, a frame whose picture shows (as far as the picture goes, where the frame has no fill) and a level or upright line - not of a turned item, an oval, a frame that paints nothing, a fill of [Paper], a frame that is a line all round, text, or what does not print (hidden, non-printing, on a hidden layer). At the spine there is no bleed to reach. With no bleed set, short is up to 3 mm past the trim and bleed is 0. An empty list: none is. No window needed. Without this plug-in it is undefined.",
+			"On a document - its spreads, then its parent spreads - (or one spread, or one master spread): the edges of items that were meant to run off the page and stop short of the bleed, where a hair of paper shows once the page is trimmed: [[item, edge, short, bleed], ...]. edge is \"left\", \"top\", \"right\" or \"bottom\"; short is how much is missing up to the bleed, bleed how wide it is there, both in the script's units - short is the whole bleed for an item that stops at the trim, more for one that stops inside it. Asked are edges that reach the trim or stop less than 3 points inside it, of a rectangle with a fill, a frame whose picture shows (as far as the picture goes, where the frame has no fill) and a level or upright line - not of a turned item, an oval, a frame that paints nothing, a fill of [Paper], a frame that is a line all round, text, or what does not print (hidden, non-printing, on a hidden layer). At the spine nothing is trimmed, so it is not asked unless spineToo says so. With no bleed set, short is up to 3 mm past the trim and bleed is 0. An empty list: none is. No window needed. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ VariableArrayType( 4 ){ ObjectType( kAnyObjectScriptElement ), StringType, UnitType } }, "[[item, edge, short, bleed], ...]",
 			{
+				p_KESSpineToo, "kes spine too", "true: the spine side too of a page that stands alone in its spread, as the first of facing pages does - it is folded there, not cut, and white in the bleed of a PDF of single pages. Never of a parent page, nor of a page with another beside it. false when left out.", BoolDefaultType( kFalse ), kOptional,
 			}
 		}
 		// A PDF WITH SETTINGS OF ITS OWN (KESExportPdf).
@@ -2447,13 +2523,16 @@ resource VersionedScriptElementInfo(1)
 			kKESExportPDFMethodScriptElement,
 			e_KESExportPDF,
 			"kes export p d f",				// name -> document.kesExportPDF(File("C:/out/a.pdf"), { pageRange: "1-3", bleedTop: "3mm" }, "[PDF/X-4:2008 (Japan)]")
-			"Exports this document or book to a PDF with settings of this export's own, and returns the File written; a file there already is replaced. The settings go by the names of app.pdfExportPreferences, and every one not given is the preset's, or without a preset what the next export would start from. pageRange is all pages, and viewPDF, useSecurity, preserveInDesignEditingCapabilities and exportHiddenSpread are false, unless given. The person's own settings are as they were afterwards, which exportFile does not see to: a preset given to it leaves its values there. A setting InDesign does not take beside the others is thrown with its name, and nothing is exported. A name InDesign has for nothing at all is dropped by InDesign before it is read here - mind the spelling. No undo step in the document. Without this plug-in it is undefined.",
+			"Exports this document or book to a PDF with settings of this export's own, and returns the File written; a file there already is replaced. The settings go by the names of app.pdfExportPreferences, and every one not given is the preset's, or without a preset what the next export would start from. pageRange is all pages, and viewPDF, useSecurity, preserveInDesignEditingCapabilities and exportHiddenSpread are false, unless given. The person's own settings are as they were afterwards, which exportFile does not see to: a preset given to it leaves its values there. A setting InDesign does not take beside the others is thrown with its name, and nothing is exported. A name InDesign has for nothing at all is dropped by InDesign before it is read here - mind the spelling. One file can have layers and a condition set of its own (kesWithLayers, kesWithoutLayers, kesConditionSet). No undo step in the document. Without this plug-in it is undefined.",
 			FileType, "the file written",
 			{
 				p_KESExportTo, "kes to", "The file to write: a File, or its full Windows path as a string - what File.fsName gives, not fullName's ~/ form. Its folder must be there.", VariableType { FileType, StringType }, kRequired,
 				p_KESPDFSettings, "kes settings", "The settings, by the names of app.pdfExportPreferences - of app.interactivePDFExportPreferences for an interactive PDF: { pageRange: \"2-5\", exportReaderSpreads: true, colorBitmapSamplingDPI: 150 }.", AnyType, kOptional,
 				p_KESPDFPreset, "kes preset", "The preset it begins from: its name, or a PDFExportPreset. For a PDF for print alone.", VariableType { StringType, ObjectType( kPDFExportStyleObjectScriptElement ) }, kOptional,
 				p_KESInteractive, "kes interactive", "true: an interactive PDF (ExportFormat.INTERACTIVE_PDF), whose buttons, movies and page transitions work. false (when left out): one for print.", BoolDefaultType( kFalse ), kOptional,
+				p_KESWithLayers, "kes with layers", "Names of layers that are in this PDF though they are hidden or set not to print: one, or several in an array. The layers are as they were afterwards, and the document no more modified than before. For a document alone.", VariableType { StringType, StringArrayType( kVariableLength ) }, kOptional,
+				p_KESWithoutLayers, "kes without layers", "Names of layers left out of this PDF, as kesWithLayers.", VariableType { StringType, StringArrayType( kVariableLength ) }, kOptional,
+				p_KESConditionSet, "kes condition set", "The name of the condition set whose conditions are shown and hidden in this PDF; the document shows afterwards what it showed before. For a document alone.", StringType, kOptional,
 			}
 		}
 		Method
@@ -2461,7 +2540,7 @@ resource VersionedScriptElementInfo(1)
 			kKESCheckReferencesMethodScriptElement,
 			e_KESCheckReferences,
 			"kes check references",			// name -> book.kesCheckReferences()
-			"On a book (its chapters together) or a document: what in its cross-references, contents, lists of figures and index no longer agrees with its text, asked at once - [[kind, document, page, what, now, should], ...], every one a string. Kinds: \"reference\" (a cross-reference out of date, or going to nothing), \"contents\" (a line of a contents or a list of figures with another page or other words than the paragraph it was made of, one left out, one nothing in the text says), \"index\" (a topic whose pages are not its markers', one left out, a line no marker says), \"typed to nothing\" (\"see section 4.9\" typed by hand where the book has none), \"typed\" (\"see page 12\" typed by hand, not a cross-reference: it stays as it is when the page moves), \"number\" (a caption's number given twice, left out or not in the pages' order), \"pages\" (a page number two chapters have), \"chapter\" (one that could not be read), and last \"read\": what was compared with what, and what was not. Nothing is changed; a book's chapters that are not open are opened with no window and closed again. kesUpdateReferences makes them agree. Without this plug-in it is undefined.",
+			"On a book (its chapters together) or a document: what in its cross-references, contents, lists of figures and index no longer agrees with its text, asked at once - [[kind, document, page, what, now, should], ...], every one a string. Kinds: \"reference\" (a cross-reference out of date, or going to nothing), \"reference wording\" (one up to date that asks for the number or the words of a paragraph that has none, or brings the full-width space its numbering ends with), \"contents\" (a line of a contents or a list of figures with another page or other words than the paragraph it was made of, one left out, one nothing in the text says), \"index\" (a topic whose pages are not its markers', one left out, a line no marker says), \"typed to nothing\" (\"see section 4.9\" typed by hand where the book has none), \"typed\" (\"see page 12\" typed by hand, not a cross-reference: it stays as it is when the page moves - should is then what that page is headed, to be judged by), \"number\" (a caption's number given twice, left out or not in the pages' order), \"pages\" (a page number two chapters have), \"printed\" (a chapter whose pages print other numbers than they are named: InDesign's own fault, of one started on the next odd or even page with no blank page before it - book.insertBlankPage = true and book.repaginate(), or its section.continueNumbering = false with pageNumberStart the number it should print), \"hidden\" (a page of a hidden spread, which InDesign leaves out of print and PDF, and the pages after it, which print other numbers than their own: page.kesPrintedName), \"chapter\" (one that could not be read), and last \"read\": what was compared with what, and what was not. Nothing is changed; a book's chapters that are not open are opened with no window and closed again. kesUpdateReferences makes them agree. Without this plug-in it is undefined.",
 			VariableArrayType( kVariableLength ){ StringArrayType( 6 ) }, "[[kind, document, page, what, now, should], ...]",
 			{
 			}
@@ -3231,7 +3310,7 @@ resource VersionedScriptElementInfo(1)
 			kKESQRCodeTypePropertyScriptElement,
 			p_KESQRCodeType,
 			"kes q r code type",
-			"The kind of QR code this frame (or EPS) holds, as Object > Generate QR Code names it: Web, Text, SMS, Email or vCard. Empty when it holds none. To go through a document's QR codes, loop over document.kesQRCodes (one frame each): doc.allPageItems lists each twice, a frame and its EPS. Without this plug-in every kes property reads undefined, not empty.",
+			"The kind of QR code this frame (or EPS) holds, as Object > Generate QR Code names it: Web, Text, SMS, Email or vCard. Empty when it holds none. The white margin a reader needs, 4 modules wide, is drawn inside the frame. To go through a document's QR codes, loop over document.kesQRCodes (one frame each): doc.allPageItems lists each twice, a frame and its EPS. Without this plug-in every kes property reads undefined, not empty.",
 			StringType,
 			{}
 			kNoAttributeClass,
@@ -4739,6 +4818,7 @@ resource VersionedScriptElementInfo(2)
 				Object{ kPageObjectScriptElement },
 				Property{ kKESUseMasterGridPropertyScriptElement, kReadWrite },
 				Property{ kKESGridStartingPointPropertyScriptElement, kReadWrite },
+				Property{ kKESPrintedNamePropertyScriptElement, kReadOnly },
 			}
 		}
 		// A TOC style goes into IDML (Resources/Styles.xml); the stories made from it are InDesign's own AppliedTOCStyle there.

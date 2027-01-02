@@ -29,9 +29,12 @@
 #define __KESDocWatch_h__
 
 #include <cstddef>
+#include <string>
 
 #include "KESDoor.h"			// KES_API
 
+class ICommand;
+class IDFile;
 class ISignalMgr;
 
 namespace KESDocWatch
@@ -52,7 +55,8 @@ namespace KESDocWatch
 		kAfterExport = 11,
 		kExportFailed = 12,
 		kScriptBegins = 13,				// before a recording's own begin
-		kScriptEnds = 14				// before a recording's own end
+		kScriptEnds = 14,				// before a recording's own end
+		kAfterSaveACopy = 15			// a copy was written (CopyWritten; the signal names no document)
 	};
 }
 
@@ -64,6 +68,9 @@ public:
 		IExportProviderSignalData - KESDocSignal.h reads the first).
 		Must not throw: what the scripting side still has to do at that signal comes after it. */
 	virtual void At(KESDocWatch::Moment moment, ISignalMgr* signalMgr) = 0;
+
+	/** A save under a name is about to write over a file that is there and is not the document's own (KESDocWatch::BeforeCommand). Must not throw. */
+	virtual void SavesOver(const IDFile& file) = 0;
 
 protected:
 	virtual ~IKESDocumentListener() {}
@@ -79,6 +86,26 @@ namespace KESDocWatch
 
 	/** Did the count move since sinceMark (a mark from Mark())? */
 	bool DocumentsChangedSince(size_t sinceMark);
+
+	/** At kAfterSaveAs: the size of the file of that name the save wrote over - 0 where none was there, or it was the document's own. Main thread. */
+	KES_API unsigned long long WroteOver();
+
+	/** At kAfterSaveACopy: the document's name and database, and the file the copy went to, UTF-8. Main thread. */
+	struct Copy
+	{
+		std::string	fOf;
+		const void*	fDoc;		///< compared, never followed
+		std::string	fFile;
+		Copy() : fDoc(nullptr) {}
+	};
+	KES_API const Copy& CopyWritten();
+
+	/** A command about to run (KESCmdWatch): of a save under a name, the file that is there is looked at before it is written over. Main thread. */
+	void BeforeCommand(ICommand* cmd);
+
+	/** One more for Mark(), though a Quiet stands: a document opened and closed unseen inside a step is gone all the same, and the step is not
+		thrown away around it. Main thread. */
+	void CountUnseen();
 
 	/** Whether a Quiet stands now. Any thread. */
 	KES_API bool IsQuiet();

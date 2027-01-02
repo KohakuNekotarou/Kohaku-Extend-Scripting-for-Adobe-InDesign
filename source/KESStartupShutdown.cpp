@@ -32,6 +32,7 @@
 #include "KESPurgeWatch.h"	// InDesign's memory purges, counted - a low-memory one trims every undo history (kesTrial reads them too)
 #include "KESDefaultsSize.h"	// the Defaults' size at startup, for ping
 #include "KESClipboard.h"	// Shutdown - a kept clipboard
+#include "KESKeptText.h"		// Forget - the text a script held
 #include "KESTextFoci.h"		// Shutdown - the pins (text.kesPin)
 #include "KESKeep.h"			// Shutdown - the kept copies (app.kesKeep)
 #include "KESImageExport.h"	// Shutdown - a recording left going (kesRecordWebP), and the file it last wrote
@@ -88,6 +89,7 @@ public:
 		KESHost::Tell(KESHost::kAfterCommandWatch);
 		KESPurgeWatch::Shutdown();	// before this DLL goes: InDesign's next purge would call into it
 		KESClipboard::Shutdown();	// a kept clipboard - its bytes are this DLL's
+		KESKeptText::Forget(nil);		// the text objects a script held
 		KESTextFoci::Shutdown();		// the pins - a focus of this DLL's class must not outlive it
 		KESKeep::Shutdown();			// the kept copies' stores - their controllers are this DLL's class
 		KESImageExport::Shutdown();	// a recording left going, and the file the last one wrote - fresh values

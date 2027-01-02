@@ -29,7 +29,7 @@ struct KESWire
 					//  Python's "surrogatepass"; InDesign's text holds one as ExtendScript's strings do - 2026-11-16)
 		kList,		// items
 		kRecord,	// items, names[n] naming items[n]
-		kObject,	// an object of the DOM: text its specifier, more its class ("TextFrame")
+		kObject,	// an object of the DOM: text its specifier, more its class ("TextFrame"), i the number a text is kept under (KESKeptText; 0: none)
 		kEnum,		// an enumerator: i its code, text its name ("SaveOptions.NO"; empty when the host knows none)
 		kUnit,		// a measurement: f, in points
 		kDate,		// a time: i, MICROSECONDS since 1970-01-01 00:00 UTC (2026-11-16: whole seconds lost what InDesign's

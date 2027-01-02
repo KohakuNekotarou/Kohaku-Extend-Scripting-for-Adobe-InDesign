@@ -84,6 +84,9 @@ class _Sink(io.TextIOBase):
         if kept:
             self._parts.append(kept)
             self._size += len(kept)
+            said = globals().get('_printed')   # (the host's, when it keeps the last lines for a crash record)
+            if said is not None:
+                said(('s', kept[-1000:]))
         return len(text)
     def take(self):
         taken = (''.join(self._parts), self._cut)
@@ -405,6 +408,19 @@ def _as_text(result):
         return host.es_str(result)
     return str(result)
 
+def _as_seen(result, last):
+    # A thing of InDesign's as the last expression of a tool's run: what it holds, in few words (indesign._shown), not where it stands.
+    host = _modules.get('indesign')
+    if host is not None and hasattr(host, '_shown'):
+        called = last.body.func.attr if isinstance(last.body, ast.Call) and isinstance(last.body.func, ast.Attribute) else ''
+        try:
+            said = host._shown(result, called)
+            if said is not None:
+                return said
+        except Exception:
+            pass
+    return repr(result)
+
 def _busy():
     # The threads beside this one, by their numbers - but for a pool's workers that wait for work.
     mine = _thread.get_ident()
@@ -509,13 +525,19 @@ def _run(source, label, path, fresh, given=(), as_text=False):
                         value = repr(result)
                         text_note = '[!] text=true: the value could not be put as text (%r) - its repr() stands.\n' % (failed,)
                 else:
-                    value = repr(result)
+                    value = _as_seen(result, last) if _gave is None else repr(result)
                 has = True
                 if _gave is not None:
                     try:
                         _gave(result)
                     except Exception:
                         pass
+        host = _modules.get('indesign')
+        if _gave is None and host is not None and hasattr(host, '_ended'):
+            try:
+                text_note += host._ended()
+            except Exception:
+                pass
     except BaseException as raised:
         error = _trace(raised, label) + _hinted(raised)
         line = _line(raised, label)

@@ -19,6 +19,7 @@
 #include "ITextModel.h"
 #include "ITextParcelList.h"		// GetParcelContaining
 #include "ITextParcelListComposer.h"// RecomposeThruTextIndex - the cell's own parcels
+#include "ITextScriptUtils.h"		// QueryTextModel / GetScriptTextRange - the text a script object stands for (ComposeText)
 #include "ITextStoryThread.h"		// GetTextStart - where the cell's text begins
 #include "ITextStoryThreadDict.h"	// the table model's: a cell's thread by its GridID
 
@@ -134,6 +135,19 @@ void KESTableWhere::ComposeThrough(ITextModel* model, TextIndex at)
 		if (composer != nil)
 			composer->RecomposeThruTextIndex(at);
 	}
+}
+
+
+void KESTableWhere::ComposeText(IScript* text)
+{
+	Utils<ITextScriptUtils> textScripts;
+	InterfacePtr<ITextModel> model((text != nil && textScripts.Exists()) ? textScripts->QueryTextModel(text) : nil);
+	if (model == nil)
+		return;
+	const RangeData range = textScripts->GetScriptTextRange(text);
+	const TextIndex last = std::max(range.Start(nil), range.End() - 1);
+	IDataBase::SaveRestoreModifiedState keepClean(::GetDataBase(model));
+	ComposeThrough(model, last);
 }
 
 

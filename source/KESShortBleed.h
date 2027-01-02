@@ -27,8 +27,9 @@ class IScript;
 
 namespace KESShortBleed
 {
-	/** document.kesShortBleeds() (spread / masterSpread.kesShortBleeds(): that spread's) -> [[item, edge, short, bleed], ...]: how far
-		short of the bleed each such edge stops, and how wide the bleed is there, in the script's units. */
+	/** document.kesShortBleeds([spineToo]) (spread / masterSpread.kesShortBleeds(): that spread's) -> [[item, edge, short, bleed], ...]:
+		how far short of the bleed each such edge stops, and how wide the bleed is there, in the script's units. spineToo: the spine side
+		of a page that stands alone as well. */
 	ErrorCode Find(ScriptID methodID, IScriptRequestData* data, IScript* script, std::string& why);
 }
 

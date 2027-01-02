@@ -56,6 +56,7 @@
 #include "KESDefaultsSize.h"		// app.kesDefaultsSize - the size of the file InDesign Defaults
 #include "KESBend.h"				// pageItem.kesBendAlong / kesBendAgain / kesUnbend / kesBent, document.kesBendAllAgain
 #include "KESRubyText.h"			// text.kesClearRuby() / character.kesRubyOn / kesRubyBase
+#include "KESRubyMarks.h"			// story / document / text .kesRubyMarks() / kesRubyFromMarks()
 #include "KESTableWhere.h"		// cell.kesParentPage / kesParentTextFrame, and on a row
 #include "KESDomGaps.h"			// QR codes, the front book and its selection, a panel's place, kesAddContent
 #include "KESTrial.h"			// app.kesTrial(job)
@@ -65,6 +66,7 @@
 #include "KESShortcutsDom.h"		// the Keyboard Shortcuts dialog's work - menuAction.kesShortcuts, app.kesAllShortcuts ...
 #include "KESLayoutWindowsDom.h"	// layoutWindow.kesSplit, document.kesLayoutWindow(n)
 #include "KESShortBleed.h"		// document.kesShortBleeds
+#include "KESPagePlace.h"			// pageItem.kesPageBounds, kesSetPageBounds
 #include "KESSpatial.h"			// document / pageItem.kesOverlappingItems, kesNearestItems, kesItemsLeaving, kesDuplicateItems
 #include "KESGeometry.h"			// pageItem.kesContains / kesOverlaps - hit tests and geometry without drawing
 #include "KESMasterOverride.h"		// pageItem.kesOverride(page) - a master item overridden where InDesign's own UI puts it
@@ -91,6 +93,7 @@
 #include "KESLabels.h"			// object.kesLabels
 #include "KESItemFacts.h"		// image.kesPixelWidth / kesPixelHeight, pageItem.kesPathLength, pdf.kesHasTransparency / kesSpotColors
 #include "KESStyleUse.h"		// paragraphStyle / characterStyle.kesUseCount (2026-11-07)
+#include "KESVerifyShared.h"	// PrintedName - page.kesPrintedName
 #include "KESWordCount.h"	// document / story.kesWordCount / kesTextCounts - the Info panel's counts (2026-11-07)
 #include "KESLayerComps.h"	// image.kesLayerComps / kesLayerComp - a placed Photoshop file's layer comps (2026-11-08)
 #include "KESMiniSave.h"		// document / app.kesMiniSaveInterval - how often recovery data is written (2026-11-08)
@@ -768,6 +771,20 @@ ErrorCode KESScriptProvider::AccessProperty(ScriptID propID, IScriptRequestData*
 			return Thrown(result, why);
 		}
 
+		case p_KESPrintedName:
+		{
+			// page.kesPrintedName, read-only: what an automatic page number shows there (KESVerify::PrintedName).
+			if (data->IsPropertyPut())
+				return RefuseWrite(data, propID);
+			const UIDRef page = ::GetUIDRef(script);
+			InterfacePtr<IDocument> doc(page.GetDataBase(), page.GetDataBase() != nil ? page.GetDataBase()->GetRootUID() : kInvalidUID, UseDefaultIID());
+			PMString printed;
+			printed.SetUTF8String(KESVerify::PrintedName(doc, page.GetUID()));
+			printed.SetTranslatable(kFalse);
+			data->AppendReturnData(script, propID, ScriptData(printed));
+			return kSuccess;
+		}
+
 		case p_KESCharGlyphID:
 		case p_KESActualFont:
 		{
@@ -1295,6 +1312,15 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 	if (methodID.Get() == e_KESClearRuby)
 		return this->ClearRuby(data, script);
 
+	if (methodID.Get() == e_KESRubyMarks || methodID.Get() == e_KESRubyFromMarks)
+	{
+		// story / document / text .kesRubyMarks() and .kesRubyFromMarks([leave], [titles too]) (KESRubyMarks).
+		std::string why;
+		const ErrorCode result = (methodID.Get() == e_KESRubyMarks) ? KESRubyMarks::List(data, script, why)
+																	 : KESRubyMarks::Make(data, script, why);
+		return Thrown(result, why);
+	}
+
 	if (methodID.Get() == e_KESInsertGlyph)
 		return this->InsertGlyph(data, script);
 
@@ -1424,6 +1450,15 @@ ErrorCode KESScriptProvider::HandleMethod(ScriptID methodID, IScriptRequestData*
 		if (result != kSuccess)
 			return Throw(result, why.empty() ? std::string("it could not be asked") : why);
 		return result;
+	}
+
+	if (methodID.Get() == e_KESPageBounds || methodID.Get() == e_KESSetPageBounds)
+	{
+		// Where an item stands on its page (KESPagePlace); what is refused is thrown in words.
+		std::string why;
+		const ErrorCode result = (methodID.Get() == e_KESPageBounds) ? KESPagePlace::Read(methodID, data, script, why)
+																	  : KESPagePlace::Put(methodID, data, script, why);
+		return Thrown(result, why);
 	}
 
 	if (methodID.Get() == e_KESExportPDF)

@@ -36,8 +36,9 @@ namespace KESHistorySeal
 		std::string	fTopUndo;	///< the newest undo step's name, untranslated (compared, never shown)
 		std::string	fTopRedo;	///< the newest redo step's name, untranslated
 		bool		fRead;		///< false when the history could not be read - then nothing is "the same"
+		bool		fRedoStands;	///< there is something to redo: InDesign goes on counting a redo side a new step dropped (false while a step is open)
 
-		Seal() : fUndo(0), fRedo(0), fRead(false) {}
+		Seal() : fUndo(0), fRedo(0), fRead(false), fRedoStands(false) {}
 	};
 
 	/** Reads the seal of one document's undo history (ICmdHistory on the command processor, targeted at the
@@ -67,6 +68,14 @@ namespace KESHistorySeal
 		history does not hold them or the undo failed. Main thread. */
 	KES_API bool UndoApplication(int steps, std::string& why);
 
+	/** How many steps the redo side held at kept: none of them when they were ones a new step had dropped (fRedoStands), and now, with fewer
+		undo steps, there is something to redo again - an undo put it there. With steps named alike nothing else tells that undo from a
+		purge. */
+	inline int RedoHeld(const Seal& kept, const Seal& now)
+	{
+		return (kept.fRedo > 0 && !kept.fRedoStands && now.fRedoStands && now.fUndo < kept.fUndo) ? 0 : kept.fRedo;
+	}
+
 	/** Whether the history moved between the seal kept with a state (kept) and the one read now (now) in a way
 		that can mean the document changed. false when either could not be read: an unreadable history must not
 		keep a stale state alive.
@@ -82,7 +91,7 @@ namespace KESHistorySeal
 	{
 		if (!kept.fRead || !now.fRead)
 			return false;
-		if (kept.fRedo != now.fRedo || kept.fTopRedo != now.fTopRedo)
+		if (RedoHeld(kept, now) != now.fRedo || kept.fTopRedo != now.fTopRedo)
 			return false;			// an undo or a redo - or a new action clearing the redo side
 		if (kept.fUndo == now.fUndo)
 			return kept.fTopUndo == now.fTopUndo;
@@ -104,7 +113,7 @@ namespace KESHistorySeal
 	{
 		if (!kept.fRead || !now.fRead)
 			return false;
-		return undo ? (now.fRedo > kept.fRedo && now.fTopRedo == kept.fTopUndo)
+		return undo ? (now.fRedo > RedoHeld(kept, now) && now.fTopRedo == kept.fTopUndo)
 					: (now.fRedo < kept.fRedo && now.fTopUndo == kept.fTopRedo);
 	}
 

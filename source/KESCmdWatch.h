@@ -447,6 +447,11 @@ namespace KESCmdWatch
 		address behind for a document opened later to land on. */
 	void ClearTouched(IDataBase* db);
 
+	/** The document of a database is about to be gone: what its commands named stays in the record as a closed document's, and is never
+		taken for the objects of the next one at its address - a document saved, closed and opened again in one call had what was done
+		before its close told as done to it since. Last at the close signal: what is told there still asks for this one's. Any thread. */
+	void LetGoOf(IDataBase* db);
+
 	/** Every database OUR OWN work has touched since ClearOwnTouched.
 
 		THE POINTERS ARE FOR COMPARING, NEVER FOR DEREFERENCING. A database that closed between the

@@ -1,17 +1,17 @@
-"""indesign.flow(), indesign.path_through() and indesign.compare_text(): the work behind the three, read when one of them is first called.
+"""indesign.flow(), mend_lone_lines(), extend_bleeds(), type_area(), path_through() and compare_text(): the work behind them, read when one of them is first called.
 
 path_through and the comparing itself are Python alone and can be run without InDesign.
 """
 
 import cmath
 import collections
+import contextlib
 import difflib
+import json
 import math
 import pathlib
 import re
 import unicodedata
-import xml.etree.ElementTree
-import zipfile
 
 
 # ---- flow ----
@@ -44,33 +44,79 @@ def _margins(page, height, width):
     return [margins.top, left, height - margins.bottom, width - right]
 
 
-def _follow(host, last, page, new):
-    """A copy of the frame last on the page new - on its margins when last stands on those of its page, as far from the spine when one
-    page is a left-hand and the other a right-hand one, and at the same place otherwise. All of its look comes with it: columns,
-    insets, stroke, object style; its words are taken out."""
+def _wanted(host, last, page, new):
+    """Where a frame like last is to stand on the page new: on its margins when last stands on those of its page, as far from the spine
+    when one page is a left-hand and the other a right-hand one, and at the same place otherwise."""
     stands, height, width = _on_page(host, last, page)
-    frame = last.duplicate(new)
-    frame.parentStory.contents = ''
-    now, height2, width2 = _on_page(host, frame, new)
     top, left, bottom, right = stands
     if _same(stands, _margins(page, height, width)):
-        wanted = _margins(new, height2, width2)
-    elif {page.side.name, new.side.name} == {'LEFT_HAND', 'RIGHT_HAND'}:
-        wanted = [top, width2 - right, bottom, width2 - left]
-    else:
-        wanted = stands
+        box = new.bounds
+        return _margins(new, box[2] - box[0], box[3] - box[1])
+    if {page.side.name, new.side.name} == {'LEFT_HAND', 'RIGHT_HAND'}:
+        box = new.bounds
+        across = box[3] - box[1]
+        return [top, across - right, bottom, across - left]
+    return stands
+
+
+def _follow(host, last, page, new):
+    """A copy of the frame last on the page new, where _wanted() says. All of its look comes with it: columns, insets, stroke, object
+    style; its words are taken out."""
+    wanted = _wanted(host, last, page, new)
+    frame = last.duplicate(new)
+    frame.parentStory.contents = ''
+    now = _on_page(host, frame, new)[0]
     if not _same(now, wanted):
         frame.geometricBounds = [bound + to - at for bound, to, at in zip(frame.geometricBounds, wanted, now)]
     return frame
 
 
+def _primary(page):
+    """The ids of the frames of the primary text flow of the page's parent, [] when it has none."""
+    parent = page.appliedMaster
+    first = parent.primaryTextFrame if parent is not None else None
+    return [one.id for one in first.parentStory.textContainers] if type(first).__name__ == 'TextFrame' else []
+
+
+def _of_primary(frame, primary):
+    held = frame.overriddenMasterPageItem if primary else None
+    return held is not None and held.id in primary
+
+
+def _waiting(page):
+    """The frame InDesign itself put on the page from the primary text flow of its parent, no word in it yet, or None."""
+    primary = _primary(page)
+    for frame in (page.textFrames if primary else ()):
+        if _of_primary(frame, primary) and not frame.parentStory.characters.length:
+            return frame.parentStory.textContainers[0]
+    return None
+
+
 def _blank_after(document, page):
-    """The page after this one when nothing stands on it yet, or None."""
+    """The page after this one when nothing stands on it yet - the waiting frame of a primary text flow aside - or None."""
     at = page.documentOffset + 1
     if at >= document.pages.length:
         return None
     follows = document.pages[at]
-    return follows if not follows.pageItems.length and not follows.parent.guides.length else None
+    if follows.parent.guides.length:
+        return None
+    stand = follows.pageItems.length
+    return follows if not stand or (stand == 1 and _waiting(follows) is not None) else None
+
+
+@contextlib.contextmanager
+def _pages_our_own(document):
+    """InDesign's Smart Text Reflow held off: it adds pages of its own between two requests of a script, at the end of the document, and a
+    story threaded by both ran on in pages 1, 2, 5, 3, 4."""
+    preferences = document.textPreferences
+    on = preferences.smartTextReflow
+    if on:
+        preferences.smartTextReflow = False
+    try:
+        yield
+    finally:
+        if on:
+            preferences.smartTextReflow = True
 
 
 def flow(host, target, most):
@@ -96,14 +142,25 @@ def flow(host, target, most):
     document = page.parent.parent
     after = host.LocationOptions.AFTER
     made = []
-    with host.undo_step('Flow the text'):
+    with host.undo_step('Flow the text'), _pages_our_own(document):
+        last = list(story.textContainers)[-1]           # (the reflow may have gone on from the one read above)
+        page = last.parentPage
         while story.overflows and len(made) < most:
             new = _blank_after(document, page)          # (as InDesign's own autoflow: a page that is there is used first)
-            if new is None:
+            added = new is None
+            if added:
                 new = document.pages.add(after, page)
                 if new.appliedMaster != page.appliedMaster:
                     new.appliedMaster = page.appliedMaster
-            frame = _follow(host, last, page, new)
+            # A page of a parent with a primary text flow comes with a frame of it: the text goes on in that one, which follows its
+            # parent when another is applied - unless this text runs in frames of another place and size.
+            frame = _waiting(new)
+            if frame is not None and not (_of_primary(last, _primary(page)) or _same(_on_page(host, frame, new)[0], _wanted(host, last, page, new))):
+                if added:
+                    frame.remove()
+                frame = None
+            if frame is None:
+                frame = _follow(host, last, page, new)
             last.nextTextFrame = frame
             story.recompose()
             if not frame.lines.count():         # (a frame a table runs on in holds no character, and one line)
@@ -112,6 +169,333 @@ def flow(host, target, most):
             made.append(frame)
             last, page = frame, new
     return made
+
+
+# ---- mend_lone_lines ----
+
+Mended = collections.namedtuple('Mended', 'page tracking words')
+
+
+class Mending(list):
+    """What was tracked, in the order of the text; print() says it. left: the pages where a line still stands alone."""
+    left = ()
+
+    def __str__(self):
+        said = ['%d LONE LINE(S) TAKEN AWAY%s' % (len(self), ', a paragraph tracked for each:' if self else '')]
+        said += ['  p.%s, tracking %+g: "%s"' % (one.page, one.tracking, _short(one.words)) for one in self]
+        if self.left:
+            said.append('STILL ALONE - no paragraph of the page takes or gives a line within that much tracking: ' + '; '.join(self.left))
+        return '\n'.join(said)
+
+    __repr__ = __str__
+
+
+def _by_character(text):
+    """Whether it is written without spaces, Japanese or Chinese: a line alone is let stand there, and tracking would leave its grid."""
+    return any(low <= ord(one) <= high for one in text for low, high in _WITHOUT_SPACES)
+
+
+def _alone(columns, at):
+    """Which line stands alone where column at begins: ('head', its words), ('foot', its words), or None."""
+    above = [str(one) for one in columns[at - 1].lines.everyItem().contents]
+    below = [str(one) for one in columns[at].lines.everyItem().contents]
+    if not above or not below or above[-1].endswith('\r'):
+        return None
+    ends = below[0].endswith('\r') or (len(below) == 1 and at == len(columns) - 1)
+    if ends and not _by_character(below[0]):
+        return 'head', below[0]
+    if not ends and (above[-2].endswith('\r') if len(above) > 1 else at == 1) and not _by_character(above[-1]):
+        return 'foot', above[-1]
+    return None
+
+
+def _page_of(column):
+    frames = column.parentTextFrames
+    page = getattr(frames[0], 'parentPage', None) if frames else None
+    return page.name if page is not None else 'pasteboard'
+
+
+def mend_lone_lines(host, target, most):
+    if isinstance(most, bool) or not isinstance(most, (int, float)) or not 1 <= most <= 100:
+        raise ValueError('indesign.mend_lone_lines(): most is a number of thousandths of an em, 1 to 100 - not %r' % (most,))
+    story = target if type(target).__name__ == 'Story' else getattr(target, 'parentStory', None)
+    if type(story).__name__ != 'Story':
+        raise ValueError('indesign.mend_lone_lines() takes a story or a text frame, not %r' % (target,))
+    steps = [sign * size for size in sorted({min(most, 5 * k) for k in range(1, 21)}) for sign in (-1, 1)]
+    out, left = Mending(), []
+    with host.undo_step('Mend the lone lines'), _pages_our_own(story.parent):
+        story.recompose()
+        overset, at = story.overflows, 1
+        while at < story.textColumns.length:
+            columns = story.textColumns
+            alone = _alone(columns, at)
+            if alone is None:
+                at += 1
+                continue
+            # A paragraph of the column above: one line fewer or more in it moves what follows. One that began before that column moves
+            # what stands at its head too, which is looked at again.
+            above = columns[at - 1]
+            starts, begin = story.paragraphs.everyItem().index, above.index
+            ends = starts[1:] + [story.characters.length]
+            stop = begin + above.characters.length
+            tried = []
+            for number, (start, end) in enumerate(zip(starts, ends)):
+                if start < stop and end > begin:
+                    paragraph = story.paragraphs[number]
+                    lines, tracking = paragraph.lines.length, set(paragraph.textStyleRanges.everyItem().tracking)
+                    if lines > 2 and len(tracking) == 1 and not _by_character(str(paragraph.contents)):
+                        tried.append((lines, paragraph, tracking.pop()))
+            tried.sort(key=lambda one: -one[0])
+            head = _alone(columns, at - 1) if at > 1 else None
+
+            def mended():
+                now = story.textColumns
+                return _alone(now, at) is None and (at < 2 or _alone(now, at - 1) == head)
+
+            done = False
+            for step in steps:
+                for lines, paragraph, was in tried:
+                    paragraph.tracking = was + step
+                    if paragraph.lines.length != lines and (overset or not story.overflows) and mended():
+                        out.append(Mended(_page_of(paragraph), was + step, str(paragraph.contents)))
+                        done = True
+                        break
+                    paragraph.tracking = was
+                if done:
+                    break
+            if not done:
+                left.append('p.%s, the %s: "%s"' % (_page_of(columns[at] if alone[0] == 'head' else above), alone[0], _short(alone[1].strip())))
+            at += 1
+    out.left = left
+    return out
+
+
+# ---- extend_bleeds ----
+
+_BLEEDS = ('documentBleedTopOffset', 'documentBleedBottomOffset', 'documentBleedInsideOrLeftOffset', 'documentBleedOutsideOrRightOffset')
+_EDGES = ('top', 'left', 'bottom', 'right')         # in the order of geometricBounds
+
+Extended = collections.namedtuple('Extended', 'item page edges picture')
+
+
+class Extending(list):
+    """The items run out to the bleed, in the order of the pages; print() says them. left: those that were not, and why. bleed: what the
+    document's bleed is, in words."""
+    left, bleed = (), ''
+
+    def __str__(self):
+        said = ['%d ITEM(S) RUN OUT TO THE BLEED - %s' % (len(self), self.bleed)]
+        for one in self:
+            line = '  %s %s: %s' % (one.page, _called(one.item), ', '.join(one.edges))
+            said.append(line + (' - ' + one.picture if one.picture else ''))
+        if self.left:
+            said.append('LEFT AS THEY WERE:')
+            said += ['  ' + one for one in self.left]
+        said.append('Asked are rectangles, pictures and straight lines that reach the trim or stop under 3 pt inside it (document.kesShortBleeds(True)), '
+                    'at the spine too of a page that stands alone; not turned items or ovals, and not the spine of a parent page - it would show on the page beside.')
+        return '\n'.join(said)
+
+    __repr__ = __str__
+
+
+def _called(item):
+    said = '%s %s' % (type(item).__name__, item.id)
+    link = item.allGraphics[0].itemLink if type(item).__name__ != 'GraphicLine' and len(item.allGraphics) else None
+    return said + (' "%s"' % link.name if link is not None and link.isValid else '')
+
+
+def _stands_on(item):
+    page = item.parentPage
+    if page is None:
+        return 'pasteboard'
+    return 'parent ' + page.parent.name if type(page.parent).__name__ == 'MasterSpread' else 'p.' + page.name
+
+
+def _held(item):
+    """Why an item is not to be touched, or None."""
+    layer = item.itemLayer
+    if layer is not None and layer.locked:
+        return 'its layer "%s" is locked' % layer.name
+    one = item
+    while type(one).__name__ not in ('Spread', 'MasterSpread', 'Page', 'Document', 'NoneType'):
+        if getattr(one, 'locked', False):
+            return 'it is locked' if one == item else 'the %s it is in is locked' % type(one).__name__
+        one = one.parent
+    return None
+
+
+def _reach(host, item, short):
+    """One item run out by what is short at each of its edges; what there is to say of its picture, or ''. Raises ValueError, saying why, for
+    one that is to stay as it was."""
+    was = list(item.geometricBounds)
+    outward = [-1, -1, 1, 1]
+    words = type(item).__name__ == 'TextFrame'
+    if words and item.textFramePreferences.autoSizingType != host.AutoSizingTypeEnum.OFF:
+        raise ValueError('it sizes itself to its words')
+    pictures = item.allGraphics if type(item).__name__ != 'GraphicLine' else []
+    picture = pictures[0] if len(pictures) else None
+    straight = picture is not None and picture.absoluteRotationAngle % 90 == 0 and not picture.absoluteShearAngle
+    shown = list(was)                                   # what is seen: the frame, or as much of it as its picture fills
+    if straight:
+        inside = list(picture.geometricBounds)
+        paints = item.fillColor is not None and item.fillColor.name not in ('None', 'Paper')
+        covered = [(there - here) * way > -0.01 for here, there, way in zip(was, inside, outward)]
+        if not paints:
+            shown = [there if (there - here) * way < 0 else here for here, there, way in zip(was, inside, outward)]
+    wanted = [at + way * short.get(edge, 0) for at, way, edge in zip(shown, outward, _EDGES)]
+    frame = [min(a, b) if way < 0 else max(a, b) for a, b, way in zip(was, wanted, outward)]
+    if words:
+        story, set_in = item.parentStory, item.textFramePreferences.insetSpacing
+        lines = [(one.baseline, one.horizontalOffset, str(one.contents)) for one in item.lines]
+        item.geometricBounds = frame
+        item.textFramePreferences.insetSpacing = [inset + abs(now - before) for inset, now, before in zip(set_in, frame, was)]
+        story.recompose()
+        now = [(one.baseline, one.horizontalOffset, str(one.contents)) for one in item.lines]
+        if len(now) != len(lines) or any(abs(a[0] - b[0]) > 0.02 or abs(a[1] - b[1]) > 0.02 or a[2] != b[2] for a, b in zip(lines, now)):
+            item.geometricBounds, item.textFramePreferences.insetSpacing = was, set_in
+            story.recompose()
+            raise ValueError('its words would move')
+        return ''
+    item.geometricBounds = frame
+    if not straight:
+        return 'its picture stands at an angle: see that it reaches' if picture is not None else ''
+    inside = list(picture.geometricBounds)              # (a frame that fits its picture by itself has moved it)
+    needs = [want if short.get(edge) else (at if full else there)
+             for want, at, there, full, edge in zip(wanted, shown, inside, covered, _EDGES)]
+    if all((there - need) * way > -0.01 for need, there, way in zip(needs, inside, outward)):
+        return ''
+    tall, wide = inside[2] - inside[0], inside[3] - inside[1]
+    larger = max(1.0, (needs[2] - needs[0]) / tall, (needs[3] - needs[1]) / wide)
+    tall, wide = tall * larger, wide * larger
+    top, left = (min(needs[axis], max(needs[axis + 2] - size, (inside[axis] + inside[axis + 2] - size) / 2)) for axis, size in enumerate((tall, wide)))
+    picture.geometricBounds = [top, left, top + tall, left + wide]
+    return 'its picture ended there and is enlarged to %.1f%%: look at it' % (larger * 100) if larger > 1.0005 else ''
+
+
+@contextlib.contextmanager
+def _in_millimetres(host):
+    preferences = host.app.scriptPreferences
+    unit = preferences.measurementUnit
+    preferences.measurementUnit = host.MeasurementUnits.MILLIMETERS
+    try:
+        yield
+    finally:
+        preferences.measurementUnit = unit
+
+
+def _run_out(host, document, out, left):
+    preferences = document.documentPreferences
+    sizes = ['%.4g' % getattr(preferences, name) for name in _BLEEDS]
+    out.bleed = 'the bleed is ' + (sizes[0] + ' mm' if len(set(sizes)) == 1 else 'top %s, bottom %s, inside %s, outside %s mm' % tuple(sizes))
+    items = {}
+    for item, edge, short, _ in document.kesShortBleeds(True):
+        items.setdefault(item.id, (item, {}))[1][edge] = short
+    done = []
+    for item, short in items.values():
+        why, picture = _held(item), ''
+        if why is None:
+            try:
+                picture = _reach(host, item, short)
+            except (ValueError, host.Error) as wrong:
+                why = str(wrong)
+        if why is None:
+            done.append(Extended(item, _stands_on(item), [edge for edge in _EDGES if edge in short], picture))
+        else:
+            left.append('%s %s, %s: %s' % (_stands_on(item), _called(item), ', '.join(edge for edge in _EDGES if edge in short), why))
+    still = {item.id for item, _, _, _ in document.kesShortBleeds(True)}
+    for one in done:
+        if one.item.id in still:
+            left.append('%s %s: it was run out, and still stops short of the bleed' % (one.page, _called(one.item)))
+        else:
+            out.append(one)
+
+
+def extend_bleeds(host, document, bleed):
+    if type(document).__name__ != 'Document':
+        raise ValueError('indesign.extend_bleeds() takes a document, not %r' % (document,))
+    out, left = Extending(), []
+    preferences = document.documentPreferences
+    with host.undo_step('Extend to the bleed'):
+        if bleed is not None or not any(getattr(preferences, name) for name in _BLEEDS):
+            preferences.documentBleedUniformSize = True
+            preferences.documentBleedTopOffset = '3mm' if bleed is None else bleed
+        with _in_millimetres(host):
+            _run_out(host, document, out, left)
+    out.left = left
+    return out
+
+
+# ---- type_area ----
+
+def type_area(host, document, style, characters, lines, vertical, top, inside):
+    if type(document).__name__ != 'Document':
+        raise ValueError('indesign.type_area() takes a document first, not %r' % (document,))
+    if isinstance(style, str):
+        named = [one for one in document.allParagraphStyles if one.name == style]
+        if len(named) != 1:
+            raise ValueError('indesign.type_area(): %s paragraph style of this document is named %r' % ('no' if not named else 'more than one', style))
+        style = named[0]
+    if type(style).__name__ != 'ParagraphStyle':
+        raise ValueError('indesign.type_area(): style is a paragraph style, or its name - not %r' % (style,))
+    for name, value in (('characters', characters), ('lines', lines)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError('indesign.type_area(): %s is a whole number, 1 or more - not %r' % (name, value))
+    size, leading = style.pointSize, style.leading
+    if not isinstance(leading, (int, float)):
+        raise ValueError('indesign.type_area(): the leading of %r is automatic - give the style a leading' % style.name)
+    parent = document.masterSpreads[0]
+    if any(page.textFrames.length for page in parent.pages):
+        raise ValueError('indesign.type_area(): parent %r has text frames already' % parent.name)
+    with host.undo_step('Type area'):
+        # Points in one of the script's units of type, asked of the style itself: type_units= and the preferences both decide them.
+        style.pointSize = '100pt'
+        unit = 100.0 / style.pointSize
+        style.pointSize = size
+        length, depth = characters * size * unit, ((lines - 1) * leading + size) * unit
+        tall, wide = (length, depth) if vertical else (depth, length)
+        if vertical:
+            document.documentPreferences.pageBinding = host.PageBindingOptions.RIGHT_TO_LEFT
+        frames = {}
+        for page in parent.pages:
+            box = page.bounds
+            page.marginPreferences.properties = {name: 0 for name in ('top', 'bottom', 'left', 'right')}
+            (x0, y0), (x1, y1) = (page.resolve(corner, host.CoordinateSpaces.PASTEBOARD_COORDINATES)[0]
+                                  for corner in (host.AnchorPoint.TOP_LEFT_ANCHOR, host.AnchorPoint.BOTTOM_RIGHT_ANCHOR))
+            each = (y1 - y0) / (box[2] - box[0])            # points in one of the script's units of length
+            head = (y1 - y0 - tall) / 2 / each if top is None else top
+            spine = (x1 - x0 - wide) / 2 / each if inside is None else inside
+            margins = page.marginPreferences
+            margins.top, margins.left = head, spine
+            room = [box[2] - box[0] - margins.top - tall / each, box[3] - box[1] - margins.left - wide / each]
+            if min(room) < -0.001 or margins.top < 0 or margins.left < 0:
+                raise ValueError('indesign.type_area(): %d characters by %d lines are %.1f x %.1f mm and do not go on this page' %
+                                 (characters, lines, wide * 25.4 / 72, tall * 25.4 / 72))
+            margins.bottom, margins.right = max(0, room[0]), max(0, room[1])
+            place = _margins(page, box[2] - box[0], box[3] - box[1])
+            frame = page.textFrames.add()
+            if vertical:
+                frame.parentStory.kesVertical = True
+            now = _on_page(host, frame, page)[0]
+            hair = 0.02 / each                              # (a frame of just that size may take a line fewer, by rounding)
+            place[2], place[3] = place[2] + hair, place[3] + hair
+            frame.geometricBounds = [bound + to - at for bound, to, at in zip(frame.geometricBounds, place, now)]
+            frame.texts[0].appliedParagraphStyle = style
+            frames[page.side.name] = frame
+        order = ('RIGHT_HAND', 'LEFT_HAND', 'SINGLE_SIDED') if vertical else ('LEFT_HAND', 'RIGHT_HAND', 'SINGLE_SIDED')
+        chain = [frames[side] for side in order if side in frames]
+        if len(chain) == 2:
+            chain[0].nextTextFrame = chain[1]
+        parent.primaryTextFrame = chain[0]
+        first = None
+        for page in document.pages:
+            if page.appliedMaster != parent:
+                continue
+            of = parent.pages[0] if parent.pages.length == 1 or parent.pages[0].side == page.side else parent.pages[1]
+            its = of.marginPreferences
+            page.marginPreferences.properties = {name: getattr(its, name) for name in ('top', 'bottom', 'left', 'right')}
+            if first is None and not page.pageItems.length:
+                first = frames[of.side.name].override(page)
+    return first if first is not None else chain[0]
 
 
 # ---- path_through ----
@@ -202,7 +586,6 @@ def path_through(points, corners, closed):
 
 # ---- compare_text ----
 
-_WORD = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 # What stands in a story's text and is no word of it: anchored objects, notes' and index marks, tables, breaks, joiners, a hyphen
 # seen only at a line's end.
 _NOT_WORDS = frozenset((0xFFFC, 0xFEFF, 0x04, 0x16, 0x03, 0x07, 0x08, 0xAD, 0x200B, 0x200C, 0x200D, 0x2060))
@@ -212,52 +595,42 @@ _WITHOUT_SPACES = ((0x3040, 0x30FF), (0x3400, 0x9FFF), (0xAC00, 0xD7AF), (0x0E00
 MOST = 60
 
 
-# What a .docx holds beside its body's text as Word shows it with the changes accepted: words deleted or moved away, settings (a w:tab
-# there is a tab stop), the reading over characters, tables, text boxes, and a second copy of what older versions cannot show.
-_NOT_BODY = frozenset([_WORD + one for one in ('del', 'moveFrom', 'pPr', 'rPr', 'rt', 'tbl', 'txbxContent')]
-                      + ['{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback'])
-_WORD_SIGNS = {_WORD + 'tab': '\t', _WORD + 'br': chr(0x2028), _WORD + 'cr': chr(0x2028), _WORD + 'noBreakHyphen': chr(0x2011)}
+def _of_word(path, ask):
+    """The words of a Word file's text, its changes taken as accepted, a paragraph a line - without its tables and notes, as a story's own
+    words are without them - and how many formulas are left out of them."""
+    lines, formulas = [], 0
+    answer = json.loads(ask(str(path), 'text'))
+    if answer['stopped']:
+        raise ValueError('indesign.compare_text(): %s was not read to its end (%s)' % (path.name, answer['stopped']['why']))
+    for item in answer['items']:
+        if item['kind'] != 'paragraph' or 'in' in item:
+            continue
+        words = []
+        for run in item.get('runs', ()):
+            if run.get('math'):
+                formulas += 1
+            else:                                   # (a form of a letter is told beside the letter)
+                words.append(run['text'] + (chr(int(run['variant'], 16)) if 'variant' in run else ''))
+        lines.append(''.join(words).replace('\n', chr(0x2028)))
+    return '\r'.join(lines), formulas
 
 
-def _of_word(path):
-    with zipfile.ZipFile(path) as package:
-        body = xml.etree.ElementTree.fromstring(package.read('word/document.xml')).find(_WORD + 'body')
-    lines, words = [], []
-
-    def read(parent):
-        for one in parent:
-            if one.tag in _NOT_BODY:
-                continue
-            if one.tag == _WORD + 't':
-                words.append(one.text or '')
-            elif one.tag in _WORD_SIGNS:
-                words.append(_WORD_SIGNS[one.tag])
-            else:
-                read(one)
-                # A paragraph whose own mark is deleted or moved away goes on in the next one.
-                mark = one.find('%spPr/%srPr' % (_WORD, _WORD)) if one.tag == _WORD + 'p' else None
-                if one.tag == _WORD + 'p' and (mark is None or not {_WORD + 'del', _WORD + 'moveFrom'} & {change.tag for change in mark}):
-                    lines.append(''.join(words))
-                    words.clear()
-
-    read(body)
-    return '\r'.join(lines + [''.join(words)] if words else lines)
-
-
-def _manuscript(given):
+def _manuscript(given, ask):
     is_path = isinstance(given, pathlib.PurePath) or (isinstance(given, str) and len(given) < 1000 and '\n' not in given and '\r' not in given
                                                      and re.search(r'\.(docx|txt|md)$', given, re.I))
     if not is_path:
         if not isinstance(given, str):
             raise ValueError('indesign.compare_text(): the manuscript is its text, or the path of a .docx, .txt or .md file - not %r' % (given,))
-        return given
+        return given, 0
     path = pathlib.Path(given)
     if path.suffix.lower() == '.docx':
-        return _of_word(path)
+        if ask is None:
+            raise ValueError('indesign.compare_text(): this build of the plug-in holds no reader of Word files (app.kesReadOffice): give the text')
+        return _of_word(path, ask)
     data = path.read_bytes()
     for encoding in ('utf-8-sig', 'utf-16' if data[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8', 'cp932'):
         try:
-            return data.decode(encoding)
+            return data.decode(encoding), 0
         except UnicodeDecodeError:
             continue
     raise ValueError('indesign.compare_text(): %s is neither UTF-8, UTF-16 nor Shift_JIS text' % path)
@@ -439,11 +812,18 @@ def compare_text(host, target, manuscript, how):
     if not isinstance(words, str) or not hasattr(text, 'characters'):
         raise ValueError('indesign.compare_text() compares one text: a story, a text frame (its whole story), a cell or a stretch of text - not %r'
                          % (target,))
-    found, counts = differences(words, _manuscript(manuscript), how)
+    wanted, formulas = _manuscript(manuscript, getattr(host.app, 'kesReadOffice', None))
+    found, counts = differences(words, wanted, how)
     out = Comparison()
     out.counted = '%d letters here, %d in the manuscript, compared %s' % (counts[0], counts[1], {
         'exact': 'as they are', 'typing': 'past the kind of quotation marks and dashes, widths, spaces and empty paragraphs',
         'letters': 'by letters and digits alone'}[how])
+    if formulas:
+        out.counted += '; the %d formula(s) of the manuscript are not compared' % formulas
+    if how != 'exact':
+        runs = [len(re.findall(r'[^\S\r\n\t]{2,}', one)) for one in (words, wanted)]
+        if runs[0] != runs[1]:
+            out.counted += "; runs of two spaces or more, which are looked past too: %d here, %d in the manuscript (how='exact' lists them)" % tuple(runs)
     for place, there, wanted in found:
         page = None
         if words:

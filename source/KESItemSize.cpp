@@ -87,21 +87,26 @@ bool Placed(const UIDRef& item)
    an item from its anchor each time the text composes: measured 2026-11-10 - an
    inline item's move was refused with 0x2C01 and InDesign's own alert, a custom-anchored one's took its anchor offsets and
    composed somewhere else, and a child of an inline group moved, then the group composed again and took it elsewhere. */
-bool AnchoredInText(const UIDRef& item)
+UID AnchorOf(const UIDRef& item)
 {
 	IDataBase* const db = item.GetDataBase();
 	UID up = item.GetUID();
 	for (int32 steps = 0; db != nil && up != kInvalidUID && db->IsValidUID(up) && steps < 64; ++steps)
 	{
 		if (db->GetClass(up) == kInlineBoss)
-			return true;
+			return up;
 		InterfacePtr<ISpread> spread(db, up, UseDefaultIID());
 		if (spread != nil)
-			return false;
+			return kInvalidUID;
 		InterfacePtr<IHierarchy> hier(db, up, UseDefaultIID());
 		up = (hier != nil) ? hier->GetParentUID() : kInvalidUID;
 	}
-	return false;
+	return kInvalidUID;
+}
+
+bool AnchoredInText(const UIDRef& item)
+{
+	return AnchorOf(item) != kInvalidUID;
 }
 
 /* InDesign's largest page side (the New Document dialog's limit, 15552 pt = 216 in): what an item standing nowhere - anchored in
@@ -644,6 +649,11 @@ std::string KESItemSize::WhyLocked(const UIDRef& item)
 bool KESItemSize::HangsInText(const UIDRef& item)
 {
 	return AnchoredInText(item);
+}
+
+UID KESItemSize::Anchor(const UIDRef& item)
+{
+	return AnchorOf(item);
 }
 
 UID KESItemSize::Spread(const UIDRef& item)

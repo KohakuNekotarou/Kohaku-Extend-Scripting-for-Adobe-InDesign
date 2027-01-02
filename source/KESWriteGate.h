@@ -42,8 +42,9 @@ public:
 		on - none for the caller's own items. @return "" or the refusal. */
 	virtual std::string BeforeMenuAction(const std::string& reference) = 0;
 
-	/** In front of db's close: what was changed in it is compared with its start before that goes with the document. */
-	virtual void BeforeClose(IDataBase* db) = 0;
+	/** In front of db's close: what was changed in it is compared with its start before that goes with the document.
+		@param discards IN the close says itself that nothing is to be saved (SaveOptions.NO). */
+	virtual void BeforeClose(IDataBase* db, bool discards) = 0;
 
 	/** In front of a script letting go of a start - document.kesTaskEnd(): that document's (only); app.kesTaskEnd(): nil. */
 	virtual void BeforeScriptLetsGo(IDataBase* only) = 0;
@@ -70,11 +71,17 @@ namespace KESWriteGate
 	std::string BeforeWrite(IDataBase* db);
 	std::string BeforeWriteAnywhere();
 	std::string BeforeMenuAction(const std::string& reference);
-	void BeforeClose(IDataBase* db);
+	void BeforeClose(IDataBase* db, bool discards);
 	void BeforeScriptLetsGo(IDataBase* only);
 	bool UntouchedSinceStart(IDataBase* db);
 	const char* OtherWayToTake();
 	std::string BeforeFile(const std::wstring& path);
+
+	/** While these stand, a script's writes go to documents a module of this plug-in opened for itself: no start is taken of them, and their
+		close is told to nobody. begins: one more, or one less; none: all of them over (a script's run begins). Main thread. */
+	void OwnWrites(bool begins);
+	void NoOwnWrites();
+	bool InOwnWrites();
 }
 
 #endif // __KESWriteGate_h__

@@ -16,7 +16,7 @@ plug-in's two prefixes (0x1EA800, 0x1EB700).
 
 ## ScriptIDs
 
-520 codes in version 0.5.5: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 113 not
+529 codes in version 0.6.0: 398 registered; 3 registered under an earlier name, to be applied for again with the new one; 122 not
 registered yet, to be applied for; 6 are InDesign's own. Where Adobe's registry already held a name, it recorded
 ours with _k or _kk added; InDesign matches the code, not the name, so scripts use the name in the third column.
 
@@ -32,6 +32,7 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `cKMl` | Object | kes caption line |  | Registered (2026-12-11) |  |
 | `cKMp` | Object | kes caption preference |  | Registered (2026-12-11) |  |
 | `cKMs` | Collection | kes caption lines |  | Registered (2026-12-11) |  |
+| `eKAP` | Method | kes place music | Page | Not registered yet |  |
 | `eKAm` | Method | kes play music | Application | Not registered yet |  |
 | `eKAs` | Method | kes play sound | Application | Not registered yet |  |
 | `eKAx` | Method | kes stop music | Application | Not registered yet |  |
@@ -264,9 +265,13 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `nKWz` | Enumerator | zigzag | kes shape name | Registered (2026-12-11) |  |
 | `none` | Enumerator | none |  | InDesign's own |  |
 | `norm` | Enumerator | normal |  | InDesign's own |  |
-| `pKAa` | Parameter | kes abc | kesPlayMusic | Not registered yet |  |
+| `pKAa` | Parameter | kes abc | kesPlayMusic, kesPlaceMusic | Not registered yet |  |
+| `pKAf` | Parameter | kes font | kesPlaceMusic | Not registered yet |  |
+| `pKAh` | Parameter | kes staff height | kesPlaceMusic | Not registered yet |  |
 | `pKAl` | Parameter | kes loop | kesPlayMusic | Not registered yet |  |
+| `pKAn` | Property | kes printed name | Page | Not registered yet |  |
 | `pKAp` | Property | kes music playing | Application | Not registered yet |  |
+| `pKAt` | Parameter | kes words | kesPlaceMusic | Not registered yet |  |
 | `pKAv` | Parameter | kes voice | kesPlayMusic | Not registered yet |  |
 | `pKAw` | Parameter | kes sound | kesPlaySound | Not registered yet |  |
 | `pKD1` | Property | kes x | PageItem | Registered (2026-12-11) |  |
@@ -325,6 +330,10 @@ InDesign reads an IDML or a snippet by these names, so one name must not stand f
 | `pKE2` | Parameter | kes first page | kesImportPDFComments | Not registered yet |  |
 | `pKE3` | Parameter | kes leave | kesRubyFromMarks | Not registered yet |  |
 | `pKE4` | Parameter | kes titles too | kesRubyFromMarks | Not registered yet |  |
+| `pKE5` | Parameter | kes spine too | kesShortBleeds | Not registered yet |  |
+| `pKE6` | Parameter | kes with layers | kesExportPDF | Not registered yet |  |
+| `pKE7` | Parameter | kes without layers | kesExportPDF | Not registered yet |  |
+| `pKE8` | Parameter | kes condition set | kesExportPDF | Not registered yet |  |
 | `pKEA` | Property | kes recent actions | Application | Not registered yet |  |
 | `pKEB` | Property | kes window bounds | Application | Not registered yet |  |
 | `pKED` | Parameter | kes preset | kesExportPDF | Not registered yet |  |

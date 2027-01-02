@@ -14,15 +14,23 @@
 #ifndef __KESBookOrder_h__
 #define __KESBookOrder_h__
 
+#include <string>
 #include <vector>
 
 class IDataBase;
+class IPMUnknown;
 
 namespace KESBookOrder
 {
 	/** The open documents that stand after db's document in an open book with automatic page numbers, each once, in the
 		document list's order; none for a document of no such book, or one never saved. Main thread. */
 	std::vector<IDataBase*> OpenAfter(IDataBase* db);
+
+	/** WHY A SCRIPT CANNOT WORK ON THIS OPEN BOOK, "" when it can: another of the same name was open before it. InDesign finds a book by
+		its name alone (measured 2026-12-31, two books called same.indb): the reference it gives for the second is the first's, and even
+		by its number the second has no chapters - so what was meant for it was read from, and written to, the other. Main thread.
+		@param book IN the book, as any interface of it. */
+	std::string HiddenByName(const IPMUnknown* book);
 }
 
 #endif // __KESBookOrder_h__

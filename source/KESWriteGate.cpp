@@ -22,8 +22,25 @@ IKESWriteGate* Gate()
 	return (host != nullptr) ? &host->WriteGate() : nullptr;
 }
 
+int gOwnWrites = 0;
+
 }	// anonymous namespace
 
+
+void KESWriteGate::OwnWrites(bool begins)
+{
+	gOwnWrites += begins ? 1 : (gOwnWrites > 0) ? -1 : 0;
+}
+
+void KESWriteGate::NoOwnWrites()
+{
+	gOwnWrites = 0;
+}
+
+bool KESWriteGate::InOwnWrites()
+{
+	return gOwnWrites > 0;
+}
 
 bool KESWriteGate::LazyCall()
 {
@@ -49,11 +66,11 @@ std::string KESWriteGate::BeforeMenuAction(const std::string& reference)
 	return (g != nullptr) ? g->BeforeMenuAction(reference) : std::string();
 }
 
-void KESWriteGate::BeforeClose(IDataBase* db)
+void KESWriteGate::BeforeClose(IDataBase* db, bool discards)
 {
 	IKESWriteGate* const g = Gate();
 	if (g != nullptr)
-		g->BeforeClose(db);
+		g->BeforeClose(db, discards);
 }
 
 void KESWriteGate::BeforeScriptLetsGo(IDataBase* only)

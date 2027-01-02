@@ -176,34 +176,6 @@ bool ReadFile(const IDFile& file, std::string& text, std::string& why)
 	return true;
 }
 
-/** The spread layer of the document's active layer on `spread` - where a new item goes (SDKLayoutHelper's
-	GetActiveSpreadLayerRef, as KIDMCPPdfShot has it). nil, and why, when there is none or it is locked. */
-UIDRef ActiveSpreadLayer(IDataBase* db, UID spreadUID, std::string& why)
-{
-	InterfacePtr<IDocument> document(db, db->GetRootUID(), UseDefaultIID());
-	InterfacePtr<ISpread> spread(db, spreadUID, UseDefaultIID());
-	Utils<ILayerUtils> layerUtils;
-	InterfacePtr<IDocumentLayer> layer((layerUtils.Exists() && document != nil) ? layerUtils->QueryDocumentActiveLayer(document) : nil);
-	if (spread == nil || layer == nil)
-	{
-		why = "the page's spread has no active layer to put the paths on";
-		return UIDRef(nil, kInvalidUID);
-	}
-	if (layer->IsLocked())
-	{
-		why = "the active layer is locked - unlock it, or make another layer active";
-		return UIDRef(nil, kInvalidUID);
-	}
-	int32 position = 0;
-	InterfacePtr<ISpreadLayer> spreadLayer(spread->QueryLayer(layer, &position, kFalse));
-	if (spreadLayer == nil)
-	{
-		why = "the active layer has no place on the page's spread";
-		return UIDRef(nil, kInvalidUID);
-	}
-	return ::GetUIDRef(spreadLayer);
-}
-
 /** How far a tree's shapes reach on the pasteboard: the box round every point of every knot (its handles too), and the shape
 	that stands farthest from where the SVG's own corner goes - the one named when the reach is out of all measure. */
 struct Reach
@@ -250,6 +222,21 @@ void Measure(const KESSvg::Node& node, const PMMatrix& toPasteboard, const PMPoi
 		Measure(node.children[i], toPasteboard, corner, reach);
 }
 
+/** Whether there is anything to fill: a straight line has no inside. SVG's fill is black where it says nothing, a line's too,
+	which shows on none - until the line is bent (kesBendAlong): a staff laid round a circle was a black disc. */
+bool HasInside(const Paths& paths)
+{
+	for (const Path& path : paths)
+	{
+		if (path.knots.size() > 2)
+			return true;
+		for (const Knot& k : path.knots)
+			if (k.in.x != k.at.x || k.in.y != k.at.y || k.out.x != k.at.x || k.out.y != k.at.y)
+				return true;
+	}
+	return false;
+}
+
 /** Makes the tree's items: each shape a path item, each group a group - then paints them all as the SVG says (PaintAll).
 	THE PAINT IS GIVEN BY VALUE, NOT BY SHAPE: one command for each value of each setting, to every shape that takes it (an
 	 icon set of 2,000 shapes in three colours is three fill commands, not 2,000 of each setting - every command costs InDesign
@@ -257,7 +244,8 @@ void Measure(const KESSvg::Node& node, const PMMatrix& toPasteboard, const PMPoi
 class Maker
 {
 public:
-	Maker(IDataBase* db, const PMMatrix& toPasteboard, const UIDRef& parent) : fDB(db), fToPasteboard(toPasteboard), fParent(parent) {}
+	Maker(IDataBase* db, const PMMatrix& toPasteboard, const UIDRef& parent, KESSvgPlace::Guests* guests)
+		: fDB(db), fToPasteboard(toPasteboard), fParent(parent), fGuests(guests) {}
 
 	/** The node's item - and the node's id kept as its name for PaintAll. (A group of one shape is that shape: its own id first.) */
 	UIDRef Make(const KESSvg::Node& node, std::string& why)
@@ -280,6 +268,8 @@ public:
 				return child;
 			children.Append(child.GetUID());
 		}
+		if (fGuests != nil)
+			fGuests->Join(node.id, children);
 		if (children.Length() == 0)
 		{
 			why = "the SVG draws nothing InDesign can hold";
@@ -449,7 +439,7 @@ private:
 			if (KESFormulaPath::WriteItemPaths(made, inner, why) != kSuccess)
 				return none;
 		}
-		if (!Keep(made, node.style, why))
+		if (!Keep(made, node.style, node.paths, why))
 			return none;
 		return made;
 	}
@@ -482,11 +472,11 @@ private:
 	}
 
 	/** A shape's paint kept for PaintAll: its colours made (or found) now, its settings as the commands take them. */
-	bool Keep(const UIDRef& item, const KESSvg::Style& style, std::string& why)
+	bool Keep(const UIDRef& item, const KESSvg::Style& style, const Paths& paths, std::string& why)
 	{
 		Wanted wanted;
 		wanted.item = item.GetUID();
-		wanted.fill = Swatch(style.fill);
+		wanted.fill = Swatch(HasInside(paths) ? style.fill : KESSvg::Paint());
 		wanted.stroke = Swatch(style.stroke);
 		if (wanted.fill == kInvalidUID || wanted.stroke == kInvalidUID)
 		{
@@ -565,6 +555,7 @@ private:
 	IDataBase*			fDB;
 	PMMatrix			fToPasteboard;
 	UIDRef				fParent;
+	KESSvgPlace::Guests*	fGuests;
 	std::map<int, UID>	fColours;
 	std::vector<Wanted>	fWanted;
 	std::map<UID, std::string>	fNames;			// an item made -> the id the SVG gives its shape or group
@@ -634,9 +625,40 @@ bool LinkedFile(const UIDRef& item, IDFile& file, std::string& why)
 	return true;
 }
 
-/** The one undo step the items are made in, named - nil with why when it is not begun.
-	Commands under a set global error end in protective shutdown (CmdUtils.h), so no step is begun under one. */
-IAbortableCmdSeq* Begin(const char* name, std::string& why)
+}	// namespace
+
+
+/* ActiveSpreadLayer - the way of SDKLayoutHelper's GetActiveSpreadLayerRef, as KIDMCPPdfShot has it. */
+UIDRef KESSvgPlace::ActiveSpreadLayer(IDataBase* db, UID spreadUID, std::string& why)
+{
+	InterfacePtr<IDocument> document(db, db->GetRootUID(), UseDefaultIID());
+	InterfacePtr<ISpread> spread(db, spreadUID, UseDefaultIID());
+	Utils<ILayerUtils> layerUtils;
+	InterfacePtr<IDocumentLayer> layer((layerUtils.Exists() && document != nil) ? layerUtils->QueryDocumentActiveLayer(document) : nil);
+	if (spread == nil || layer == nil)
+	{
+		why = "the page's spread has no active layer to put anything on";
+		return UIDRef(nil, kInvalidUID);
+	}
+	if (layer->IsLocked())
+	{
+		why = "the active layer is locked - unlock it, or make another layer active";
+		return UIDRef(nil, kInvalidUID);
+	}
+	int32 position = 0;
+	InterfacePtr<ISpreadLayer> spreadLayer(spread->QueryLayer(layer, &position, kFalse));
+	if (spreadLayer == nil)
+	{
+		why = "the active layer has no place on the page's spread";
+		return UIDRef(nil, kInvalidUID);
+	}
+	return ::GetUIDRef(spreadLayer);
+}
+
+
+/* Begin
+   Commands under a set global error end in protective shutdown (CmdUtils.h), so no step is begun under one. */
+IAbortableCmdSeq* KESSvgPlace::Begin(const char* name, std::string& why)
 {
 	if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess)
 	{
@@ -655,10 +677,8 @@ IAbortableCmdSeq* Begin(const char* name, std::string& why)
 	return sequence;
 }
 
-}	// namespace
 
-
-UIDRef KESSvgPlace::Make(const KESSvg::Node& root, const PMMatrix& toPasteboard, const UIDRef& parentLayer, std::string& why)
+UIDRef KESSvgPlace::Make(const KESSvg::Node& root, const PMMatrix& toPasteboard, const UIDRef& parentLayer, std::string& why, Guests* guests)
 {
 	// NOTHING IS MADE OUT OF ALL MEASURE - the limit of every path this plug-in writes (KESItemSize::PathOutOfMeasure:
 	//  InDesign's largest page side past the spread, or a point that is no number). An SVG may stand a shape 1e14 of its units
@@ -678,11 +698,37 @@ UIDRef KESSvgPlace::Make(const KESSvg::Node& root, const PMMatrix& toPasteboard,
 			return UIDRef(nil, kInvalidUID);
 		}
 	}
-	Maker maker(parentLayer.GetDataBase(), toPasteboard, parentLayer);
+	Maker maker(parentLayer.GetDataBase(), toPasteboard, parentLayer, guests);
 	const UIDRef made = maker.Make(root, why);
 	if (made.GetDataBase() == nil || maker.PaintAll(why) != kSuccess)
 		return UIDRef(nil, kInvalidUID);
 	return made;
+}
+
+
+/* OriginGiven */
+ErrorCode KESSvgPlace::OriginGiven(const UIDRef& page, const char* what, IScriptRequestData* data, IScript* script, PMPoint& at, std::string& why)
+{
+	ScriptData given;
+	if (data->ExtractRequestData(p_KESSvgOrigin, given) != kSuccess || given.IsEmpty())
+		return kSuccess;
+	PMPoint zero;
+	if (!KESItemSize::RulersZero(page, zero, why))
+		return kFailure;
+	ScriptListData pair;
+	double xy[2] = { 0.0, 0.0 };
+	const double ux = KESFormulaPath::PointsPerUnit(data, script, ScriptData::kXCoordinate);
+	const double uy = KESFormulaPath::PointsPerUnit(data, script, ScriptData::kYCoordinate);
+	if (given.GetType() != ScriptData::s_list || given.GetList(pair) != kSuccess || pair.size() != 2
+		|| !KESFormulaPath::Points(pair[0], ux, ScriptData::kXCoordinate, data, script, xy[0])
+		|| !KESFormulaPath::Points(pair[1], uy, ScriptData::kYCoordinate, data, script, xy[1])
+		|| !(std::fabs(xy[0]) <= 1.0e6 && std::fabs(xy[1]) <= 1.0e6))
+	{
+		why = "the origin is where " + std::string(what) + "'s top-left goes: [x, y] as the rulers give it, in the script's units (strings such as \"20mm\" too)";
+		return kInvalidParameterError;
+	}
+	at = PMPoint(zero.X() + xy[0], zero.Y() + xy[1]);
+	return kSuccess;
 }
 
 
@@ -715,9 +761,6 @@ ErrorCode KESSvgPlace::Place(const ScriptID& methodID, IScriptRequestData* data,
 	}
 
 	// Where the viewport's top-left goes: [x, y] as the rulers give it, or the page's own top-left.
-	PMPoint zero;
-	if (!KESItemSize::RulersZero(page, zero, why))
-		return kFailure;
 	InterfacePtr<IGeometry> pageGeometry(page, UseDefaultIID());
 	if (pageGeometry == nil)
 	{
@@ -727,25 +770,9 @@ ErrorCode KESSvgPlace::Place(const ScriptID& methodID, IScriptRequestData* data,
 	const PMRect pageBox = pageGeometry->GetPathBoundingBox();
 	PMPoint at(pageBox.Left(), pageBox.Top());
 	::InnerToPasteboardMatrix(pageGeometry).Transform(&at);
-	{
-		ScriptData given;
-		if (data->ExtractRequestData(p_KESSvgOrigin, given) == kSuccess && !given.IsEmpty())
-		{
-			ScriptListData pair;
-			double xy[2] = { 0.0, 0.0 };
-			const double ux = KESFormulaPath::PointsPerUnit(data, script, ScriptData::kXCoordinate);
-			const double uy = KESFormulaPath::PointsPerUnit(data, script, ScriptData::kYCoordinate);
-			if (given.GetType() != ScriptData::s_list || given.GetList(pair) != kSuccess || pair.size() != 2
-				|| !KESFormulaPath::Points(pair[0], ux, ScriptData::kXCoordinate, data, script, xy[0])
-				|| !KESFormulaPath::Points(pair[1], uy, ScriptData::kYCoordinate, data, script, xy[1])
-				|| !(std::fabs(xy[0]) <= 1.0e6 && std::fabs(xy[1]) <= 1.0e6))
-			{
-				why = "the origin is where the SVG's top-left goes: [x, y] as the rulers give it, in the script's units (strings such as \"20mm\" too)";
-				return kInvalidParameterError;
-			}
-			at = PMPoint(zero.X() + xy[0], zero.Y() + xy[1]);
-		}
-	}
+	const ErrorCode placed = OriginGiven(page, "the SVG", data, script, at, why);
+	if (placed != kSuccess)
+		return placed;
 
 	std::string layerWhy;
 	const UIDRef layer = ActiveSpreadLayer(db, pageHierarchy->GetSpreadUID(), layerWhy);

@@ -64,8 +64,8 @@ namespace KESTextRead
 
 	/** What an invisible character of a story is - "footnote reference", "page number, auto text or text variable",
 		"anchored object" - or nil for a character that is text (or a tab or a paragraph break, which the text shows).
-		The text this file hands out shows such a character as one "?" (a table as "#", an anchored object as U+FFFC) to
-		keep every position exact; this is how a report says which one came or went (KIDMCPCallValues, 2026-10-13). */
+		The text this file hands out has one character for it (AsRead), to keep every position exact; this is how a report says
+		which one came or went (KIDMCPCallValues, 2026-10-13). */
 	const char* InvisibleName(int32 cp);
 
 	/** What an invisible character at `at` stands for, by what the text OWNS at that position (IItemStrand) - or

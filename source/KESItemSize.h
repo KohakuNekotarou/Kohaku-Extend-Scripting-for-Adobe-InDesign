@@ -79,6 +79,9 @@ namespace KESItemSize
 		anchored group put elsewhere made the group larger than its frame and the text overset (measured 2026-12-13). */
 	bool HangsInText(const UIDRef& item);
 
+	/** The anchor it hangs from - a kInlineBoss: its own, or that of the group it is in; kInvalidUID for one that hangs in no text. */
+	UID Anchor(const UIDRef& item);
+
 	/** The spread (or parent spread) the item stands on, an item in text by the frame its anchor is composed into; kInvalidUID
 		for one in overset text. */
 	UID Spread(const UIDRef& item);

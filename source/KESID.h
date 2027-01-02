@@ -224,8 +224,15 @@ DECLARE_PMID(kScriptInfoIDSpace, kKESPlayMusicMethodScriptElement, kKESPrefix + 
 DECLARE_PMID(kScriptInfoIDSpace, kKESStopMusicMethodScriptElement, kKESPrefix + 33)	// app.kesStopMusic()
 DECLARE_PMID(kScriptInfoIDSpace, kKESPlaySoundMethodScriptElement, kKESPrefix + 34)	// app.kesPlaySound()
 DECLARE_PMID(kScriptInfoIDSpace, kKESMusicPlayingPropertyScriptElement, kKESPrefix + 35)	// app.kesMusicPlaying
+DECLARE_PMID(kScriptInfoIDSpace, kKESReadOfficeMethodScriptElement, kKESPrefix + 36)	// app.kesReadOffice() (KESOfficeAsk)
+DECLARE_PMID(kScriptInfoIDSpace, kKESRubyMarksMethodScriptElement, kKESPrefix + 37)	// story / document / text .kesRubyMarks() (KESRubyMarks)
+DECLARE_PMID(kScriptInfoIDSpace, kKESRubyFromMarksMethodScriptElement, kKESPrefix + 38)	// story / document / text .kesRubyFromMarks()
+DECLARE_PMID(kScriptInfoIDSpace, kKESPageBoundsMethodScriptElement, kKESPrefix + 39)	// pageItem.kesPageBounds() (KESPagePlace)
+DECLARE_PMID(kScriptInfoIDSpace, kKESSetPageBoundsMethodScriptElement, kKESPrefix + 40)	// pageItem.kesSetPageBounds()
 // (+ 23 is free)
-// next free ScriptInfoID: kKESPrefix + 36 (to + 255: both halves' - the UI half declares none)
+DECLARE_PMID(kScriptInfoIDSpace, kKESPlaceMusicMethodScriptElement, kKESPrefix + 41)	// page.kesPlaceMusic() (KESMusicScore)
+DECLARE_PMID(kScriptInfoIDSpace, kKESPrintedNamePropertyScriptElement, kKESPrefix + 42)	// page.kesPrintedName (KESVerifyShared)
+// next free ScriptInfoID: kKESPrefix + 43 (to + 255: both halves' - the UI half declares none)
 
 // app.kesTaskStart() / document.kesTaskStart() - takes the task-start copy (KESScriptingDefs.h says why it is a method).
 DECLARE_PMID(kScriptInfoIDSpace, kKESTaskStartMethodScriptElement, kKESOldBand1Prefix + 10)

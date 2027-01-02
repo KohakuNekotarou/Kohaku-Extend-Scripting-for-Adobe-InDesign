@@ -14,6 +14,7 @@
 #include "IGraphicAttributeUtils.h"		// fill, stroke, non-printing
 #include "IGraphicStyleDescriptor.h"
 #include "IHierarchy.h"
+#include "IMasterSpread.h"
 #include "IMasterSpreadList.h"
 #include "IPageItemTypeUtils.h"			// IsGroup, IsGraphic
 #include "IPageItemVisibilityFacade.h"
@@ -35,6 +36,7 @@
 
 #include "KESPageBleed.h"
 #include "KESRust.h"
+#include "KESScriptingDefs.h"
 #include "KESShortBleed.h"
 #include "kid/kid_spatial.h"
 
@@ -186,14 +188,18 @@ void AskUnder(IDataBase* db, UID uid, Asked& out, int depth)
 		AskUnder(db, group->GetChildUID(i), out, depth + 1);
 }
 
-void AskOfSpread(IDataBase* db, UID spreadUID, Asked& out)
+/** @param spineToo the spine side of a page that stands alone is asked as well: folded and not cut, and white in the bleed of a PDF of
+	single pages. (Not of a parent page: what runs over its spine shows on the page beside.) */
+void AskOfSpread(IDataBase* db, UID spreadUID, bool spineToo, Asked& out)
 {
 	InterfacePtr<ISpread> spread(db, spreadUID, UseDefaultIID());
 	InterfacePtr<IHierarchy> layers(spread, UseDefaultIID());
 	if (spread == nil || layers == nil)
 		return;
+	InterfacePtr<IMasterSpread> parent(spread, UseDefaultIID());
+	const bool spineAsked = spineToo && spread->GetNumPages() == 1 && parent == nil;
 	bool any = false;
-	std::vector<PageType> hands;
+	std::vector<PageType> hands;		// (kUnisexPage for one whose every side is asked)
 	InterfacePtr<IPageList> pages(db, db->GetRootUID(), UseDefaultIID());
 	for (int32 i = 0; i < spread->GetNumPages(); ++i)
 	{
@@ -201,7 +207,7 @@ void AskOfSpread(IDataBase* db, UID spreadUID, Asked& out)
 		const UID pageUID = spread->GetNthPageUID(i);
 		KESPageBleed::Edges bleed = KESPageBleed::Round(db, pageUID, trim);
 		// (a page that stands alone - the first of a facing document - has a bleed set at its spine too, but nothing is trimmed there)
-		const PageType hand = (pages != nil) ? pages->GetPageType(pageUID) : kUnisexPage;
+		const PageType hand = (pages != nil && !spineAsked) ? pages->GetPageType(pageUID) : kUnisexPage;
 		if (hand == kLeftPage)
 			bleed.fRight = 0;
 		else if (hand == kRightPage)
@@ -273,11 +279,14 @@ ErrorCode KESShortBleed::Find(ScriptID methodID, IScriptRequestData* data, IScri
 		why = "this is no document and no spread";
 		return kFailure;
 	}
+	ScriptData too;
+	bool16 flag = kFalse;
+	const bool spineToo = data->ExtractRequestData(p_KESSpineToo, too) == kSuccess && too.GetBoolean(&flag) == kSuccess && flag != kFalse;
 	ScriptListData list;
 	for (size_t s = 0; s < spreads.size(); ++s)
 	{
 		Asked asked;
-		AskOfSpread(db, spreads[s], asked);
+		AskOfSpread(db, spreads[s], spineToo, asked);
 		if (asked.fItems.empty())
 			continue;
 		KESRust::Answer answer(::kid_spatial_short_bleeds(&asked.fRects[0], &asked.fSides[0], asked.fItems.size(), &asked.fPages[0],

@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+class IDataBase;
 class IScript;
 class IScriptRequestData;
 class ITextModel;
@@ -43,6 +44,16 @@ namespace KESCaret
 		on, the box selecting it highlights there (the carets at its ends on that line, Line's road), in the rulers' coordinates as
 		geometricBounds is written. kFailure with why when the object is not text. */
 	ErrorCode LineBoxes(IScriptRequestData* data, IScript* script, std::string& why);
+
+	/** A line as LineBoxes boxes it, turned as it is: the caret before its first character (top, bottom), then the caret after its last
+		(bottom, top) - x then y of each, on the pasteboard. */
+	struct LineCorners
+	{
+		double	fAt[8];
+	};
+
+	/** The lines laid out in one text frame, a spline. COMPOSES NOTHING: it ends where the frame's text still waits for composition. */
+	void LinesIn(IDataBase* db, UID frame, std::vector<LineCorners>& out);
 
 	/** Where one character stands (2026-11-12, for text.kesStyleEach's line, col, v, x and y). */
 	struct Standing

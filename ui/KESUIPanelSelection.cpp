@@ -13,11 +13,15 @@
 // Interface includes:
 #include "IActiveContext.h"
 #include "IApplication.h"
+#include "IColorGroupList.h"
 #include "IControlView.h"
 #include "IDocument.h"
+#include "IListBoxController.h"
+#include "IListControlData.h"
 #include "IPanelControlData.h"
 #include "IPanelMgr.h"
 #include "ISession.h"
+#include "ISwatchList.h"
 #include "ITreeViewController.h"
 #include "ITreeViewHierarchyAdapter.h"
 #include "ITreeViewMgr.h"
@@ -87,14 +91,64 @@ namespace
 		return nil;
 	}
 
-	/** The panel's tree while the panel is shown; nil when it is not. */
-	IControlView* ShownTree(const PanelOf& p)
+	/** The first widget on screen under view (itself too) with either ID. */
+	IControlView* FindShown(IControlView* view, uint32 one, uint32 other, int32 depth)
+	{
+		if (view == nil || depth > 24 || !view->IsVisible())
+			return nil;
+		const uint32 id = view->GetWidgetID().Get();
+		if (id == one || id == other)
+			return view;
+		InterfacePtr<IPanelControlData> children(view, UseDefaultIID());
+		for (int32 i = 0; children != nil && i < children->Length(); ++i)
+		{
+			IControlView* const found = FindShown(children->GetWidget(i), one, other, depth + 1);
+			if (found != nil)
+				return found;
+		}
+		return nil;
+	}
+
+	IControlView* VisiblePanel(const PanelOf& p)
 	{
 		InterfacePtr<IApplication> app(GetExecutionContextSession()->QueryApplication());
 		InterfacePtr<IPanelMgr> panelMgr(app != nil ? app->QueryPanelManager() : nil);
-		IControlView* const panel = (panelMgr != nil) ? panelMgr->GetVisiblePanel(WidgetID(p.fPanel)) : nil;
+		return (panelMgr != nil) ? panelMgr->GetVisiblePanel(WidgetID(p.fPanel)) : nil;
+	}
+
+	/** The Swatches panel's thumbnails, small or large, while it shows them in place of a list. */
+	IControlView* ShownThumbnails(int32 panel)
+	{
+		return panel == KESPanelSelection::kSwatches ? FindShown(VisiblePanel(kPanels[panel]), kSwatchGridWidgetID, kLargeSwatchGridWidgetID, 0) : nil;
+	}
+
+	/** A document's swatches as the thumbnails stand: the one at a place there is the one at it here. Beside color groups, or with some
+		kinds filtered out, they do not stand so - nil, and why. */
+	ISwatchList* QueryInThumbnailOrder(IDataBase* db, IControlView* thumbnails, std::string& why)
+	{
+		InterfacePtr<IDocument> doc(db, db->GetRootUID(), UseDefaultIID());
+		InterfacePtr<ISwatchList> list(doc != nil ? doc->GetDocWorkSpace() : UIDRef(nil, kInvalidUID), UseDefaultIID());
+		InterfacePtr<IColorGroupList> groups(list, UseDefaultIID());
+		InterfacePtr<IListControlData> shown(thumbnails, UseDefaultIID());
+		if (list == nil || groups == nil || shown == nil || groups->CountColorGroups() > 1 || shown->Length() != list->GetNumVisibleSwatches())
+		{
+			why = "the Swatches panel shows thumbnails, beside color groups or of some kinds of swatch alone, and which swatch one of them is cannot be told - "
+				  "its Large List can: app.menuActions.itemByID(16396).invoke()";
+			return nil;
+		}
+		return list.forget();
+	}
+
+	/** The panel's tree while the panel is shown; nil when it is not. Of two - the Swatches panel has one for each size of its list - the
+		one on screen. */
+	IControlView* ShownTree(const PanelOf& p)
+	{
+		IControlView* const panel = VisiblePanel(p);
 		if (panel == nil)
 			return nil;
+		IControlView* const onScreen = (p.fTree != 0) ? FindShown(panel, p.fTree, p.fTree, 0) : nil;
+		if (onScreen != nil)
+			return onScreen;
 		IControlView* const named = (p.fTree != 0) ? FindTree(panel, p.fTree, 0) : nil;
 		return (named != nil) ? named : FindTree(panel, 0, 0);
 	}
@@ -199,6 +253,19 @@ bool KESUIPanelSelection::Read(IDataBase* db, int32 panel, std::vector<UID>& out
 	//  lesson), and the panels show the front document's objects.
 	if (FrontDataBase() != db)
 		return false;
+	if (IControlView* const thumbnails = ShownThumbnails(panel))
+	{
+		InterfacePtr<IListBoxController> box(thumbnails, UseDefaultIID());
+		K2Vector<int32> lit;
+		if (box != nil)
+			box->GetSelected(lit);
+		if (lit.size() == 0)
+			return box != nil;
+		InterfacePtr<ISwatchList> list(QueryInThumbnailOrder(db, thumbnails, why));
+		for (int32 i = 0; list != nil && i < lit.size(); ++i)
+			outRows.push_back(list->GetNthVisibleSwatch(lit[i]).GetUID());
+		return list != nil;
+	}
 	IControlView* const tree = ShownTree(p);
 	InterfacePtr<ITreeViewController> controller(tree, UseDefaultIID());
 	InterfacePtr<ITreeViewHierarchyAdapter> adapter(tree, UseDefaultIID());
@@ -262,6 +329,30 @@ bool KESUIPanelSelection::Select(IDataBase* db, int32 panel, const std::vector<U
 	// Shown first, as Window > ... shows it. The keyboard is left where it is.
 	if (!panelMgr->IsPanelWithWidgetIDShown(WidgetID(p.fPanel)))
 		panelMgr->ShowPanelByWidgetID(WidgetID(p.fPanel), kFalse);
+	if (IControlView* const thumbnails = ShownThumbnails(panel))
+	{
+		InterfacePtr<IListBoxController> box(thumbnails, UseDefaultIID());
+		InterfacePtr<ISwatchList> list(QueryInThumbnailOrder(db, thumbnails, why));
+		if (box == nil || list == nil)
+			return false;
+		std::vector<int32> places;
+		for (size_t i = 0; i < rows.size(); ++i)
+		{
+			places.push_back(list->VisibleSwatchLocation(rows[i]));
+			if (places[i] < 0)
+			{
+				why = "the one at " + std::to_string(i) + " (from 0) is not in the Swatches panel";
+				return false;
+			}
+		}
+		// (not told, as the rows below are not)
+		box->DeselectAll(kTrue, kFalse);
+		for (size_t i = 0; i < places.size(); ++i)
+			box->Select(places[i], kTrue, kFalse);
+		if (!places.empty())
+			box->ScrollItemIntoView(places[0]);
+		return true;
+	}
 	IControlView* const tree = ShownTree(p);
 	InterfacePtr<ITreeViewController> controller(tree, UseDefaultIID());
 	InterfacePtr<ITreeViewHierarchyAdapter> adapter(tree, UseDefaultIID());

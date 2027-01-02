@@ -127,8 +127,8 @@ static ENTRIES: &[Entry] = &[
         name: "File",
         note: concat!(
             "A file, with open/read/readln/write/close/remove/copy. THE ENCODING IS SETTABLE - measured ",
-            "SHIFT_JIS, UTF-16 and BINARY - which tagged text and data merge need, since neither ",
-            "can be UTF-8.",
+            "SHIFT_JIS, UTF-16 and BINARY - which tagged text needs, since it cannot be UTF-8. A data ",
+            "merge reads UTF-8, with a BOM and without, and UTF-16 (measured 2026-12-30, 21.6).",
         ),
     },
     Entry {

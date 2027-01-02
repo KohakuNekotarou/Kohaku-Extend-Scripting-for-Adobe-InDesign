@@ -19,21 +19,29 @@
 #include "VCPlugInHeaders.h"
 
 // ----- Interfaces -----
+#include "ICommand.h"
 #include "IDataBase.h"
+#include "IDocument.h"					// GetUndoSupport - a document InDesign opened for itself
 #include "IDocumentSignalData.h"		// the document six
 #include "isignalmgr.h"					// lower case, as the SDK ships it
+#include "ISysFileData.h"				// the file a save under a name writes (BeforeCommand)
 
 // ----- Implementation -----
 #include "CResponder.h"
 #include "CServiceProvider.h"
+#include "ErrorUtils.h"					// a save that failed
 #include "IDThreadingPrimitives.h"		// IsMainThreadDomain - a document's own signals are taken on the main thread only
 #include "K2Vector.h"
+#include "PersistUtils.h"				// ::GetClass
+#include "UIDList.h"
 #include "UIDRef.h"
 
 // ----- Signal IDs -----
 #include "DocFrameworkID.h"				// kBefore/After/FailedExportSignalResponderService
 #include "DocumentID.h"					// the document six
 #include "ScriptingID.h"				// kBefore/AfterRunScriptSignalResponderService
+
+#include <windows.h>					// GetFileAttributesExW - the file a save writes over
 
 #include <atomic>
 #include <cstring>					// _stricmp
@@ -49,6 +57,7 @@
 #include "KESCmdWatch.h"				// ClearTouched - see the close case below for why it is called from here
 #include "KESValuesToolShared.h"	// TaskForget - the task start's values go with their document
 #include "KESIndex.h"		// Forget - a document's index goes with it (2026-11-17)
+#include "KESKeptText.h"
 #include "KESTextFoci.h"		// ForgetDocument - text_focus's marks go with their document (2026-10-28)
 #include "KESTrial.h"		// NoteClosing - a trial's step is ended, not aborted, once a document closes in it (2026-10-28)
 #include "KESTextEvents.h"	// Attach / Forget - kesAfterTextChange's observer on each document (2026-11-03)
@@ -67,6 +76,9 @@ std::atomic<size_t> gDocumentChanges(0);
 
 /** How many Quiet guards are alive. A COUNT, NOT A FLAG - see KESDocWatch::Quiet. */
 std::atomic<int> gQuiet(0);
+
+/** The size of the file the last save under a name wrote over (WroteOver). Main thread only. */
+unsigned long long gWroteOver = 0;
 
 /** Tells the host's listener, where there is a host. */
 void Tell(KESDocWatch::Moment moment, ISignalMgr* signalMgr)
@@ -87,6 +99,7 @@ std::string gCopyPath;				///< the file being written, UTF-8; empty when none is
 IDataBase* gCopyDb = nil;			///< the copy, open - compared, never followed
 bool gCopyClosing = false;			///< its close has begun: the after-close signal names no document
 int gCopyScripts = 0;				///< the scripts begun since the copy was asked for, and not ended
+KESDocWatch::Copy gCopy;			///< the copy asked for last (CopyWritten)
 
 void LetGoOfTheCopy()
 {
@@ -108,6 +121,9 @@ bool IsCopyBeingWritten(const ServiceID& id, ISignalMgr* signalMgr)
 			InterfacePtr<IDocumentSignalData> data(signalMgr, UseDefaultIID());
 			LetGoOfTheCopy();
 			gCopyPath = (data != nil) ? FileUtils::SysFileToPMString(data->GetFile()).GetUTF8String() : std::string();
+			gCopy.fOf = DocNameFrom(signalMgr);
+			gCopy.fDoc = DataBaseFrom(signalMgr);
+			gCopy.fFile = gCopyPath;
 			return false;
 		}
 		case kAfterSaveACopyDocSignalResponderService:
@@ -163,6 +179,15 @@ void Count()
 		++gDocumentChanges;
 }
 
+/** One InDesign opened for itself, hidden, to draw a placed .indd: its undo is partial. A step it came in is taken back as any other - it was
+	not when the script then failed, and half a sheet of placed labels stood. (Its closing is counted: an abort is not to reach into a database
+	that is gone.) */
+bool OpenedForAPlacedFile(IDataBase* db)
+{
+	InterfacePtr<IDocument> doc(db, (db != nil) ? db->GetRootUID() : kInvalidUID, UseDefaultIID());
+	return doc != nil && doc->GetUndoSupport() != IDocument::kFullUndoSupport;
+}
+
 } // anonymous namespace
 
 
@@ -212,7 +237,10 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 			//  read as touched. ClearTouched takes the watch's own lock - the one part of
 			//  the close case below that is safe off the main thread, and the only one a background copy has anything in.
 			if (id == kBeforeCloseDocSignalResponderService)
+			{
 				KESCmdWatch::ClearTouched(DataBaseFrom(signalMgr));
+				KESCmdWatch::LetGoOf(DataBaseFrom(signalMgr));
+			}
 			return;
 		}
 
@@ -238,7 +266,8 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 			case kAfterOpenDocSignalResponderService:
 				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), false);
 				Tell(KESDocWatch::kAfterOpen, signalMgr);
-				Count();
+				if (!OpenedForAPlacedFile(DataBaseFrom(signalMgr)))
+					Count();
 				KESTextEvents::Attach(DataBaseFrom(signalMgr));
 				KESCommandEvents::Attach(DataBaseFrom(signalMgr));
 				break;
@@ -272,9 +301,11 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				// And text_focus's marks on it (2026-10-28, KESTextFoci): let go while the document still stands - a focus
 				//  is removed from its story's manager and released, which needs the story there.
 				KESTextFoci::ForgetDocument(closing);
+				// And the text objects a script holds (2026-12-30, KESKeptText): held on the document's text, let go with it.
+				KESKeptText::Forget(closing);
 				// And a trial's open step (2026-10-28, KESTrial): a document closing inside it means the step is ended, not
 				//  aborted - told here, because an address compared afterwards cannot tell (a revert reopens at once).
-				KESTrial::NoteClosing(name);
+				KESTrial::NoteClosing(name, closing);
 				// And kesAfterTextChange's observer and counters (2026-11-03, KESTextEvents): detached while the document
 				//  stands, and the address let go - a listener running now is told nothing more of this document.
 				KESTextEvents::Forget(closing);
@@ -287,6 +318,7 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 
 				// Last: what is built on top takes the closing document's name for the record, while it can still be had.
 				Tell(KESDocWatch::kClosingLast, signalMgr);
+				KESCmdWatch::LetGoOf(closing);
 				Count();
 				break;
 			}
@@ -300,6 +332,9 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				break;
 
 			case kAfterSaveDocSignalResponderService:
+				// (Sent for a save that failed too - a file that cannot be written: its error is still standing, and the document still modified.)
+				if (ErrorUtils::PMGetGlobalErrorCode() != kSuccess && DataBaseFrom(signalMgr) != nil && DataBaseFrom(signalMgr)->IsModified())
+					break;
 				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), true);	// (ChangedSinceSaved counts from here)
 				Tell(KESDocWatch::kAfterSave, signalMgr);
 				Count();
@@ -309,6 +344,12 @@ void KESDocWatchResponder::Respond(ISignalMgr* signalMgr)
 				KESCmdWatch::NoteSavePoint(DataBaseFrom(signalMgr), true);
 				Tell(KESDocWatch::kAfterSaveAs, signalMgr);
 				Count();
+				break;
+
+			case kAfterSaveACopyDocSignalResponderService:
+				if (IDThreading::IsMainThreadDomain())
+					Tell(KESDocWatch::kAfterSaveACopy, signalMgr);
+				gCopy = KESDocWatch::Copy();
 				break;
 
 			// Export, including the failure - which nothing else reports.
@@ -434,6 +475,46 @@ void KESDocWatchServiceProvider::GetServiceIDs(K2Vector<ServiceID>& serviceIDs)
 size_t KESDocWatch::Mark()
 {
 	return gDocumentChanges.load();
+}
+
+void KESDocWatch::CountUnseen()
+{
+	++gDocumentChanges;
+}
+
+unsigned long long KESDocWatch::WroteOver()
+{
+	return gWroteOver;
+}
+
+const KESDocWatch::Copy& KESDocWatch::CopyWritten()
+{
+	return gCopy;
+}
+
+void KESDocWatch::BeforeCommand(ICommand* cmd)
+{
+	// (Between a Save a Copy's signals the copy is saved too: that command names a file of its own, and has no saved-as told of it.)
+	if (cmd == nil || ::GetClass(cmd) != kSaveAsDocCmdBoss)
+		return;
+	gWroteOver = 0;
+	InterfacePtr<ISysFileData> data(cmd, IID_ISYSFILEDATA);
+	if (data == nil)
+		return;
+	const IDFile target = data->GetSysFile();
+	const UIDList* const items = cmd->GetItemList();
+	IDataBase* const db = (items != nil) ? items->GetDataBase() : nil;
+	const IDFile* const own = (db != nil) ? db->GetSysFile() : nil;
+	if (own != nil && ::_stricmp(FileUtils::SysFileToPMString(*own).GetUTF8String().c_str(), FileUtils::SysFileToPMString(target).GetUTF8String().c_str()) == 0)
+		return;
+	WIN32_FILE_ATTRIBUTE_DATA there;
+	if (::GetFileAttributesExW(KESImageExport::WideOf(target).c_str(), GetFileExInfoStandard, &there) && (there.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+	{
+		gWroteOver = (static_cast<unsigned long long>(there.nFileSizeHigh) << 32) | there.nFileSizeLow;
+		IKESHost* const host = KESHost::Get();
+		if (host != nullptr)
+			host->Documents().SavesOver(target);
+	}
 }
 
 bool KESDocWatch::DocumentsChangedSince(size_t sinceMark)

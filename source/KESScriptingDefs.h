@@ -471,6 +471,8 @@ enum KESScriptMembers
 	e_KESItemsLeaving			= 'eKEl',	// l=leaving - document.kesItemsLeaving([edge][, outsideToo][, stroke])
 	e_KESDuplicateItems			= 'eKEd',	// d=duplicates - document.kesDuplicateItems([tolerance])
 	e_KESShortBleeds			= 'eKEb',	// b=bleed - document.kesShortBleeds() (KESShortBleed)
+	e_KESPageBounds				= 'eKEB',	// B=Bounds - pageItem.kesPageBounds([page]) (KESPagePlace); its page is p_KESOverridePage
+	e_KESSetPageBounds			= 'eKES',	// S=Set - pageItem.kesSetPageBounds(bounds[, page]); its bounds are p_KESPixelBounds
 	e_KESCheckReferences		= 'eKEC',	// C=Check - book / document.kesCheckReferences() (KESCheckReferences)
 	e_KESUpdateReferences		= 'eKEU',	// U=Update - book / document.kesUpdateReferences()
 	e_KESWithViewsHeld			= 'eKEh',	// h=held - app.kesWithViewsHeld(job); its argument is p_KESJob
@@ -661,6 +663,13 @@ enum KESScriptMembers
 	e_KESReadPDF				= 'eKEP',	// P=Pdf - app.kesReadPDF(file, question, [pages], [password])
 	p_KESPDFQuestion			= 'pKEq',	// q=question - it (an argument, "kes question")
 	p_KESPDFPassword			= 'pKEZ',	// Z=what the file is sealed with - it (an argument, "kes password")
+	// What is in a Word, Excel or PowerPoint file (KESOfficeAsk), tag E. Its arguments are app.kesReadPDF's.
+	e_KESReadOffice				= 'eKEO',	// O=Office - app.kesReadOffice(file, question)
+	// A manuscript's ruby marks (KESRubyMarks), tag E.
+	e_KESRubyMarks				= 'eKER',	// R=Ruby - story / document / text .kesRubyMarks()
+	e_KESRubyFromMarks			= 'eKEA',	// A=Applied - story / document / text .kesRubyFromMarks([leave], [titles too])
+	p_KESRubyLeave				= 'pKE3',	// 3=(the letters are taken) - it (an argument, "kes leave")
+	p_KESRubyTitlesToo			= 'pKE4',	// 4 - it (an argument, "kes titles too")
 	// An XML document checked against its DTD or a schema (KESXmlCheck), tag E.
 	e_KESValidateXML			= 'eKEM',	// M=xMl - app.kesValidateXML(source, [schema])
 	p_KESKeepLines				= 'pKEz',	// z=their words Zealously kept - book / document.kesUpdateReferences' argument, "kes keep lines"
@@ -668,10 +677,13 @@ enum KESScriptMembers
 	// An XML made of a document, held against the document (KESXmlMatch), tag E.
 	e_KESCompareXML				= 'eKEW',	// W=With the XML - document.kesCompareXML(source)
 	// A PDF exported with settings of its own (KESExportPdf), and a picture out of a PDF (KESPdfAsk), tag E. "kes to" is p_KESExportTo's.
-	e_KESExportPDF				= 'eKEE',	// E=Export - document / book.kesExportPDF(to, [settings], [preset], [interactive])
+	e_KESExportPDF				= 'eKEE',	// E=Export - document / book.kesExportPDF(to, [settings], [preset], [interactive], [with layers], [without layers], [condition set])
 	p_KESPDFSettings			= 'pKEE',	// E=its sEttings (an argument, "kes settings")
 	p_KESPDFPreset				= 'pKED',	// D=the preset it begins from, Distiller's word (an argument, "kes preset")
 	p_KESInteractive			= 'pKEJ',	// J=what Jumps when pressed (an argument, "kes interactive")
+	p_KESWithLayers				= 'pKE6',	// 6 - the layers put in; the letters are all taken (an argument, "kes with layers")
+	p_KESWithoutLayers			= 'pKE7',	// 7 - the layers left out (an argument, "kes without layers")
+	p_KESConditionSet			= 'pKE8',	// 8 - the condition set shown in it (an argument, "kes condition set")
 	e_KESExportPDFPicture		= 'eKEG',	// G=Graphic - app.kesExportPDFPicture(file, picture, to, [password])
 	p_KESPDFPicture				= 'pKET',	// T=which picTure (an argument, "kes which picture")
 
@@ -695,6 +707,7 @@ enum KESScriptMembers
 	p_KESSelectedBookmarks		= 'pKE1',	// the bookmarks - document.kesSelectedBookmarks
 	p_KESSelectedConditions		= 'pKEN',	// N=coNditions - document.kesSelectedConditions
 	p_KESSelectedArticles		= 'pKE0',	// the articles - document.kesSelectedArticles
+	p_KESSpineToo				= 'pKE5',	// (the letters are taken) - document.kesShortBleeds([spineToo]) (KESShortBleed; "kes spine too")
 	// A tune and a signal (KESMusic), tag A=Audio.
 	e_KESPlayMusic				= 'eKAm',	// m=music - app.kesPlayMusic(abc[, loop[, voice]])
 	e_KESStopMusic				= 'eKAx',	// x=ends - app.kesStopMusic()
@@ -703,7 +716,13 @@ enum KESScriptMembers
 	p_KESAbc					= 'pKAa',	// a=abc - the tune (an argument, "kes abc")
 	p_KESLoop					= 'pKAl',	// l=loop (an argument, "kes loop")
 	p_KESVoice					= 'pKAv',	// v=voice (an argument, "kes voice")
-	p_KESSound					= 'pKAw'	// w=which (an argument, "kes sound")
+	p_KESSound					= 'pKAw',	// w=which (an argument, "kes sound")
+	// A tune's score (KESMusicScore). "kes origin" is p_KESSvgOrigin's, "kes width" p_KESWidth's.
+	e_KESPlaceMusic				= 'eKAP',	// P=Place - page.kesPlaceMusic(abc[, origin[, width[, staffHeight[, font[, words]]]]])
+	p_KESStaffHeight			= 'pKAh',	// h=height - from a staff's lowest line to its highest (an argument, "kes staff height")
+	p_KESScoreFont				= 'pKAf',	// f=font - the words' (an argument, "kes font")
+	p_KESPrintedName			= 'pKAn',	// n=name - page.kesPrintedName (KESVerifyShared)
+	p_KESScoreWords				= 'pKAt'	// t=text - whether the words are set too (an argument, "kes words")
 };
 
 #endif // __KESScriptingDefs_h__

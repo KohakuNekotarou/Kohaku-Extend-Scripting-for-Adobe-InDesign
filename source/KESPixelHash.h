@@ -48,9 +48,15 @@ namespace KESPixelHash
 		row by row. dpi 36 to 300 (72). What cannot be done is said in why. */
 	ErrorCode Hash(const ScriptID& methodID, IScriptRequestData* data, IScript* script, std::string& why);
 
+	/** The cells a side a tile's means are taken of, and the bytes a tile has of them: four inks a cell. */
+	const int32 kMeanSide = 4;
+	const int32 kMeanBytes = kMeanSide * kMeanSide * 4;
+
 	/** The page's own box cut into cols x rows tiles, each tile's hash, rendered the same way - for run_extendscript's
-		look=true (a page before the script and after it). false with why when it could not be rendered. */
-	KES_API bool PageTiles(const UIDRef& page, int32 cols, int32 rows, const PMReal& dpi, std::vector<uint64>& tiles, std::string& why);
+		look=true (a page before the script and after it). false with why when it could not be rendered.
+		@param means OUT of each tile kMeanBytes: how much of each ink a cell of it has on the average - a hash says that a tile differs, this
+			says whether by more than a picture drawn from another preview of itself does. nil: not taken. */
+	KES_API bool PageTiles(const UIDRef& page, int32 cols, int32 rows, const PMReal& dpi, std::vector<uint64>& tiles, std::string& why, std::vector<uint8>* means = nil);
 
 	/** A page's area in its spread's coordinates, and that spread: the page's own box, or given - [y1, x1, y2, x2] where
 		geometricBounds measures, read as kesPixelHash reads its bounds - for page.kmcpMark (2026-11-07, KIDMCPScriptMarks).

@@ -22,6 +22,7 @@
 #include "IItemStrand.h"		// what a text position OWNS - the way to a table from its anchor
 #include "IObjectModel.h"		// GetIDName - tier two, when an attribute says nothing about itself
 #include "IRubyStrand.h"		// IRubyAttrStrand - the file is IRubyStrand.h, the class is not
+#include "IStrand.h"				// GetOwningStoryUID - whether a strand is of the endnotes' story
 #include "IStyleInfo.h"			// and its name
 #include "ITextAttrBreakBeforeMode.h"	// where a page, column or frame break sends the text after it
 #include "ITADataPosition.h"		// ITextAttrDataPosition - what a page number marker shows (2026-10-13)
@@ -30,6 +31,7 @@
 #include "ITextAttrBoolean.h"	// kTAMojiRubyBoss - mono against group
 #include "ITextAttrInt16.h"		// NumberHeld
 #include "ITextAttrInt32.h"		// NumberHeld
+#include "ITextAttrPoint.h"		// where a gradient starts
 #include "ITextAttributes.h"		// StylesUnder - what a style holds
 #include "ITextAttrWideString.h"	// kTARubyStringBoss - the reading itself
 #include "ITextModel.h"
@@ -167,6 +169,19 @@ std::string DescribeOne(IDataBase* db, const AttributeBossList* list, int32 n)
 		}
 	}
 
+	// (without its two numbers, a gradient that starts elsewhere read as no change)
+	if (piece.CharCount() == 0 && (cls == kTextAttrGradCenterBoss || cls == kTextAttrStrokeGradCenterBoss))
+	{
+		InterfacePtr<const ITextAttrPoint> start((const ITextAttrPoint*)list->QueryBossN(n, IID_ITEXTATTRPOINT));
+		if (start != nil)
+		{
+			char buf[96];
+			::sprintf(buf, "%s: %.6g, %.6g pt", cls == kTextAttrGradCenterBoss ? "gradient start" : "stroke gradient start",
+					  ::ToDouble(start->GetPoint().X()), ::ToDouble(start->GetPoint().Y()));
+			piece.Append(buf);
+		}
+	}
+
 	if (piece.CharCount() == 0)
 	{
 		// Tier two: what the object model calls this boss.
@@ -200,6 +215,16 @@ std::string DescribeOne(IDataBase* db, const AttributeBossList* list, int32 n)
 	//  IN THE DOCUMENT'S UNITS (Q here, where the scripting DOM only ever says "24") - and
 	//  rewriting any of that would put this tool's words in place of the application's.
 	std::string text = piece.GetUTF8String();
+
+	// (InDesign's words for the overprint of an underline, of a strikethrough and of their gaps end at the colon: what each holds goes after it)
+	const size_t last = text.find_last_not_of(' ');
+	if (last != std::string::npos && text[last] == ':')
+	{
+		const std::string held = NumberHeld(list, n);
+		if (!held.empty())
+			text = text.substr(0, last) + held;
+	}
+
 	size_t from = 0;
 	while (from < text.size() && text[from] == ' ')
 		++from;
@@ -230,6 +255,13 @@ std::string DescribeOverrides(IDataBase* db, const AttributeBossList* list, Ruby
 			continue;
 		if (ruby == kWithoutAnyRuby && IsRubyAttribute(cls))
 			continue;
+		if (cls == kTextAttrPageNumberTypeBoss)
+		{
+			// (a text variable's character is read by name: that it is one of them is said)
+			InterfacePtr<const ITextAttrDataPosition> position((const ITextAttrDataPosition*)list->QueryBossN(n, IID_ITEXTATTRDATAPOSITION));
+			if (position != nil && position->Get() == IDrawingStyle::kDataPosition_TextVariable)
+				continue;
+		}
 
 		if (footing != nil)
 			footing->fSaid += (out.empty() ? std::string() : std::string("; ")) + UnderOf(*footing, cls);
@@ -401,7 +433,7 @@ const char* KESTextRead::InvisibleName(int32 cp)
 		case kTextChar_SectionName:					return "section marker";
 		case kTextChar_NonRomanSpecialGlyph:		return "special glyph";
 		case kTextChar_ObjectReplacementCharacter:	return "anchored object";
-		case kTextChar_ZeroSpaceNoBreak:			return "zero-width anchor (U+FEFF)";
+		case kTextChar_ZeroSpaceNoBreak:			return "XML tag's mark, or a zero-width no-break space (U+FEFF)";
 		default:									break;
 	}
 	return (cp < 0x20 && cp != kTextChar_Tab && cp != kTextChar_CR) ? "control character" : nil;
@@ -430,7 +462,18 @@ const char* KESTextRead::OwnedName(IItemStrand* items, int32 at, int32 cp)
 		if (cls == kCalculatedTextVariableBoss)				return "text variable";
 		if (cls == kNoteDataBoss)							return "note";
 	}
-	return generic;
+	// Nothing stands there: a note's own number, in front of its text - and, in the story of the endnotes, the two marks each of them stands between.
+	if (count > 0 || (cp != kTextChar_FootnoteMarker && cp != kTextChar_ZeroSpaceNoBreak))
+		return generic;
+	InterfacePtr<const IStrand> strand(items, UseDefaultIID());
+	InterfacePtr<ITextModel> story((strand != nil) ? ::GetDataBase(items) : nil, (strand != nil) ? strand->GetOwningStoryUID() : kInvalidUID, UseDefaultIID());
+	const bool ofEndnotes = story != nil && ::GetClass(story) == kEndnoteStoryBoss;
+	if (cp == kTextChar_FootnoteMarker)
+		return ofEndnotes ? "endnote number" : "footnote number";
+	if (!ofEndnotes)
+		return generic;
+	const int32 next = (at + 1 < story->TotalLength()) ? static_cast<int32>((*TextIterator(story, static_cast<TextIndex>(at) + 1)).GetValue()) : kTextChar_CR;
+	return (next == kTextChar_FootnoteMarker) ? "endnote start" : (next == kTextChar_CR) ? "endnote end" : generic;
 }
 
 // End, KESTextRead.cpp.

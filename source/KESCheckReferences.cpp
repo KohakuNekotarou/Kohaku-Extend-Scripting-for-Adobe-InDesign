@@ -113,6 +113,22 @@ function read(chapters) {
 			else pageOf[pn[i]] = ch.name;
 		}
 	}
+	// ---- the numbers its pages print (page.kesPrintedName), where they are not the pages' own: a chapter the book started on the next odd or even
+	//      page with no blank page added prints on from the chapter before; a hidden spread's pages print none and are not counted.
+	for (var c = 0, hides = false; c < chapters.length; c++) {
+		var own = [].concat(chapters[c].doc.pages.everyItem().name), out = [].concat(chapters[c].doc.pages.everyItem().kesPrintedName);
+		for (var i = 0, told = false; i < own.length; i++) {
+			if (out[i] == "#") {
+				hides = true;
+				told = false;
+				say("hidden", chapters[c], own[i], "on a hidden spread: in no print and no PDF", "", "");
+			} else if (out[i] == own[i]) told = false;
+			else if (!told) {
+				told = true;
+				say(hides ? "hidden" : "printed", chapters[c], own[i], "its automatic page number prints " + out[i] + ", and so on from there", out[i], own[i]);
+			}
+		}
+	}
 	// Every paragraph is asked for where a contents or an index is held against them. Without one, those alone that can be a caption or
 	// name a page, a figure, a table; and how many paragraphs each style has, which tells a caption's style (a table of 18,000 cells took 9 s).
 	var every = isBook;
@@ -129,10 +145,37 @@ function read(chapters) {
 		ch.counts = every ? null : query(ch.doc, "select style, count(*) from paragraphs where trim(contents, char(" + none + ")) <> '' group by style");
 	}
 
-	// ---- the cross-references
+)KJS"
+R"KJS(	// ---- the cross-references
+	// What a reference's format asks of the paragraph it goes to and the paragraph has not: a number of one with none, the words of an
+	//  empty one - the reference is up to date and reads "see  (page 5)". (h: its hyperlink. "" when nothing is missing.)
+	var asks = {};
+	function lacks(x, h) {
+		var f = x.appliedFormat, key = f.parent.id + "/" + f.id, a = asks[key];
+		if (!a) {
+			a = asks[key] = { number: false, words: false, alone: false };
+			for (var b = 0; b < f.buildingBlocks.length; b++) {
+				var kind = f.buildingBlocks[b].blockType;
+				if (kind == BuildingBlockTypes.PARAGRAPH_NUMBER_BUILDING_BLOCK) { a.number = true; a.alone = b + 1 == f.buildingBlocks.length || f.buildingBlocks[b + 1].blockType != BuildingBlockTypes.PARAGRAPH_TEXT_BUILDING_BLOCK; }
+				if (kind == BuildingBlockTypes.PARAGRAPH_TEXT_BUILDING_BLOCK || kind == BuildingBlockTypes.FULL_PARAGRAPH_BUILDING_BLOCK) a.words = true;
+			}
+		}
+		if (!a.number && !a.words) return "";
+		var p = h.destination.destinationText.paragraphs[0], words = tidy(p.contents);
+		// (A list paragraph whose number reads "" is overset, or not composed: not one without a number.)
+		if (a.number && p.bulletsAndNumberingListType == ListType.NO_LIST) return "it asks for the number of a paragraph that has none" + (words ? ": \"" + clip(words) + "\"" : ", an empty one");
+		// (InDesign leaves off the tab, the em space or the ". " a numbering ends with, and keeps a full-width space. Said once of a style.)
+		var style = p.appliedParagraphStyle;
+		if (a.alone && !asks["wide" + style.id] && /\u3000$/.test(p.bulletsAndNumberingResultText)) {
+			asks["wide" + style.id] = true;
+			return "its number brings the full-width space the numbering of \"" + style.name + "\" ends with, a gap after the number: ^m (an em space) at the end of that style's numberingExpression is left off";
+		}
+		return (a.words && words == "") ? "it asks for the words of a paragraph that has none" : "";
+	}
 	var unread = 0, xrefs = 0;
 	for (var c = 0; c < chapters.length; c++) {
-		var ch = chapters[c], xs = each(ch.doc.crossReferenceSources);
+		var ch = chapters[c], xs = each(ch.doc.crossReferenceSources), links = {};
+		if (xs.length) for (var hs = each(ch.doc.hyperlinks), i = 0; i < hs.length; i++) try { links[hs[i].source.id] = hs[i]; } catch (e) {}
 		xrefs += xs.length;
 		for (var i = 0; i < xs.length; i++) {
 			var x = xs[i], t = null, st = "", od = false, now = "", should = "";
@@ -144,6 +187,7 @@ function read(chapters) {
 			if (st == "missing" || st == "deleted") { say("reference", ch, t ? firstPage(t) : "", "it goes to nothing: its destination is " + st, now, ""); continue; }
 			if (should == "" && now != "") { unread++; if (!od) continue; }
 			if (od) say("reference", ch, t ? firstPage(t) : "", "it is out of date" + (should == "" ? " by InDesign's own mark - the document it goes to is not open, so what it should say is not known" : ""), now, should);
+			else try { var less = lacks(x, links[x.id]); if (less) say("reference wording", ch, firstPage(t), less, now, ""); } catch (e) {}
 		}
 	}
 
@@ -176,7 +220,7 @@ function read(chapters) {
 	function pageFor(h, w) { for (var i = 0; i < w.forms.length; i++) { var pg = pageIn(h, w.forms[i]); if (pg !== null) return pg; } return null; }
 	// Whether a contents leaves a paragraph out as hidden: its layer is (one in a hidden frame on a layer that shows is in - measured).
 	function hidden(ch, p) {
-		try { var s = ch.doc.stories.itemByID(p[0]), f = (p[1] == "Story") ? s.paragraphs[p[2]].parentTextFrames[0] : s.textContainers[0]; return !f.itemLayer.visible; } catch (e) { return false; }
+		try { var s = ch.doc.stories.itemByID(p[0]), f = (p[1] == "Story") ? s.paragraphs[p[2]].parentTextFrames[0] : s.textContainers[0]; var shown = f.itemLayer.visible; return shown === false; } catch (e) { return false; }
 	}
 	for (var c = 0; c < chapters.length; c++) {
 		var ch = chapters[c];
@@ -203,7 +247,8 @@ function read(chapters) {
 				if (!whole && src !== ch) continue;
 				for (var k = 0; k < src.paras.length; k++) {
 					var p = src.paras[k];
-					if (made(src, p) || !from[styleOf(src, p)] || p[6] == null || String(p[6]) == "NOTHING") continue;
+					// (the heading of the index is a line of a contents as any other; what a contents wrote is not)
+					if (src.kinds[p[0]] == "TOC_STORY" || !from[styleOf(src, p)] || p[6] == null || String(p[6]) == "NOTHING") continue;
 					var text = tidy(p[7]), num = numberOf(src, p), full = tidy(num + " " + text), joined = String(p[7]).replace(/\n/g, "");
 					if (text == "" || (!style.includeHidden && hidden(src, p))) continue;
 					// (Set to leave the numbers out, or to give them alone, a contents made by a script has the whole line all the same - measured.)
@@ -238,7 +283,7 @@ function read(chapters) {
 			for (var a = 0; a < want.length; a++) if (!want[a].met) say("contents", ch, paras[0][6], "left out: a " + want[a].style.replace(/^.*:/, "") + " on p." + want[a].page + " of " + want[a].ch.name, "", line(want[a]));
 			for (var b = 0; b < have.length; b++) if (!have[b].met) say("contents", ch, have[b].at, "nothing in the text says it", line(have[b]), "");
 			if (rows.length > before) stale.toc.push([ch.doc, style]);
-			note(ch, paras[0][6], "contents \"" + style.name + "\": " + have.length + " line(s) against " + want.length + " paragraph(s) of the text" + (whole ? " of the whole book" : ""));
+			note(ch, paras[0][6], "contents \"" + style.name + "\": " + have.length + " line(s) against " + want.length + " paragraph(s) of the text" + (whole ? " of the whole book" : "") + (rows.length > before ? "" : " - all agree"));
 		}
 		}
 	}
@@ -447,7 +492,8 @@ R"KJS(	// ---- the index
 			}
 		}
 	}
-	// (Whether what one names is there at all is asked of a whole book: a document may be a chapter of one that is not open.)
+)KJS"
+R"KJS(	// (Whether what one names is there at all is asked of a whole book: a document may be a chapter of one that is not open.)
 	var sections = null, depths = {};
 	function isThere(says) {
 		var plain = digits(says), n = /[0-9]+(?:[.\-][0-9]+)*/.exec(plain), word = plain.replace(/[0-9.\- ]+$/, "").toLowerCase();
@@ -475,15 +521,35 @@ R"KJS(	// ---- the index
 		}
 		return !depths[n[0].split(/[.\-]/).length] || sections[n[0]] === true;
 	}
+	// What the page a reference names is headed, its largest words: whether it still leads there is seen at once. "" for no page, or none of these chapters'.
+	var heads = {};
+	function headOf(parts) {
+		for (var k = 0; k < parts.length; k++) {
+			var plain = digits(parts[k]), n = /[0-9]+/.exec(plain), name = null;
+			if (!n || !(/^pp?(ages?|\.)/i.test(plain) || new RegExp(PAGE_JA + "$").test(plain))) continue;
+			for (var x = 0; x < prefixes.length && name === null; x++) if (pageOf[prefixes[x] + n[0]] !== undefined) name = prefixes[x] + n[0];
+			if (name === null) return "";
+			if (heads[name] === undefined) {
+				heads[name] = "";
+				for (var c = 0; c < chapters.length; c++) if (chapters[c].name == pageOf[name]) {
+					var top = query(chapters[c].doc, "select p.contents, max(r.size) from paragraphs p join runs r on r.story = p.story and r.part = p.part and r.part_id = p.part_id and r.start >= p.start"
+						+ " and r.start < p.start + p.length where p.page = '" + name.replace(/'/g, "''") + "' and trim(p.contents, char(32,13,10,9,12288,65279,65532)) <> '' group by p.story, p.part, p.part_id, p.n order by 2 desc, p.start");
+					if (top.length) heads[name] = "p." + name + " is headed \"" + tidy(top[0][0]).substr(0, 40) + "\"";
+				}
+			}
+			return heads[name];
+		}
+		return "";
+	}
 	for (var i = 0; i < typed.length; i++) {
 		var gone = [];
 		for (var k = 0; isBook && k < typed[i].parts.length; k++) if (!isThere(typed[i].parts[k])) gone.push(typed[i].parts[k]);
-		say(gone.length ? "typed to nothing" : "typed", typed[i].ch, typed[i].at, (gone.length ? "the book has no " + gone.join(", no ") + ": " : "typed by hand: ") + typed[i].text, typed[i].says, "");
+		say(gone.length ? "typed to nothing" : "typed", typed[i].ch, typed[i].at, (gone.length ? "the book has no " + gone.join(", no ") + ": " : "typed by hand: ") + typed[i].text, typed[i].says, gone.length ? "" : headOf(typed[i].parts));
 	}
 }
 
 )KJS"
-R"KJS(function mine(r) { return r[0] == "reference" || r[0] == "contents" || r[0] == "index"; }
+R"KJS(function mine(r) { return r[0] == "reference" || r[0] == "reference wording" || r[0] == "contents" || r[0] == "index"; }
 function same(r) { return [r[0], r[1], r[3], r[4], r[5]].join("\t"); }
 // The rows an update is to end, as one text: the same after a round, and the next would change nothing.
 function toDo() { var out = []; for (var i = 0; i < rows.length; i++) if (mine(rows[i])) out.push(same(rows[i])); return out.join("\n"); }
@@ -530,11 +596,16 @@ function texts(list) {
 	return list;
 }
 
-var opened = [], shut = [], levelWas = app.scriptPreferences.userInteractionLevel;
+var opened = [], shut = [], levelWas = app.scriptPreferences.userInteractionLevel, front = null, windowed = null;
 try {
 	app.scriptPreferences.userInteractionLevel = UserInteractionLevels.NEVER_INTERACT;
+	// (InDesign numbers a book by the one in front - KESDomRequest.cpp, BookInFront.)
+	if (UPDATE && isBook && app.activeBook.fullName.fsName != HOLDER.fullName.fsName) {
+		front = app.books.itemByName(app.activeBook.name);
+		app.activeBook = HOLDER;
+	}
 	var chapters = chaptersOf(!UPDATE, opened, shut);
-	if (shut.length) throw new Error("open these chapters first, so that what is changed in them can be undone - nothing was changed: " + shut.join(", "));
+	if (shut.length) throw new Error("open these chapters first, so that what is changed in them can be undone - or, in run_python, indesign.each_chapter(book, None, save=True, references=True) opens, saves and closes them. Nothing was changed: " + shut.join(", "));
 	if (!UPDATE) { read(chapters); return texts(rows.concat(notes)); }
 
 	// ---- made to agree: the numbers, then the references, the contents and the index, till nothing changes any more (contents
@@ -554,6 +625,8 @@ try {
 		for (var i = 0; i < stale.refs.length; i++) try { stale.refs[i].update(); } catch (e) { failed["a cross-reference: " + e.message] = true; }
 		for (var i = 0; i < stale.toc.length; i++) try { stale.toc[i][0].updateTOC(stale.toc[i][1]); } catch (e) { failed["contents \"" + stale.toc[i][1].name + "\": " + e.message] = true; }
 		for (var i = 0; i < stale.index.length; i++) {
+			// (Made with no window open at all, an index that does not fit its frame ends InDesign - KESDomRequest.cpp, EndsInDesign.)
+			if (!app.layoutWindows.length) windowed = app.documents.add();
 			var how = stale.index[i].indexGenerationOptions, replaced = how.replaceExistingIndex;
 			try { how.replaceExistingIndex = true; stale.index[i].indexes[0].generate(); } catch (e) { failed["the index of " + stale.index[i].name + ": " + e.message] = true; }
 			how.replaceExistingIndex = replaced;
@@ -571,11 +644,13 @@ try {
 	for (var c = 0; c < chapters.length; c++) for (var sid in chapters[c].kinds) {
 		if (chapters[c].kinds[sid] != "TOC_STORY" && chapters[c].kinds[sid] != "INDEXING_STORY") continue;
 		var s = chapters[c].doc.stories.itemByID(parseInt(sid, 10));
-		if (s.isValid && s.overflows) out.push(["left", "overset", chapters[c].name, "", (chapters[c].kinds[sid] == "TOC_STORY" ? "the contents do" : "the index does") + " not fit the frames any more", "", ""]);
+		if (s.isValid && s.overflows) out.push(["left", "overset", chapters[c].name, "", (chapters[c].kinds[sid] == "TOC_STORY" ? "the contents do not fit their" : "the index does not fit its") + " frames - indesign.flow(the last of them) lays more pages for it, and the numbers after it are due again", "", ""]);
 	}
 	for (var i = 0; i < notes.length; i++) out.push(["read"].concat(notes[i]));
 	return texts(out);
 } finally {
+	if (windowed) windowed.close(SaveOptions.NO);
+	if (front) app.activeBook = front;
 	for (var i = opened.length - 1; i >= 0; i--) opened[i].close(SaveOptions.NO);
 	app.scriptPreferences.userInteractionLevel = levelWas;
 }

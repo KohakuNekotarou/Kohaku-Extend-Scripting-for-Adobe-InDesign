@@ -65,7 +65,8 @@ namespace
 	// WHAT THE DOCUMENT WATCH TOLD WHILE THE STEP WAS OPEN (NoteClosing). Main thread only: the watch takes a document's
 	//  signals on the main thread alone (KESDocWatch), and a trial runs there.
 	bool						gOpen = false;
-	std::vector<std::string>	gClosed;
+	std::vector<std::string>	gClosed;			// ...of those open as the step began
+	std::vector<const void*>	gAtBegin;			// their databases, compared and never followed
 	std::atomic<int>			gSavesRefused(0);	// RefusesSave's count, taken by TakeRefused
 	std::atomic<int>			gBooksRefused(0);	// RefusesBook's: what a script asked of a book
 	std::atomic<int>			gNumberingsLeft(0);	// RefusesBook's: the numberings InDesign started itself, passed over
@@ -190,7 +191,7 @@ namespace
 			if (purged && onlyShorter)
 				trimmed = h.str();
 			else if (onlyRedo)
-				redoGone = a.fSeal.fRedo;
+				redoGone = a.fSeal.fRedoStands ? a.fSeal.fRedo : 0;
 			else
 			{
 				o << sep << h.str();
@@ -217,9 +218,9 @@ KESTrial::Before KESTrial::Take()
 	return out;
 }
 
-void KESTrial::NoteClosing(const std::string& name)
+void KESTrial::NoteClosing(const std::string& name, const void* db)
 {
-	if (gOpen)
+	if (gOpen && std::find(gAtBegin.begin(), gAtBegin.end(), db) != gAtBegin.end())
 		gClosed.push_back(name);
 }
 
@@ -258,6 +259,7 @@ bool KESTrial::Step::Begin(std::string& why, const char* stepName)
 
 	// The documents as the step begins.
 	fKept.clear();
+	gAtBegin.clear();
 	InterfacePtr<IDocumentList> documents(QueryDocuments());
 	for (int32 i = 0; documents != nil && i < documents->GetDocCount(); ++i)
 	{
@@ -273,6 +275,7 @@ bool KESTrial::Step::Begin(std::string& why, const char* stepName)
 		docName.SetTranslatable(kFalse);
 		k.fName = docName.GetUTF8String();
 		fKept.push_back(k);
+		gAtBegin.push_back(db);
 	}
 	return true;
 }
@@ -498,7 +501,7 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 		KESTextFocus::Settle(false);
 		fKept.clear();
 		KESTextEvents::TrialKept();		// what the trial did stands: its edits are told as they are
-		o << "[!] NOT ROLLED BACK: a document was closed during the trial (a revert closes and opens again):";
+		o << "[!] NOT ROLLED BACK: a document open before the trial was closed during it (a revert closes and opens again):";
 		for (size_t i = 0; i < gone.size(); ++i)
 			o << (i > 0 ? ", \"" : " \"") << gone[i] << "\"";
 		o << " - an abort reaching into a database that is gone is not known to be safe, so the step was ENDED instead: ";
@@ -510,7 +513,7 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 				 "before, and stay marked modified - and the closing stands.";
 		else
 			o << "what the script did stands, as one undo step named \"" << fName << "\" in each document it changed.";
-		o << " A trial must leave every document open.";
+		o << " A trial must leave the documents open that were open before it; one it makes or opens itself it may close.";
 		if (ended != kSuccess)
 			o << "\n[!] InDesign answered the end with error " << ended << ".";
 		return o.str();
@@ -559,7 +562,11 @@ std::string KESTrial::Step::Finish(const Before& was, bool noCommandRan, bool* a
 			int redoGone = 0;
 			const std::string d = Differences(before[i], after[k], purges > 0, trimmed, redoGone);
 			if (redoGone > 0)
-				redoAll << (redoAll.tellp() > 0 ? ", " : "") << redoGone << " step(s) in \"" << before[i].fName << "\"";
+			{
+				PMString step(before[i].fSeal.fTopRedo.c_str(), PMString::kTranslateDuringCall);
+				redoAll << (redoAll.tellp() > 0 ? ", " : "") << redoGone << " step(s) in \"" << before[i].fName << "\""
+						<< (before[i].fSeal.fTopRedo.empty() ? std::string() : std::string(redoGone > 1 ? ", the next of them \"" : ", \"") + step.GetUTF8String().c_str() + "\"");
+			}
 			if (!d.empty())
 				wrong << "\n  \"" << before[i].fName << "\": " << d;
 			if (!trimmed.empty())

@@ -39,6 +39,7 @@ KESHistorySeal::Seal ReadTarget(const UIDRef& target)
 
 	seal.fUndo = history->GetUndoStepCount(target);
 	seal.fRedo = history->GetRedoStepCount(target);
+	seal.fRedoStands = seal.fRedo > 0 && history->CanRedo(target);
 	if (seal.fUndo > 0)
 	{
 		PMString name;

@@ -486,7 +486,7 @@ namespace
 	}
 
 	const char kShape[] = "a value for the host must be a tuple that begins with its kind: ('n',) ('b', flag) ('i', integer) ('f', number) "
-						  "('s', text) ('l', (value, ...)) ('r', ((name, value), ...)) ('o', specifier, class) ('e', code, name) ('u', points) "
+						  "('s', text) ('l', (value, ...)) ('r', ((name, value), ...)) ('o', specifier, class[, number]) ('e', code, name) ('u', points) "
 						  "('d', microseconds) ('p', path) ('c', number)";
 
 	// A str's text, as UTF-8. False (a TypeError raised) for what is no str.
@@ -526,7 +526,7 @@ namespace
 		PyObject* const first = (size > 1) ? gApi.TupleGetItem(object, 1) : nullptr;
 		PyObject* const second = (size > 2) ? gApi.TupleGetItem(object, 2) : nullptr;
 		const PySize wanted = (kind[0] == 'n') ? 1 : (kind[0] == 'o' || kind[0] == 'e') ? 3 : 2;
-		if (size != wanted)
+		if (size != wanted && !(kind[0] == 'o' && size == 4))		// (an object with the number it is kept under)
 			return Refuse(kShape);
 		switch (kind[0])
 		{
@@ -563,6 +563,12 @@ namespace
 				return TextInto(first, out.text);
 			case 'o':
 				out.kind = KESWire::kObject;
+				if (size == 4)
+				{
+					out.i = gApi.LongAsLongLong(gApi.TupleGetItem(object, 3));
+					if (gApi.ErrOccurred() != nullptr)
+						return false;
+				}
 				return TextInto(first, out.text) && TextInto(second, out.more);
 			case 'e':
 				out.i = gApi.LongAsLongLong(first);
@@ -654,7 +660,10 @@ namespace
 			case KESWire::kFunction:	return TupleOf({ Letter('c'), gApi.LongFromLongLong(wire.i) });
 			case KESWire::kText:		return TupleOf({ Letter('s'), HostText(wire.text) });
 			case KESWire::kFile:		return TupleOf({ Letter('p'), HostText(wire.text) });
-			case KESWire::kObject:	return TupleOf({ Letter('o'), HostText(wire.text), HostText(wire.more) });
+			case KESWire::kObject:
+				if (wire.i != 0)
+					return TupleOf({ Letter('o'), HostText(wire.text), HostText(wire.more), gApi.LongFromLongLong(wire.i) });
+				return TupleOf({ Letter('o'), HostText(wire.text), HostText(wire.more) });
 			case KESWire::kEnum:		return TupleOf({ Letter('e'), gApi.LongFromLongLong(wire.i), HostText(wire.text) });
 			case KESWire::kError:	return TupleOf({ Letter('!'), gApi.LongFromLongLong(wire.i), HostText(wire.text) });
 			case KESWire::kList:

@@ -59,7 +59,7 @@ ScriptData HashText(const std::string& s)
 /** The area clip (in the page's spread's coordinates) rendered as page.kesInksAt renders it, cut into cols x rows tiles: each
 	tile's FNV-1a hash, row by row, and the whole area's. */
 bool Render(const UIDRef& page, const PMRect& clip, const PMReal& dpi, int32 cols, int32 rows, std::vector<uint64>& tiles,
-			uint64& whole, ErrorCode& error, std::string& why)
+			uint64& whole, ErrorCode& error, std::string& why, std::vector<uint8>* means = nil)
 {
 	KESPageRaster raster;
 	if (!raster.Draw(page, clip, dpi, 72.0, KESPageRaster::kToMeasure, error, why))
@@ -67,10 +67,18 @@ bool Render(const UIDRef& page, const PMRect& clip, const PMReal& dpi, int32 col
 	const int32 width = raster.Width(), height = raster.Height(), bytesPerPixel = raster.PixelBytes();
 	tiles.assign(static_cast<size_t>(cols) * static_cast<size_t>(rows), kFnvOffset);
 	whole = kFnvOffset;
+	const int32 side = KESPixelHash::kMeanSide, inks = std::min<int32>(bytesPerPixel, 4);
+	std::vector<uint32> sums, counts;
+	if (means != nil)
+	{
+		sums.assign(tiles.size() * KESPixelHash::kMeanBytes, 0);
+		counts.assign(tiles.size() * side * side, 0);
+	}
 	for (int32 y = 0; y < height; ++y)
 	{
 		const uint8* line = raster.Row(y);
 		const int32 r = static_cast<int32>((static_cast<int64>(y) * rows) / height);
+		const int32 cellRow = static_cast<int32>((static_cast<int64>(y) * rows * side) / height) % side;
 		for (int32 c = 0; c < cols; ++c)
 		{
 			const int32 x0 = static_cast<int32>((static_cast<int64>(width) * c) / cols);
@@ -81,12 +89,26 @@ bool Render(const UIDRef& page, const PMRect& clip, const PMReal& dpi, int32 col
 				h ^= *p;
 				h *= kFnvPrime;
 			}
+			for (int32 x = x0; means != nil && x < x1; ++x)
+			{
+				const size_t cell = (static_cast<size_t>(r) * cols + c) * side * side + cellRow * side + static_cast<size_t>(x - x0) * side / (x1 - x0);
+				++counts[cell];
+				for (int32 k = 0; k < inks; ++k)
+					sums[cell * 4 + k] += line[static_cast<size_t>(x) * bytesPerPixel + k];
+			}
 		}
 		for (const uint8* p = line, *end = line + static_cast<size_t>(width) * bytesPerPixel; p < end; ++p)
 		{
 			whole ^= *p;
 			whole *= kFnvPrime;
 		}
+	}
+	if (means != nil)
+	{
+		means->assign(sums.size(), 0);
+		for (size_t i = 0; i < sums.size(); ++i)
+			if (counts[i / 4] > 0)
+				(*means)[i] = static_cast<uint8>((sums[i] + counts[i / 4] / 2) / counts[i / 4]);
 	}
 	return true;
 }
@@ -221,7 +243,7 @@ ErrorCode KESPixelHash::Hash(const ScriptID& methodID, IScriptRequestData* data,
 }
 
 
-bool KESPixelHash::PageTiles(const UIDRef& page, int32 cols, int32 rows, const PMReal& dpi, std::vector<uint64>& tiles, std::string& why)
+bool KESPixelHash::PageTiles(const UIDRef& page, int32 cols, int32 rows, const PMReal& dpi, std::vector<uint64>& tiles, std::string& why, std::vector<uint8>* means)
 {
 	InterfacePtr<IGeometry> pageGeometry(page, UseDefaultIID());
 	if (pageGeometry == nil || cols < 1 || rows < 1)
@@ -231,7 +253,7 @@ bool KESPixelHash::PageTiles(const UIDRef& page, int32 cols, int32 rows, const P
 	}
 	uint64 whole = kFnvOffset;
 	ErrorCode error = kSuccess;
-	return Render(page, KESPageRaster::PageInSpread(pageGeometry), dpi, cols, rows, tiles, whole, error, why);
+	return Render(page, KESPageRaster::PageInSpread(pageGeometry), dpi, cols, rows, tiles, whole, error, why, means);
 }
 
 

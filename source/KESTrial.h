@@ -22,12 +22,15 @@
 //     INSIDE THE ABORTABLE ONE (KIDMCPMcp's run_extendscript) - a bracket nobody sees, aborted with the rest (T3: an
 //     ENTIRE_SCRIPT step inside the abortable one is rolled back).
 //   - close: ALLOWED, at least of a document the trial had not touched.
-//  ANY DOCUMENT CLOSED DURING THE TRIAL: the step is ENDED, not aborted - an abort reaching into a database that is gone
+//  A DOCUMENT OPEN BEFORE THE TRIAL AND CLOSED DURING IT: the step is ENDED, not aborted - an abort reaching into a database that is gone
 //   is not known to be safe - and the answer says the script's changes stand (app.kesTrial's says they are taken back: its
 //   method fails, and InDesign takes back what a method that fails changed - RunForScript). The closes are TOLD by the document watch
 //   (KESDocWatch at kBeforeCloseDoc - NoteClosing; a revert closes and opens again, measured): comparing database
 //   addresses cannot see them all, a freed address being handed to the next document opened (memory uidref-reuse-after-
 //   close - a revert or a close and open reopens at once). The address check stays as a second guard.
+//   ONE THE TRIAL MADE OR OPENED ITSELF AND CLOSED AGAIN IS NO SUCH CASE (measured 2026-12-30, 21.6): InDesign's own ENTIRE_SCRIPT
+//   step, failing after its script had made a document, changed it and another, and closed it, took the other back whole - ten
+//   times, documents made and opened from a file, with a window and without - and its undo history stood as before.
 //  app.kesTaskStart() is refused while a step is open (StepOpen - KESTaskKeeper, KIDMCPVerify::MarkTaskStart): a task start
 //   taken inside would hold a state that never stood, and its database copy would be made inside an open transaction.
 //  MAIN THREAD ONLY.
@@ -197,8 +200,9 @@ namespace KESTrial
 	ErrorCode RunPlain(IScriptRequestData* data, const ScriptData& job, const PMString& undoName, ScriptData& outValue, std::string& why);
 
 	/** From the document watch (KESDocWatch, kBeforeCloseDoc - a revert closes and opens again): a document closes.
-		Kept only while a trial's step is open. */
-	void NoteClosing(const std::string& name);
+		Kept only while a trial's step is open, and only of a document that was open as it began.
+		@param db IN its database, compared and never followed. */
+	void NoteClosing(const std::string& name, const void* db);
 }
 
 #endif // __KESTrial_h__

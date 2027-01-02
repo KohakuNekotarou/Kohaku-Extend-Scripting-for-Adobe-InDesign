@@ -12,7 +12,9 @@
 #include "ErrorUtils.h"				// PMSetGlobalErrorCode - a DOM read refused leaves nothing behind
 #include "IDataBase.h"
 #include "IGeometry.h"
+#include "IGraphicFrameData.h"		// QueryMCTextFrame - a frame's own part of its story
 #include "IHierarchy.h"
+#include "IMultiColumnTextFrame.h"
 #include "IParcelList.h"
 #include "IScript.h"
 #include "IScriptCellRef.h"			// is the text's DOM parent a Cell
@@ -163,6 +165,15 @@ void CaretEnds(const Where& w, PMPoint& a, PMPoint& b)
 	const PMMatrix toPasteboard = ParcelToPasteboard(w);
 	toPasteboard.Transform(&a);
 	toPasteboard.Transform(&b);
+}
+
+/* The carets at the two ends of [from, to) on w's line, which begins at lineFrom: the top and the bottom of each, on the pasteboard. */
+void EndsOnLine(Where& w, TextIndex lineFrom, TextIndex from, TextIndex to, PMPoint points[4])
+{
+	w.offset = from - lineFrom;
+	CaretEnds(w, points[0], points[1]);
+	w.offset = to - lineFrom;
+	CaretEnds(w, points[2], points[3]);
 }
 
 /* The spread the column stands on. */
@@ -352,10 +363,7 @@ ErrorCode KESCaret::LineBoxes(IScriptRequestData* data, IScript* script, std::st
 		// THE BOX SELECTING THE TEXT HIGHLIGHTS ON THIS LINE: the carets at its two ends in the line (CaretEnds' road - the line's
 		//  caret in the parcel's coordinates, the parcel's matrix to the pasteboard), and the box round their four points.
 		PMPoint points[4];
-		w.offset = std::max(start, lineFrom) - lineFrom;
-		CaretEnds(w, points[0], points[1]);
-		w.offset = std::min(end, lineTo) - lineFrom;
-		CaretEnds(w, points[2], points[3]);
+		EndsOnLine(w, lineFrom, std::max(start, lineFrom), std::min(end, lineTo), points);
 		PMReal left = points[0].X(), right = points[0].X(), top = points[0].Y(), bottom = points[0].Y();
 		for (int32 i = 1; i < 4; ++i)
 		{
@@ -390,6 +398,41 @@ ErrorCode KESCaret::LineBoxes(IScriptRequestData* data, IScript* script, std::st
 	}
 	data->AppendReturnData(script, ScriptID(p_KESLineBoxes), ScriptData(list));
 	return kSuccess;
+}
+
+
+void KESCaret::LinesIn(IDataBase* db, UID frame, std::vector<LineCorners>& out)
+{
+	InterfacePtr<IGraphicFrameData> data(db, frame, UseDefaultIID());
+	InterfacePtr<IMultiColumnTextFrame> text(data != nil ? data->QueryMCTextFrame() : nil);
+	InterfacePtr<ITextModel> model(text != nil ? text->QueryTextModel() : nil);
+	if (model == nil)
+		return;
+	const TextIndex start = text->TextStart(), end = start + text->TextSpan();
+	InterfacePtr<IWaxStrand> strand(static_cast<IWaxStrand*>(model->QueryStrand(kFrameListBoss, IID_IWAXSTRAND)));
+	K2::scoped_ptr<IWaxIterator> iterator(strand != nil ? strand->NewWaxIterator() : nil);
+	int32 offset = 0;
+	for (IWaxLine* line = (iterator != nil && start < end) ? iterator->GetFirstWaxLine(start, &offset) : nil; line != nil; line = iterator->GetNextWaxLine())
+	{
+		const TextIndex lineFrom = line->TextOrigin(), lineTo = lineFrom + line->GetTextSpan();
+		if (lineFrom >= end || !line->GetParcelKey().IsValid() || line->IsDamaged())
+			break;
+		Where w;
+		w.line = line;
+		PlaceLine(model, lineFrom, w);
+		if (w.column == nil)
+			continue;
+		PMPoint points[4];
+		EndsOnLine(w, lineFrom, lineFrom, lineTo, points);
+		const PMPoint round[4] = { points[0], points[1], points[3], points[2] };
+		LineCorners corners;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			corners.fAt[i * 2] = ::ToDouble(round[i].X());
+			corners.fAt[i * 2 + 1] = ::ToDouble(round[i].Y());
+		}
+		out.push_back(corners);
+	}
 }
 
 

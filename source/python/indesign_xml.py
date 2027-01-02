@@ -27,6 +27,7 @@ PICTURES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.psd', '.ai', '.eps', '.p
             '.idms', '.wmf', '.emf', '.pct', '.dcs'}
 ROWS, ROW = '#rows', '#row'       # a table's rows, which XML has no elements for: its cells stand one after another
 MOST = 40                       # the lines of one kind the answer shows
+OTHERS = 12                     # of its kind are read, to know what an element has that the rest do not
 
 
 class Node:
@@ -819,7 +820,7 @@ class Work:
     def __init__(self, indesign, document, folder):
         self.ind, self.document, self.folder = indesign, document, folder
         self.file = os.path.join(folder, 'now.xml')
-        self.known, self.places, self.stood, self.styles, self.count = {}, {}, {}, [], 0
+        self.known, self.places, self.stood, self.usual, self.styles, self.count = {}, {}, {}, {}, [], 0
 
     def _exports(self, document):
         ind = self.ind
@@ -925,16 +926,18 @@ class Work:
         text = any(gap is not None for gap in plan.gaps) and not plan.structure()
         if text:
             self.count += 1
-            if self.formatted(element):
-                found.append(plan.label)
+            own = self.own_look(element)
+            if own:
+                found.append('%s: %s' % (plan.label, own))
         if plan.gone or any(entry[0] == 'keep' and entry[3] for entry in plan.final):
             kids = self.children(element, plan.doc)
             if plan.rows is not None:
                 return self.cells_by_hand(plan, kids, found)
             for i in plan.gone:
                 self.count += 1
-                if self.formatted(kids[i]):
-                    found.append('%s > %s, taken out' % (plan.label, short(plan.doc.kids[i].words(), 40)))
+                own = self.own_look(kids[i])
+                if own:
+                    found.append('%s > %s, taken out: %s' % (plan.label, short(plan.doc.kids[i].words(), 40), own))
             for entry in plan.final:
                 if entry[0] == 'keep' and entry[3]:
                     self.by_hand(entry[3], kids[entry[1]], found)
@@ -951,7 +954,7 @@ class Work:
             look = self.look(kids[i])
             if look is None and self.formatted(kids[i]) or look is not None and look[1] and not any(
                     name(self.look(kids[other])) == name(look) for other in (i - wide, i + wide, i - 2 * wide, i + 2 * wide) if 0 <= other < len(kids)):
-                found.append(label)
+                found.append('%s: %s' % (label, self.told_look(self.set_over(kids[i]))))
 
     def in_frames(self, compare, plan, element, left):
         """What is about the frames where an element stands in one of its own: a new one has none, and that of one taken out stays."""
@@ -972,10 +975,41 @@ class Work:
 
     @staticmethod
     def formatted(element):
-        try:
-            return any(paragraph.kesOverrides for paragraph in element.paragraphs)
+        try:        # (its texts, not its paragraphs: those hold what stands beside it on the line, too)
+            return any(text.kesOverrides for text in element.texts)
         except Exception:
             return False
+
+    @staticmethod
+    def set_over(element):
+        """[(words, {property: value, in words})] - what is set over the styles in it, where there is anything to see of it."""
+        try:
+            runs = [(plain(str(text.contents)), look) for one in element.texts for text, look in one.kesOverrides]
+        except Exception:
+            return []
+        return [(words, {name: short(str(getattr(value, 'name', value)), 30) for name, value in look.items()}) for words, look in runs if words]
+
+    @staticmethod
+    def told_look(runs):
+        said = ['%s%s on "%s"' % (', '.join('%s %s' % one for one in list(look.items())[:3]), ', ...' if len(look) > 3 else '', short(words, 24)) for words, look in runs[:2]]
+        return '; '.join(said) + (' and %d more' % (len(runs) - 2) if len(runs) > 2 else '')
+
+    def own_look(self, element):
+        """What is set over the styles in this one and not in most others of its kind, in words; '' for nothing."""
+        runs = self.set_over(element)
+        if not runs:
+            return ''
+        above = element.parent
+        kind = (above.markupTag.name if type(above).__name__ == 'XMLElement' else '', element.markupTag.name)
+        if kind not in self.usual:
+            try:
+                others = self.document.xmlElements[0].evaluateXPathExpression('//%s/%s' % kind)[:OTHERS]
+            except Exception:       # (a name with a prefix)
+                others = []
+            has = collections.Counter(one for other in others for one in {one for _, look in self.set_over(other) for one in look.items()})
+            self.usual[kind] = {one for one, times in has.items() if times * 2 > len(others)} if len(others) > 2 else set()
+        own = [(words, {name: value for name, value in look.items() if (name, value) not in self.usual[kind]}) for words, look in runs]
+        return self.told_look([run for run in own if run[1]])
 
     # -- changing
 

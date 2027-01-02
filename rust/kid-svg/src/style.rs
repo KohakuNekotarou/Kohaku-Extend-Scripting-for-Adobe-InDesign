@@ -59,7 +59,8 @@ impl Default for Style {
 /// A length written with a unit, in user units - as InDesign places an SVG, not as CSS reads one (measured 2026-11-16,
 /// 21.0.2: width="100" is 100 pt and width="72pt" height="1in" is 72 x 72 pt): one user unit (px, or no unit) a point, and
 /// a length with a unit its real size - pt 1, pc 12, mm 72/25.4, cm 720/25.4, in 72 (CSS's 96 to the inch would make that
-/// SVG 96 pt wide). None on a percent or a unit it does not know.
+/// SVG 96 pt wide). An em and an ex, in which MathJax writes the size of a formula, are those of letters nobody has given a size: 16
+/// units, and half of that (CSS's rule where the height of an x is not known). None on a percent or a unit it does not know.
 pub(crate) fn user_units(value: &[u8]) -> Option<f64> {
     let v = trim(value);
     let mut p = 0;
@@ -71,6 +72,8 @@ pub(crate) fn user_units(value: &[u8]) -> Option<f64> {
         b"mm" => 72.0 / 25.4,
         b"cm" => 720.0 / 25.4,
         b"in" => 72.0,
+        b"em" => 16.0,
+        b"ex" => 8.0,
         _ => return None,
     };
     Some(n * k)
@@ -254,6 +257,15 @@ mod tests {
         assert_eq!(user_units(b"6PC"), Some(72.0));
         assert_eq!(user_units(b"96"), Some(96.0));
         assert_eq!(user_units(b"50%"), None);
-        assert_eq!(user_units(b"1em"), None);
+        assert_eq!(user_units(b"1em"), Some(16.0));
+        assert_eq!(user_units(b"20.8ex"), Some(166.4));
+        assert_eq!(user_units(b"1rem"), None);
+    }
+
+    #[test]
+    fn a_formula_as_mathjax_writes_it_has_its_size() {
+        let svg = b"<svg width=\"20.8ex\" height=\"5.2ex\" viewBox=\"0 -1460 9200 2300\"><path d=\"M0 0H9200V500z\"/></svg>";
+        let drawing = crate::read(svg, 1.0).unwrap();
+        assert!((drawing.width - 166.4).abs() < 1e-9 && (drawing.height - 41.6).abs() < 1e-9);
     }
 }

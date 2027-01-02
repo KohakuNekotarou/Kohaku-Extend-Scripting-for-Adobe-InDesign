@@ -30,7 +30,8 @@
 #include "PageItemScrapID.h"		// kDeleteCmdBoss, kDeletePageItemCmdBoss - what goes with an item
 #include "PersistUtils.h"			// GetUIDRef - ItemsOf
 #include "ScriptingID.h"			// kSetScriptingTagCmdBoss - ItemsOf
-#include "IRenderingObject.h"		// GetSwatchName - a definition named at sight (Sight, 2026-10-13)
+#include "IRenderingObject.h"		// a definition named at sight (Sight, 2026-10-13)
+#include "KESSwatchName.h"
 #include "ISession.h"
 #include "IStyleGroupHierarchy.h"	// GetFullPath - a style or a style group named at sight
 #include "ISpread.h"				// QueryLayer - a document layer to THIS spread's layer
@@ -42,9 +43,11 @@
 #include "IWorkspace.h"				// the application's defaults - KeepOnly's inApplication (2026-10-13)
 #include "DocFrameworkID.h"		// kFileListGetNthFileCmdBoss - a read of File > Open Recent's list is not recorded
 #include "DocumentID.h"				// kCloneDocCmdBoss - a copy of a document is not an edit of it (NoteOwnWork)
+#include "KESDocWatch.h"		// BeforeCommand - the file a save under a name writes over
 #include "KESTrial.h"			// RefusesSave, RefusesBook - no save and no book's operation inside a trial's or a read's step
 #include "LayerID.h"				// kDeleteLayerCmdBoss, kSetActiveLayerCmdBoss
 #include "WorkgroupID.h"			// kSetAssetAttributesCmdBoss
+#include "GenericID.h"				// kTransformPageItemsCmdBoss - what InDesign calls "Flip"
 #include "HyperlinkID.h"			// kSaveDocChangeCountCmdBoss, kCheckXRefStatusCmdBoss
 #include "../../../public/interfaces/sharedcontent/SharedContentID.h"		// (its folder is not on this project's list) kSerializeSharedContentStampToXMPCmdBoss
 #include "XMLID.h"					// kChangeXMLExportOptionsCmdBoss
@@ -749,7 +752,7 @@ void Sight(UidRecord& rec, IDataBase* db, UID uid)
 		if (swatch != nil)
 		{
 			kind = "Swatch";
-			name = Utf8Name(swatch->GetSwatchName());
+			name = Utf8Name(KESSwatchName(swatch));
 		}
 	}
 	if (kind.empty())
@@ -1084,6 +1087,10 @@ void Remember(ICommand* cmd, bool inCall)
 			cmd->GetName(&name);
 			if (touch.fMainThread)
 				name.Translate();
+			// (InDesign names this one "Flip" whenever it is no plain move, turn or scaling - a page given another size, with nothing
+			//  turned over: measured 2026-12-31. A flip is told by the item's own values.)
+			if (touch.fClass == kTransformPageItemsCmdBoss && name == PMString("Flip", PMString::kDontTranslateDuringCall))
+				name = PMString("Transform", PMString::kDontTranslateDuringCall);
 			gClassNames[key] = name;
 		}
 	}
@@ -1382,6 +1389,8 @@ public:
 		//  command's error set - it did not run, so it is not recorded.
 		if (onMain && (KESTrial::RefusesSave(cmd) || KESTrial::RefusesBook(cmd)))
 			return kCmdHandled;
+		if (onMain)
+			KESDocWatch::BeforeCommand(cmd);
 		const std::chrono::steady_clock::time_point began = onMain ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 		// try/catch AROUND EVERYTHING. We are standing inside InDesign's command processing; an
 		// exception leaving here does not land anywhere good. There is nothing useful to do with
@@ -2533,6 +2542,36 @@ void KESCmdWatch::ClearTouched(IDataBase* db)
 	gSinceSaved.erase(db);
 	gOutsideCalls.erase(db);
 	gOutsideLately.erase(db);
+}
+
+
+/* LetGoOf
+*/
+void KESCmdWatch::LetGoOf(IDataBase* db)
+{
+	if (db == nil)
+		return;
+	// (no database's address, and not nil, which is read as "any")
+	IDataBase* const closed = reinterpret_cast<IDataBase*>(static_cast<uintptr_t>(1));
+	std::lock_guard<std::mutex> lock(gMutex);
+	for (size_t i = 0; i < gTouches.size(); ++i)
+		if (gTouches[i].fDb == db)
+			gTouches[i].fDb = closed;
+	for (std::map<uint32, UidRecord>::iterator it = gByUid.begin(); it != gByUid.end(); ++it)
+	{
+		UidRecord& rec = it->second;
+		if (rec.fDbAtSight == db)
+			rec.fDbAtSight = closed;
+		for (int s = 0; s < 2; ++s)
+			if (rec.fDbSeen[s] == db)
+				rec.fDbSeen[s] = closed;
+		for (size_t m = 0; m < rec.fDbMore.size(); ++m)
+			if (rec.fDbMore[m].first == db)
+				rec.fDbMore[m].first = closed;
+		for (size_t m = 0; m < rec.fMarks.size(); ++m)
+			if (rec.fMarks[m].fDb == db)
+				rec.fMarks[m].fDb = closed;
+	}
 }
 
 

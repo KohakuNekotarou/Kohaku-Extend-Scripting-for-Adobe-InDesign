@@ -65,6 +65,25 @@ UID KESTouchedPages::PageOfItem(IDataBase* db, UID uid)
 	if (what == kPageBoss)
 		return uid;
 
+	// Text on a path: its frame and the spline that holds it have no place of their own on the spread - the path it runs on has.
+	{
+		UID at = uid;
+		ClassID cls = what;
+		for (int level = 0; level < 2 && (cls == kTOPFrameItemBoss || cls == kMultiColumnItemBoss); ++level)
+		{
+			InterfacePtr<IHierarchy> inside(db, at, UseDefaultIID());
+			at = (inside != nil) ? inside->GetParentUID() : kInvalidUID;
+			cls = (at != kInvalidUID) ? db->GetClass(at) : ClassID(kInvalidClass);
+		}
+		if (cls == kTOPSplineItemBoss)
+		{
+			InterfacePtr<ITOPSplineData> top(db, at, UseDefaultIID());
+			const UID path = (top != nil) ? top->GetMainSplineItemUID() : kInvalidUID;
+			if (path != kInvalidUID && db->GetClass(path) == kSplineItemBoss)
+				return PageOfItem(db, path);
+		}
+	}
+
 	// Not (yet) under a spread: asked nothing - see the header.
 	{
 		InterfacePtr<IHierarchy> placed(db, uid, UseDefaultIID());
@@ -301,8 +320,15 @@ std::string KESTouchedPages::NameOf(IDataBase* db, UID uid)
 	if (name == nil)
 		return std::string();
 	PMString text = name->GetPageItemName();
+	// (InDesign's own names of the states of a button or a field are kept as their keys, and the panels show the words)
+	const std::string kept = text.GetUTF8String().c_str();
+	if (kept.compare(0, 4, "$$$/") == 0)
+	{
+		PMString key(kept.c_str(), PMString::kTranslateDuringCall);
+		return key.GetUTF8String();
+	}
 	text.SetTranslatable(kFalse);
-	return text.GetUTF8String();
+	return kept;
 }
 
 

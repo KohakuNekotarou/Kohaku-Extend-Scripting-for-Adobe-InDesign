@@ -32,6 +32,8 @@
 //     call, object, method, { parameter: value }  what the method answers
 //     get / set / call, [ object ... ], ...        the same made of several objects in ONE request - one step of undo for a
 //                                                 set or a call: a get and a call answer the list of what each object answered
+//     look, document or nothing, target, page, what, [ box ] or nothing, pad, dpi
+//                                                 a picture of it for the answer (Looks): what is said of it, a text
 //     step, "begin", name                         ONE STEP OF UNDO from here to "end", by that name: true when it was begun -
 //                                                 false inside a run that is one step already, or inside another step
 //     step, "end", ran                            the step ended. ran true: it stands. false: what it did is taken back,
@@ -109,6 +111,25 @@ namespace KESDomRequest
 	typedef bool (*ReadFunction)(IScriptCoreFunctor* function, long long& number);
 	void Functions(MakeFunction make, ReadFunction read);
 
+	// A PICTURE FOR WHOEVER READS THE ANSWER OF A SCRIPT'S RUN (indesign.look): drawn at the line that asks, so a thing is seen before a change and
+	// after it, and inside a trial. Who runs scripts for a reader of pictures (KMCP) sets what draws them, for as long as one runs; with none the
+	// request says that there is nobody to show it to. NOTHING OF IT IS AN ERROR: a picture that cannot be drawn is words (said) - an error
+	// would end the script, and with it take back the work it was to show.
+	struct LookAsked
+	{
+		LookAsked() : document(0), part(false), pad(false), dpi(0.0) { box[0] = box[1] = box[2] = box[3] = 0.0; }
+		int			document;		// its place among the open ones (IDocumentList), from 1; 0: a file
+		std::string	target;			// "page:3", "page:1-6", "spread:2", "parent:A-Parent", "item:229", "pdf:<path>" - capture's own words
+		std::string	page;			// of a file: "2", "1-4"; "" for its first
+		std::string	what;			// what it is, in the words of who asked: "p.3", "TextFrame 229 on p.2"
+		bool		part;			// box is a part of the page "page:N"
+		double		box[4];			// top, left, bottom, right as shares of the page's own height and width, from its top-left
+		bool		pad;			// with a little round it
+		double		dpi;			// 0: as it fits
+	};
+	typedef void (*Look)(const LookAsked& asked, std::string& said);
+	KES_API Look Looks(Look look);		// answers the one that stood before, to be put back
+
 	// How many steps of undo scripts opened themselves (the request "step") have been taken back so far - their block was
 	// left by an error. Counted up, never down: a caller reads it before a run and after, and the difference is that
 	// run's - what its answer has to say of the changes it lists (they are not there). The main thread only.
@@ -119,9 +140,17 @@ namespace KESDomRequest
 	// nothing). Told once; a script's run begins with none. The main thread only.
 	KES_API std::string TakeNotTaken();
 
+	// The text objects a script was given that do not go along with their characters - more were held at once than are kept
+	// (KESKeptText) - when something was changed after them; 0 otherwise. Told once; a script's run begins with none.
+	KES_API int TakeTextNotKept();
+
 	// The first few properties a script set, each once - "ViewPreference.horizontalMeasurementUnits = MeasurementUnits.MILLIMETERS,
 	// ..." - "" for none. Told once; a script's run begins with none. The main thread only.
 	KES_API std::string TakeSets();
+	// What a script's requests did outside any document, a sentence each - a library written, a package made or refused. Told once; a script's run begins with none.
+	KES_API std::vector<std::string> TakeRemarks();
+	KES_API bool TakeObjectsSet();				// whether any was set of an object in a document, and no setting of the document's. Told once.
+	KES_API std::string TakeDocumentSets();		// of those, the settings of a document itself: its grids, its footnotes, its page size
 
 	// The documents that had none of InDesign's own line-breaking (kinsoku) or spacing (mojikumi) sets, which were brought in
 	// because a script set a property to one of them, a line each with what is taken now - "" for none. An English InDesign makes
@@ -156,6 +185,18 @@ namespace KESDomRequest
 	// What a script is asking of the DOM at this moment - "set TextFrame.rotationAngle = 1e+300 of /document[...]" - or "": for
 	// the crash record (KIDMCPCrashWatch), which reads it while the process dies. A fixed buffer; the main thread writes it.
 	KES_API const char* AskedNow();
+
+	// WHAT A SCRIPT DID LAST, for the same record: the requests it asked, and the lines it printed - what a script prints is
+	// handed over when it ends, and goes with the process when it does not. back 0 is the latest; "" when there is none that
+	// far back, or no run is going. Cleared as a run begins that is inside no other. Fixed buffers; the main thread writes them.
+	KES_API const char* AskedLately(size_t back);
+	KES_API const char* PrintedLately(size_t back);
+
+	// What a script wrote to sys.stdout or sys.stderr: kept by its lines (PrintedLately). The main thread only.
+	void NotePrinted(const std::string& text);
+
+	// How many requests scripts have asked of the DOM since InDesign started. The same before and after a script: it asked none.
+	KES_API unsigned long long AskedCount();
 
 	// A script runs from here to the scope's end: the language's runner makes one around each run, after the run is
 	// marked running and before the script starts - so it ends before that mark does.

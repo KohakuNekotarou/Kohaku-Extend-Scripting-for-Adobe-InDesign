@@ -36,10 +36,23 @@ What differs from ExtendScript:
   - indesign.fit_height(photo, below=body, gap=8) makes a frame as tall as its picture or its text, and stands it under
     another item.
   - indesign.flow(frame) gives text that does not fit the pages and frames it needs.
+  - indesign.mend_lone_lines(story) tracks paragraphs so that no line stands alone at the foot or the head of a page.
+  - indesign.extend_bleeds(doc) runs everything that stops at the edge of the page out into the bleed, 3 mm where none is set.
+  - indesign.type_area(doc, 'Body', characters=42, lines=18, vertical=True) makes a book's page of that many characters by lines.
+  - indesign.each_chapter(book, function, save=True) does one thing in every chapter of a book, open or closed, saves the chapters
+    that changed and closes them again.
+  - indesign.change_text(document, 'old name', 'new name') changes a text wherever it stands: tables, footnotes, parent pages, hidden
+    layers; it answers how many, and what it left.
+  - indesign.find_text(book, 'a name') says where a text stands in every chapter of a book, or in a document, and changes nothing.
   - indesign.path_through(points) is the smooth curve through points, for item.paths[0].entirePath.
   - indesign.compare_text(story, 'manuscript.docx') says where a story and its manuscript differ, with the pages.
+  - indesign.place_word(frame, 'manuscript.docx') places a Word file with its formulas, which InDesign's own place() leaves out.
+  - indesign.take_word_changes(doc, 'edited.docx') writes the tracked changes of a Word file into the text set from it.
   - indesign.update_xml(doc, 'new.xml', old='first.xml') brings a new XML file into a document that was made from XML:
     only what differs, so that what was changed by hand stays. It lists; apply=True does it.
+  - indesign.merge_fields(doc, 'list.csv', {'Sample Person': '<<First name>> <<Last name>>', picture: '<<Photo>>'}) makes a finished
+    page the design of a data merge, and indesign.merge_records(doc, to='cards.indd') merges it, holds every card against the list, and
+    with keep=True carries over what was changed by hand in the cards of the merge before.
   - indesign.new_test_document() is a document to test with, for a script's own trials: single-sided
     with a one-page parent, every unit in points, the ruler's origin on each page, the layout grid hidden.
   - app.activeScript is the .py running, a pathlib.Path (app.activeScript.parent its folder); a script given as text
@@ -55,7 +68,9 @@ What differs from ExtendScript:
     gives back (a File in the DOM's help) is a pathlib.Path, whose .fsName is its full path as text.
   - A request InDesign refuses raises indesign.Error (its code, message, object and name).
   - An object here is a reference, found again at each request. One whose object is gone raises indesign.Error when it
-    is used; its isValid is False.
+    is used; its isValid is False. A text's (a paragraph, a word, an insertion point...) goes along with its characters:
+    for p in story.paragraphs: p.insertionPoints[0].contents = '* ' marks every one. After x.contents = 'new', x is the
+    new text - of an insertion point too, so that ip.contents = 'Note'; ip.pointSize = 7 sets the note's size.
   - A method takes its arguments by position or by name; one given as None is not given. A name the method does not
     have goes to its withProperties when it has one: textFrames.add(contents='Hello') is
     textFrames.add(withProperties={'contents': 'Hello'}).
@@ -76,21 +91,30 @@ import types
 
 import _kes_host as _host
 
-__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read', 'fit_height', 'flow', 'path_through', 'compare_text', 'update_xml',
-           'helpers', 'keep_helper', 'retire_helper']
+__all__ = ['app', 'Error', 'undo_step', 'alert', 'confirm', 'prompt', 'open_dialog', 'save_dialog', 'folder_dialog', 'read', 'fit_height', 'flow', 'mend_lone_lines', 'extend_bleeds', 'type_area', 'each_chapter', 'change_text', 'find_text', 'path_through', 'compare_text', 'update_xml',
+           'merge_fields', 'merge_records', 'place_word', 'take_word_changes', 'draw_formulas', 'show', 'look', 'helpers', 'keep_helper', 'retire_helper']
 
-# A traceback leaves this module's own frames out: they are not the script's, and say nothing its author can act on.
-getattr(_host, '_quiet', set()).update(('<' + __name__ + '>', '<indesign_xml>', '<indesign_layout>'))
+# A traceback leaves this module's own frames out, and those of each it reads (_carried): they are not the script's, and say nothing its author can act on.
+getattr(_host, '_quiet', set()).add('<' + __name__ + '>')
 
 
 # What InDesign's own words leave out.
 _ABOUT = {
+    46600: (" - InDesign refuses headerRegionSameAsBodyRegion and its three fellows of every table style, read or set: a region is "
+            "another than the body as soon as it is given its own style - headerRegionCellStyle, footer..., leftColumn..., rightColumn..."),
     # colors.add(name='Noir') in a document that shows no Noir (measured: Noir, Schwarz).
     90897: ' - when the document shows no swatch of that name, it is one InDesign keeps for its own [Black] or [Paper] in another '
            'language (Noir, Schwarz): choose another',
     # doc.undo() in a call that is one step of undo itself.
     90371: ' - inside a job a call is ONE step of undo, made when it ends: earlier calls are taken back with verify action="undo", '
            'and a part of this script with "with indesign.undo_step(name):", whose block goes back whole when it raises',
+    # Group.fillColor of a group whose items are filled differently.
+    11282: ' - what stands in it is not all alike in this: read it of each item that is no group itself (allPageItems lists groups too)',
+    # (A zipfile.ZipFile an earlier call had opened and left open: "Cannot save to the file, because it is already open".)
+    9491: ' - a file your own script opened and did not close counts (zipfile.ZipFile, open(): names stay between calls): close it, or write under another name',
+    # masterItem.override(page) a second time.
+    5122: ' - the page has its own copy of it (page.pageItems), or had one that was deleted: page.appliedMaster = page.appliedMaster '
+          'brings a deleted one back',
 }
 
 
@@ -100,8 +124,32 @@ _FRAME_GRID = ("app.kesSetIdmlValue(story, 'StoryPreference/FrameType', 'FrameGr
 
 
 def _about(error):
+    if error.code == 30477 and error.name == 'clippingType':
+        return " - for a path the picture brings, appliedPathName = one of the graphic's photoshopPathNames sets the type with it"
     if error.code == 30615 and error.name != 'gridView' and isinstance(error.object, _Object) and error.object._kind == 'GridDataInformation':
         return " - a frame's cells are its story's, frame.parentStory.gridData, once it is a frame grid: " + _FRAME_GRID
+    if error.code == 30614 and isinstance(error.object, _Object):
+        # The bounds of what is anchored in overset text: "Invalid object for this request".
+        try:
+            up = error.object.parent
+            for _step in range(6):
+                if up._kind == 'Character':
+                    if not up.parentTextFrames and up.parentStory.overflows:
+                        return (' - it is anchored in text that is in no frame (overset), and stands nowhere yet: indesign.flow(story) gives '
+                                'the text the pages it needs')
+                    break
+                up = up.parent
+        except Exception:
+            pass
+    if error.code == 11274 and isinstance(error.object, _Object):
+        # "Object is locked", of a story its own export to InCopy checked in.
+        try:
+            story = error.object if error.object._kind == 'Story' else error.object.parentStory
+            if story.lockState.name == 'CHECKED_IN_STORY':
+                return (' - its story is linked to an InCopy file (%s) and checked in: story.checkOut() first, or story.itemLink.unlink() to '
+                        'let the file go' % story.itemLink.name)
+        except Exception:
+            pass
     return _ABOUT.get(error.code, '')
 
 
@@ -123,8 +171,18 @@ class Error(Exception):
             text += ' (InDesign error %d)' % self.code
         if self.name:
             kind = self.object._kind if isinstance(self.object, (_Object, _Many)) else ''
-            text += ' - asked for %s%s' % (kind + '.' if kind else '', self.name)
+            text += ' - asked for %s%s' % (kind + '.' if kind else '', self.name) + self._which()
         return text + (self.hint or _about(self))
+
+    def _which(self):
+        """' (id 752)' - of many objects a loop asks alike, the one that refused; '' where an object has none, or is gone."""
+        if not isinstance(self.object, _Object) or self.object._kind in ('Application', 'Document'):
+            return ''
+        try:
+            number = self.object.id
+        except Exception:
+            return ''
+        return ' (id %d)' % number if isinstance(number, int) else ''
 
 
 class _NotNow(Error, AttributeError):
@@ -137,8 +195,29 @@ _NotNow.__name__ = _NotNow.__qualname__ = 'Error'       # (a traceback names wha
 _NOT_APPLICABLE = (30615, 11281)        # ("... not applicable in the current state", "Object doesn't support this graphic attribute")
 
 
+# The numbers of the text objects no longer held here, told to the host with the next request.
+_dropped = []
+
+
+class _Held:
+    """The number the host keeps a text object under, for as long as it is held here: InDesign's own object, which goes along
+    with its characters."""
+
+    __slots__ = ('number',)
+
+    def __init__(self, number):
+        self.number = number
+
+    def __del__(self, dropped=_dropped):
+        dropped.append(self.number)
+
+
 def _ask(*wires):
     # One request of the host's. Its refusal comes back as a value and is raised here.
+    if _dropped:
+        going = tuple(_dropped)         # (what is let go while this runs waits for the next)
+        if _host._dom(('s', 'drop'), *[('i', number) for number in going])[0] != '!':
+            del _dropped[:len(going)]
     answer = _host._dom(*wires)
     if answer[0] == '!':
         raise Error(answer[1], answer[2])
@@ -165,6 +244,8 @@ def _ask_of(target, name, *wires):
             error = _NotNow(error.code, error.message)
             error.object = target
             error.name = name
+            if not _about(error):
+                error.hint = ' - it has none as it stands: getattr(x, %r, None) reads it where there is one' % name
             raise error from None
         error.object = target
         error.name = name
@@ -191,9 +272,13 @@ _COMMON = {
     'alignment': ('justification', "'justification' (Justification.CENTER_ALIGN and the like)"),
     'textColor': ('fillColor', "'fillColor' - of the text"),
     'strokeWidth': ('strokeWeight', "'strokeWeight'"),
+    'delete': ('remove', "'remove()'"),
+    'destroy': ('remove', "'remove()'"),
     'rotation': ('rotationAngle', "'rotationAngle'"),
     'bounds': ('geometricBounds', "'geometricBounds' ([top, left, bottom, right])"),
     'opacity': ('transparencySettings', "'transparencySettings.blendingSettings.opacity'"),
+    'alternatingFills': ('startRowFillCount', "'startRowFillCount' and 'endRowFillCount', with 'startRowFillColor' and 'startRowFillTint' (a table style has no "
+                                              "switch: the counts turn the alternating rows on, 'startColumnFillCount' and the like the columns)"),
 }
 
 
@@ -208,6 +293,12 @@ def _hint(kind, name, table):
         entry = table.get('texts')
         if kind != 'Text' and entry is not None and entry[0] == 'c' and name in _table('Text'):
             return " - its text has it: %s%s.texts[0].%s" % (kind[:1].lower(), kind[1:], name)
+    except Exception:
+        pass
+    # A paragraph's own - bulletsAndNumberingResultText - asked of a Text, as itemByRange(...).getElements() gives.
+    try:
+        if kind in _TEXT_KINDS and kind != 'Paragraph' and name not in table and name in _table('Paragraph') and 'paragraphs' in table:
+            return ' - a paragraph has it: %s.paragraphs[0].%s' % (kind[:1].lower() + kind[1:], name)
     except Exception:
         pass
     # (2026-12-29, a benchmark, twice) A table's text is its cells': row.texts was answered "did you mean 'contents'?", which is not it.
@@ -231,6 +322,10 @@ def _hint(kind, name, table):
             return " - it is the document's: doc.%s" % name
     except Exception:
         pass
+    # A setting of the document asked of the document itself, or of another group of its settings.
+    held = _in_settings(kind, name)
+    if held:
+        return ' - it is a setting: %s' % ' or '.join(held)
     # (2026-12-28, a benchmark) A preset lacks a few settings of the preferences it is kept from: preset.viewPDF = False was refused
     # with nothing said of where it is.
     beside = {'PDFExportPreset': ('PDFExportPreference', 'app.pdfExportPreferences', ", and one export takes it alone: doc.kesExportPDF(path, {'%s': ...}, preset)"),
@@ -240,7 +335,30 @@ def _hint(kind, name, table):
             return ' - a preset does not hold it: %s.%s does%s' % (beside[1], name, beside[2] % name if beside[2] else '')
     except Exception:
         pass
-    return _close(name, table)
+    return _close(name, table) or _all_of_few(table)
+
+
+def _in_settings(kind, name):
+    # The groups of settings that hold a property of that name; [] when none does, or more than three.
+    if name in _ANYBODYS or not (kind in ('Document', 'Application') or re.search('(Preference|Option|Setting)$', kind)):
+        return []
+    root, held = 'Application' if kind == 'Application' else 'Document', []
+    for one in sorted(_table(root)):
+        its = re.match('(.+(?:Preference|Option|Setting))s$', one)
+        try:
+            if its and its.group(1)[:1].upper() + its.group(1)[1:] != kind and name in _table(its.group(1)[:1].upper() + its.group(1)[1:]):
+                held.append('%s.%s.%s' % (root[:3].lower(), one, name))
+        except Exception:
+            pass        # (a class spelt otherwise than its property: xmlPreferences)
+    if root == 'Document' and kind != 'DataMergePreference' and name in _table('DataMergePreference'):
+        held.append('doc.dataMergeProperties.dataMergePreferences.' + name)
+    return held if len(held) <= 3 else []
+
+
+def _all_of_few(table):
+    # No spelling of the class is near the name, and the class has a handful: all of them (NumberingRestartPolicy, asked for restartPolicy).
+    own = [one for one, entry in table.items() if entry[0] == 'p' and entry[1] and one not in _ANYBODYS and one not in ('label', 'properties')]
+    return ' - it has %s' % ', '.join(sorted(own)) if 0 < len(own) <= 8 else ''
 
 
 def _not_set(kind, name, entry):
@@ -286,6 +404,11 @@ def _close(name, names):
     else:
         ends = kind.group(0)
         near = [one + ends for one in difflib.get_close_matches(name[:-len(ends)], [one[:-len(ends)] for one in names if one.endswith(ends)], 1)]
+    # Its words, with others between them: indexOptions, as the class is called, for indexGenerationOptions.
+    if not near:
+        def whole(one):
+            return {word.lower() for word in re.findall('[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+', one)}
+        near = sorted((one for one in names if len(whole(name)) > 1 and whole(name) < whole(one)), key=len)[:1]
     if near:
         return " - did you mean '%s'?" % near[0]
     # A name that is part of the right one - value for dataValue - is far from it letter by letter.
@@ -343,7 +466,7 @@ def _wire(value):
     if isinstance(value, _Object):
         if value._spec is None:
             raise Error(0, _gone(value))
-        return ('o', value._spec, value._kind)
+        return value._wired()
     if isinstance(value, _Enumerator):
         return ('e', value._code, value._name)
     if isinstance(value, pathlib.PurePath):
@@ -437,6 +560,10 @@ class _File(pathlib.Path):
     def fsName(self):
         return str(self)
 
+    @property
+    def length(self):
+        return self.stat().st_size
+
 
 def _value(wire):
     # What the host answered, as a Python value.
@@ -448,7 +575,7 @@ def _value(wire):
     if kind == 'o':
         # (an object of a list InDesign gives no reference to comes with none: one that is not there, as ExtendScript has it -
         # 2026-11-22, D6: one of app.panels' 71 has none, and every list of them was refused)
-        return _class(wire[2])(wire[1] or None, wire[2])
+        return _class(wire[2])(wire[1] or None, wire[2], None, _Held(wire[3]) if len(wire) > 3 else None)
     if kind == 'l':
         return [_value(item) for item in wire[1]]
     if kind == 'r':
@@ -543,6 +670,21 @@ def _scheme(name):
     return found.group(1).rstrip('s') if found else ''
 
 
+def _labelled(collection, label):
+    # What stands in the collection with that label, 'Rectangle 270': a page item made with label= is asked for by name.
+    found = []
+    try:
+        if _table(collection._element).get('label', ('',))[0] != 'p':
+            return found
+        for one in collection._all():
+            if isinstance(one, _Object) and one._spec is not None and one.label == label:
+                found.append('%s %s' % (type(one).__name__, one.id))
+                break
+    except Exception:
+        pass
+    return found
+
+
 def _names_there(collection, key):
     # The names the collection holds, when its objects have one and it holds few enough to list - the nearest first.
     try:
@@ -562,8 +704,20 @@ def _names_there(collection, key):
                     pass
     except Exception:
         return ''
+    named = [one for one in names if one]
+    if str(key) in named:
+        # (a document's "[No Language]" is one: InDesign lists it by that name and finds none by it)
+        return (' - one there has that name, and InDesign finds none by it: take it from the list, '
+                'next(one for one in ... if one.name == %r)' % str(key))
+    labelled = _labelled(collection, str(key))
+    if labelled:
+        return (' - %r is the label of %s there, not a name: a label is found by itself, '
+                'next(one for one in ... if one.label == %r)' % (str(key), labelled[0], str(key)))
     if not names:
         return ''
+    if not named:
+        return ' - none of the %d there has a name' % len(names)
+    names = named
     near = difflib.get_close_matches(str(key), [one for one in names if one != str(key) and _scheme(one) == _scheme(str(key))], 1)
     most = 30
     listed = ', '.join(repr(name) for name in names[:most]) + (', ... (%d in all)' % len(names) if len(names) > most else '')
@@ -655,12 +809,16 @@ class _Object:
     """An object of the DOM: its specifier and its class. Every property read or set and every method called is one
     request of InDesign's, made of the object as it is then."""
 
-    __slots__ = ('_spec', '_kind', '_from')
+    __slots__ = ('_spec', '_kind', '_from', '_held')
 
-    def __init__(self, spec, kind, where=None):
+    def __init__(self, spec, kind, where=None, held=None):
         object.__setattr__(self, '_spec', spec)
         object.__setattr__(self, '_kind', kind)
         object.__setattr__(self, '_from', where)       # (collection, form, key) it was asked for by, when it is not there
+        object.__setattr__(self, '_held', held)        # a text's: InDesign's own object, kept by the host (_Held)
+
+    def _wired(self):
+        return ('o', self._spec, self._kind) if self._held is None else ('o', self._spec, self._kind, self._held.number)
 
     # isValid, toSpecifier() and getElements() are no members of the DOM's: ExtendScript's engine gives them to its own
     # references, and this module to its own.
@@ -670,13 +828,13 @@ class _Object:
         if self._spec is None:
             return False
         try:
-            return bool(_ask(('s', 'valid'), ('o', self._spec, self._kind))[1])
+            return bool(_ask(('s', 'valid'), self._wired())[1])
         except Error:
             return False
 
     def toSpecifier(self):
         """The reference itself, as text: InDesign's object specifier."""
-        return self._spec
+        return self._spec if self._held is None else _ask(('s', 'spec'), self._wired())[1]
 
     def getElements(self):
         return [self]
@@ -718,6 +876,8 @@ class _Object:
         if ranged and self._kind not in _ranged_found:
             _ranged_found[self._kind] = str(getattr(self, 'pageString'))
         value = _as_named(self, self._kind, name, value)
+        if name in _MEASURES and _was_set:
+            _read_sets()
         if name == 'appliedFont' and self._kind.endswith('GridDataInformation') and '\t' in (_font_named(value) or ''):
             # (a grid takes a font by its family and its style apart: 'Kozuka Mincho Pr6N\tR' made a family of that whole name)
             family, _, style = _font_named(value).partition('\t')
@@ -740,6 +900,7 @@ class _Object:
                 raise (_not_yet(value) if again.code == 15875 and error.code == 15875 and type(value) is str else again) from None
         if name in _SETS:
             _see_set(self, name, value)
+        _note_set(self, name, value)
         if name == 'appliedFont':
             _see_font(self, value)
         elif name == 'properties' and isinstance(value, dict) and 'appliedFont' in value:
@@ -753,7 +914,11 @@ class _Object:
                 _ranged_pages.pop(self._kind, None)
 
     def __eq__(self, other):
-        return isinstance(other, _Object) and self._spec is not None and other._spec == self._spec
+        if not isinstance(other, _Object) or self._spec is None:
+            return False
+        if self._held is not None and other._held is not None:
+            return self._held is other._held or bool(_ask(('s', 'same'), self._wired(), other._wired())[1])
+        return other._spec == self._spec
 
     def __hash__(self):
         return hash(self._spec)
@@ -770,7 +935,15 @@ class _Object:
 
     def __repr__(self):
         if self._spec is not None:
-            return '<%s %s>' % (self._kind, self._spec)
+            try:
+                if self._kind in _TEXT_KINDS and self._kind != 'Story':
+                    # Its words say more than where it stands: <Text 'The canal wakes up...' (212 characters)>.
+                    words = self.contents
+                    if type(words) is str and words:
+                        return '<%s %r%s>' % (self._kind, words[:40] + ('...' if len(words) > 40 else ''), ' (%d characters)' % len(words) if len(words) > 40 else '')
+                return '<%s %s>' % (self._kind, self.toSpecifier())
+            except Error:
+                return '<%s %s>' % (self._kind, self._spec)
         return '<%s (no such object%s)>' % (self._kind or 'object', ': ' + _where(self) if self._from is not None else '')
 
 
@@ -830,6 +1003,9 @@ def _new_run():
     _fonts_here.clear()
     _fonts_listed.clear()
     _quotes_asked.clear()
+    _merge_said.clear()
+    _was_set.clear()
+    _set_read.update(good=0, bad={}, unread=0, time=0.0)
     # (a warning is shown once for a line and a text; the scripts' globals outlive a run, and the next script - another caller's, too - with
     # the same line was told nothing: any change of the filters makes Python count anew)
     import warnings
@@ -914,15 +1090,21 @@ def _in_parts(found, name):
     sliced = _SLICED.get(base)
     if sliced is None:
         sliced = _SLICED[base] = type(base.__name__, (base,), {'__slots__': ('_parts',), '__iter__': lambda self: iter(getattr(self, self._parts))})
-    one = sliced(found._spec, found._kind, found._from)
+    one = sliced(found._spec, found._kind, found._from, found._held)
     object.__setattr__(one, '_parts', name)
     return one
 
 
 class _Method:
-    """A method of an object, or of one of its collections (add), ready to be called."""
+    # A method of an object, or of one of its collections (add), ready to be called.
 
     __slots__ = ('_target', '_name', '_params', '_collection', '_element')
+
+    @property
+    def __doc__(self):
+        where = self._where()
+        return '%s(%s)\n\nA method of InDesign\'s object model. What it does and what each argument takes: the scripting reference (KMCP: dom query="%s").' % (
+            where, ', '.join(self._params), where)
 
     def __init__(self, target, name, params, collection=None, element=None):
         self._target = target
@@ -960,6 +1142,8 @@ class _Method:
         # What it takes, when one was left out (2026-12-29: createFromMathML was answered with one missing name at a time, of three).
         if error.code == 30479 and self._params:
             return ' - it takes ' + ', '.join(self._params)
+        if 'Expected Array of Property Name/Value Pairs' in (error.message or ''):
+            return " - in Python that is a dict: {'exportResolution': 300}" if 'xport' in self._name else ' - in Python that is a dict: {name: value}'
         # The names there are, for one that nothing has: applyCharacterStyle('Blod').
         kinds, _several = _kinds_expected(error)
         names = [value for value in named.values() if type(value) is str]
@@ -1021,6 +1205,9 @@ class _Method:
             _check_ranged_export(named.get(params[0]))
         # An earlier version of the document given by its file (2026-12-28, a benchmark: the copy a request leaves was opened, compared
         # value by value in a script and put back by hand): opened for this call, and closed after it.
+        # {} is no settings. (InDesign drops the names it does not know: kesExportPDF cannot tell {} from settings of misspelt names alone.)
+        if self._name == 'kesExportPDF' and not self._collection:
+            named = {key: value for key, value in named.items() if value != {}}
         if self._name in _FROM_A_VERSION and not self._collection and isinstance(named.get('kesFrom'), (str, os.PathLike)):
             with _version(self._target, os.fspath(named['kesFrom'])) as named['kesFrom']:
                 return self(**named)
@@ -1028,8 +1215,19 @@ class _Method:
             named['withProperties'] = {key: _as_named(self._target, self._element, key, value) for key, value in named['withProperties'].items()}
         if self._name == 'applyConditions':
             named = {key: _as_named(self._target, self._target._kind, 'appliedConditions', value) for key, value in named.items()}
+        text_file = self._name == 'place' and not self._collection and str(named.get(params[0])).lower().endswith('.txt')
+        merging = self._target._kind == 'DataMerge' and not self._collection and self._name in _MERGE_CALLS
+        had = {one.id for one in self._target.parent.parent.documents} if merging and self._name == 'mergeRecords' else None
+        if _was_set and not self._collection:
+            if self._name in ('undo', 'redo', 'revert'):
+                _was_set.clear()
+            elif self._name == 'close':
+                _read_sets()
+            else:
+                _forget_set(self._target)
         try:
-            given = _value(self._ask(named))
+            with _text_file_read_right(named[params[0]]) if text_file else contextlib.nullcontext():
+                given = _value(self._ask(named))
         except Error as error:
             meant = self._meant(named, error)
             if meant is not None:
@@ -1047,13 +1245,27 @@ class _Method:
         if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict):
             for key in _SETS:
                 if key in named['withProperties']:
-                    _see_set(given, key, named['withProperties'][key])
+                    value = named['withProperties'][key]
+                    if isinstance(value, _Enumerator) and value.name != 'NOTHING' and _has_no_set(given, key):
+                        setattr(given, key, value)          # (a document without InDesign's own sets is given them by this, not by add())
+                    _see_set(given, key, value)
+        if isinstance(given, _Object) and self._element and isinstance(named.get('withProperties'), dict):
+            table = _table(given._kind)
+            for key, value in named['withProperties'].items():
+                if key in table and table[key][0] == 'p' and value is not None:
+                    _note_set(given, key, value)
+        if self._name == 'place' and not self._collection and str(named.get(params[0])).lower().endswith('.docx'):
+            _see_formulas(named[params[0]])
         if self._name == 'validate' and given == [] and not self._collection:
             _say_nothing_was_checked(self._target)
         if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict) and 'appliedFont' in named['withProperties']:
             _see_font(given, named['withProperties']['appliedFont'])
         if isinstance(given, _Object) and isinstance(named.get('withProperties'), dict) and 'contents' in named['withProperties']:
             _see_quotes(given, named['withProperties']['contents'])
+        if self._collection == 'dataMergeImagePlaceholders' and self._name == 'add':
+            _see_merge(self._target.dataMergeProperties, None)
+        elif merging:
+            _see_merge(self._target, self._name, had)
         return given
 
     def __repr__(self):
@@ -1072,8 +1284,22 @@ class _Collection:
         self._methods = methods
 
     def _item(self, form, key):
-        return _placed(_value(_ask_of(self._parent, self._name, ('s', 'item'), _wire(self._parent), ('s', self._name), ('s', form), key)),
-                       self, form, key)
+        if form == 'name' and self._name == 'hyphenationExceptions':
+            return self._exceptions(key[1])
+        found = _placed(_value(_ask_of(self._parent, self._name, ('s', 'item'), _wire(self._parent), ('s', self._name), ('s', form), key)),
+                        self, form, key)
+        if form == 'name' and self._name == 'documents' and not found.visible:
+            # InDesign opens a placed .indd a second time for itself, hidden, under the same name: the one with a window is meant.
+            return next((one for one in self._item('all', ('n',)) if one.name == key[1] and one.visible), found)
+        return found
+
+    def _exceptions(self, name):
+        # A LANGUAGE'S HYPHENATION EXCEPTIONS ARE NOT FOUND BY ITS NAME (measured 2027-01-01 on 21.6.1, ExtendScript alike): of 60
+        # languages itemByName() found one, 'English: UK' - and gave the next, English: USA. Words added there were the wrong language's.
+        found = next((one for one in self._item('all', ('n',)) if one.name == name), None)
+        if found is None:
+            raise Error(0, 'no language of that name has hyphenation exceptions here', self._parent, self._name)
+        return found
 
     def _all(self):
         return self._item('all', ('n',))
@@ -1099,7 +1325,11 @@ class _Collection:
         return _ask_of(self._parent, self._name, ('s', 'count'), _wire(self._parent), ('s', self._name))[1]
 
     def __iter__(self):
-        return iter(self._all())
+        # Each object let go as the loop leaves it: a text held costs every edit of its story a little.
+        items = self._all()
+        items.reverse()
+        while items:
+            yield items.pop()
 
     def _between(self, first, last):
         # The objects from first to last. A range of TEXT is one object, as text is - the Text from the first's beginning
@@ -1119,6 +1349,9 @@ class _Collection:
             try:
                 return self._item('name', ('s', key))
             except Error as error:
+                field = self._field(key)
+                if field is not None:
+                    return field
                 self._missing(error)
                 raise KeyError(key) from None
         if isinstance(key, int) and not isinstance(key, bool):
@@ -1134,6 +1367,12 @@ class _Collection:
                 if self._parent._kind in ('TextFrame', 'TextColumn') and self._name in _FRAME_TEXT:
                     hint = (" - a frame's %s are those set in it, and overset text is in none: the whole story's are "
                             ".parentStory.%s" % (self._name, self._name))
+                elif self._name == 'paragraphs':
+                    try:
+                        if '\n' in str(self._parent.contents):
+                            hint = " - '\\n' is a line break inside a paragraph; '\\r' ends one"
+                    except Exception:
+                        pass
                 raise IndexError('%s.%s[%d]: it holds %d%s' % (self._parent._kind, self._name, key, count, hint)) from None
         raise TypeError('%s.%s[...] takes a number, a name or a slice, not %s' % (self._parent._kind, self._name, type(key).__name__))
 
@@ -1154,11 +1393,16 @@ class _Collection:
     def count(self):
         return len(self)
 
+    def _field(self, name):
+        # A data merge's field has a fieldName and no name: InDesign finds none by it.
+        return next((one for one in self if one.fieldName == name), None) if self._element == 'DataMergeField' else None
+
     def itemByName(self, name):
         try:
             return self._item('name', ('s', name))
         except Error:
-            return _class(self._element)(None, self._element, (self, 'name', name))
+            field = self._field(name)
+            return field if field is not None else _class(self._element)(None, self._element, (self, 'name', name))
 
     def itemByID(self, id):
         id = _whole(id)
@@ -1252,6 +1496,8 @@ class _Collections:
         if isinstance(key, int) and not isinstance(key, bool):
             items = self._all()
             if -len(items) <= key < len(items):
+                if len(self._parts) > 1:
+                    _see_one_of_all(self._name, len(items))
                 return items[key]
             raise IndexError('%s[%d]: it holds %d' % (self._name, key, len(items)))
         raise TypeError('%s[...] takes a number, a name or a slice, not %s' % (self._name, type(key).__name__))
@@ -1307,6 +1553,25 @@ class _Collections:
         return '<%s of %d objects>' % (self._name, len(self._parts))
 
 
+# table.cells.everyItem().texts[0].pointSize = 9 - and its like, in one statement and with a number written out.
+_ONE_OF_ALL = re.compile(r'(?:everyItem\(\)|itemByRange\([^()]*\))\.\w+(?:\[-?\d+\]|\.item\(-?\d+\)|\.(?:first|last)Item\(\))'
+                         r'(?:\.\w+|\[-?\d+\])+\s*[-+*/]?=(?!=)')
+
+
+def _see_one_of_all(name, count):
+    # (2026-12-31, measured) In ExtendScript that statement sets the first text of EVERY cell; here [n] is the n-th of them all, as a loop
+    # needs it, and one cell of eight took the size without a word. Read off the statement itself: an index a loop counts is no such thing.
+    import linecache
+    import warnings
+    frame, level = sys._getframe(1), 2
+    while frame is not None and frame.f_globals is globals():
+        frame, level = frame.f_back, level + 1
+    if frame is None or not _ONE_OF_ALL.search(linecache.getline(frame.f_code.co_filename, frame.f_lineno, frame.f_globals)):
+        return
+    warnings.warn("ONE OF %d WAS SET: everyItem().%s[n] is the n-th of them all here, not each one's n-th as in ExtendScript - "
+                  "everyItem().%s.everyItem() sets them all; each one's n-th: for one in ...: one.%s[n]" % (count, name, name, name), stacklevel=level)
+
+
 class _Many:
     """Several objects as one (everyItem(); itemByRange() of what is no text): a property read is the list of each one's
     value, a property set is set on them all, a method is called on them all (the list of what each answered) - each
@@ -1344,6 +1609,8 @@ class _Many:
             except Error:
                 answer = None
             every = ('o', answer[1], answer[2]) if answer and answer[0] == 'o' and answer[1] else False
+            if isinstance(plural._parent, _Object) and plural._parent._held is not None:
+                return every or None        # (of a text, which goes along with its characters: another reference after an edit)
             object.__setattr__(self, '_every', every)
         return every or None
 
@@ -1438,6 +1705,7 @@ class _Many:
                 _ask_of(self, name, ('s', 'set'), _asked(self), ('s', name), _wire(_as_named(self, found[0], name, value)))
                 if name in _SETS:
                     _see_set(self, name, value)
+                _note_set(self, name, value)
                 if name == 'appliedFont':
                     _see_font(self._items[0], value)
                 return
@@ -1772,6 +2040,79 @@ def flow(target, most=100):
     return _carried('indesign_layout').flow(sys.modules[__name__], target, most)
 
 
+def mend_lone_lines(target, most=20):
+    """print(indesign.mend_lone_lines(story)) - no paragraph of a story (or of a frame's story) leaves one line alone at the foot of a
+    column or page, or at the head of the next: a whole paragraph above it is tracked, by as little as takes or gives a line, most
+    thousandths of an em at the most. The pages stay full, where keepFirstLines and keepLastLines leave them a line short. Japanese and
+    Chinese are left alone. It answers the paragraphs it tracked, (page, tracking, words), and says what still stands alone (.left).
+    One step of undo. Last of all: words changed later move the lines again."""
+    return _carried('indesign_layout').mend_lone_lines(sys.modules[__name__], target, most)
+
+
+def extend_bleeds(document, bleed=None):
+    """print(indesign.extend_bleeds(doc)) - what stops at the trim, or short of the bleed, is run out to it, on the pages and their parents,
+    and at the spine of a page that stands alone: document.kesShortBleeds(True) names the edges. A document that sets no bleed is given 3 mm all round; bleed='5mm' sets that one first. A
+    picture that ends there is enlarged, in proportion, by as little as reaches; the words of a coloured text box stay where they are.
+    Locked items and layers are left alone. It answers what it ran out, (item, page, edges, picture), and says what it left and why
+    (.left). One step of undo."""
+    return _carried('indesign_layout').extend_bleeds(sys.modules[__name__], document, bleed)
+
+
+def type_area(document, style, characters, lines, vertical=False, top=None, inside=None):
+    """frame = indesign.type_area(doc, 'Body', characters=42, lines=18, vertical=True, top=30) - a book's page made from characters by
+    lines, as Japanese and Chinese books are: the first parent gets the margins that hold just that many of the paragraph style (its
+    size and its leading), and a primary text frame on each of its pages, threaded. vertical=True: vertical text, bound on the right.
+    top and inside are margins; one left out centres the text there. It answers the frame of the first empty page, for the text; then
+    indesign.flow(frame) makes the pages. One step of undo."""
+    return _carried('indesign_layout').type_area(sys.modules[__name__], document, style, characters, lines, vertical, top, inside)
+
+
+def each_chapter(book, fix, save=False, references=False):
+    """print(indesign.each_chapter(app.activeBook, fix, save=True)) - one thing done in every chapter of a book, one after another:
+    fix(document) is called with each. A chapter that is closed is opened with no window - no question of a missing font or link stops it -
+    and closed again; only the chapters fix changed are saved, then the book. Without save=True it is a try: nothing is saved, and the
+    answer says what would change - and which headings of the contents would stand on another page. references=True, after the last: the contents, the index and the cross-references made right
+    (fix=None: those alone).
+
+        def fix(document):
+            return indesign.change_text(document, 'Midori Ltd', 'Midori plc', locked=True)
+
+    (change_text() reaches tables, footnotes, parent pages, hidden layers and, with locked=True, what is locked.)
+
+    The answer is a list, a Chapter each (name, what, value, why, notes, pages, headings); printed it is a summary: how many were saved,
+    with what fix answered, those left as they were, and what a person has to know - a file that is read-only, a font that is not here,
+    characters drawn as pink boxes, text that does not fit its frame or its cell any more (which, and by how much), a heading left the last
+    line of its page, text on a locked layer, chapters that got longer, headings that moved, came, went or read otherwise. No need to look for any of these with a script of one's own. A chapter in which fix raised is left as it was, and
+    the next goes on. One that was open stays open. In place of the book, a list of .indd files."""
+    return _carried('indesign_book').each_chapter(sys.modules[__name__], book, fix, save, references)
+
+
+def change_text(document, find, change, locked=False):
+    """print(indesign.change_text(document, 'Midori Ltd', 'Midori plc')) - a text changed for another wherever it stands: in the text,
+    in tables, footnotes and endnotes, on parent pages, on hidden layers, past the end of the last frame. The words are taken as they
+    are - capitals, kana and widths told apart, ^ no code of Find/Change's - and the settings of Edit > Find/Change are a person's again
+    afterwards. What is on a locked layer or in a locked frame is left and told of; locked=True changes it too, and leaves it locked.
+    The answer is the number changed, with .kinds (what they stood in), .locks (how many of them on a locked layer or in a locked frame)
+    and .notes: what was left; what reads the same and is written
+    otherwise - with a blank or an unseen mark in it, in another width, in other capitals; and where the words are said by what is no
+    text - a section marker, a text variable, an index topic, the title of a contents. In place of the document, a story or a text."""
+    return _carried('indesign_book').change_text(sys.modules[__name__], document, find, change, locked)
+
+
+def find_text(book, find):
+    """print(indesign.find_text(app.activeBook, 'Midori')) - where a text stands in every chapter of a book, and nothing is changed: a
+    chapter that is closed is opened with no window and closed again. In place of the book: a list of .indd files, a document, a story, a
+    text. It looks where change_text() changes: tables, footnotes, parent pages, hidden layers, what is locked. Printed it is a summary: how
+    many in which chapter; the words the text is part of ("Midorikawa" for 'Midori' - what a change would hit too); places that read the
+    same and are written otherwise; what says it and is no text - a section marker, a text variable, an index topic, the title of a
+    contents, the file information, a bookmark, a hyperlink's address, an alternative text; and the placed files, whose words are not looked
+    at. The answer is a list, one for each place: chapter, page, kind ('in tables'), lock ('on a locked layer'), word, line (the find in
+    brackets, with the words around it); .chapters has a Chapter each, its value the number in it. A list of texts in place of one - find_text(book, ['Midori',
+    'Green Ltd']) - looks for them all with every chapter opened once, and answers such a list for each. A person's settings of Edit >
+    Find/Change stay theirs."""
+    return _carried('indesign_book').find_text(sys.modules[__name__], book, find)
+
+
 def path_through(points, corners=None, closed=False):
     """indesign.path_through([[20, 30], [60, 10], [100, 30]]) - the smooth curve that goes THROUGH the points, as the list a path's
     entirePath takes. corners: the numbers of the points that stay corners ([0, 3]); between two in a row the line is straight.
@@ -1790,9 +2131,129 @@ def compare_text(target, manuscript, how='typing'):
     page: words changed, missing here, or not in the manuscript. target: a story, a text frame (its whole story), a cell, a
     stretch of text. manuscript: the text itself, or the path of a .docx (its changes taken as accepted), .txt or .md file. how:
     'typing' looks past the kind of quotation marks and dashes, letter widths, spaces and empty paragraphs, 'letters' past all but
-    letters and digits, 'exact' past nothing. Notes, tables and anchored text are not part of a story's own words: compare them
+    letters and digits, 'exact' past nothing. Notes, tables, formulas and anchored text are not part of a story's own words: compare them
     by themselves. The answer is a list of (page, place, kind, there, manuscript), empty when the two agree."""
     return _carried('indesign_layout').compare_text(sys.modules[__name__], target, manuscript, how)
+
+
+def merge_fields(document, data, places):
+    """print(indesign.merge_fields(doc, 'members.csv', {'Sample Person': '<<First name>> <<Last name>>', 'No. 000': 'No. <<Number>>',
+    photo_frame: '<<Photo>>', code_frame: '<<Link>>'})) - a page set with sample words made the design of a data merge: the list is chosen
+    (data: a file, by its name beside the document; None keeps the one it has) and each place takes its fields. A place is the words
+    themselves, which stand once in the document; (a frame, 'the words') where they stand more than once; a text frame, a cell or a stretch
+    of text, for all it says; or the frame of a picture. What it says then is words and <<fields>>, \\r between paragraphs; it looks as the
+    first character there did. A column headed @Photo in the list is one of pictures - each by its whole path, C:\\photos\\a.jpg, or by its name
+    alone where it stands beside the list; photos/a.jpg is not found -, #Link one of QR codes; those go into a frame of their own. All the
+    places are found before anything is changed, and it is one step of undo. The answer is a list of (where, what); .unused are the columns
+    no field shows."""
+    return _carried('indesign_merge').merge_fields(sys.modules[__name__], document, data, places)
+
+
+def merge_records(document, to=None, keep=None, key=None, trial=False, data=None, places=None):
+    """print(indesign.merge_records(doc, to='cards.indd')) - the data merge of a design, as its dataMergePreferences and dataMergeOptions
+    say, saved in to= (without it: open and not saved), and every card held against its record: its words, text that does not fit, frames
+    without their picture, what each QR code says. The list is read again first, and the design itself is not touched.
+    trial=True makes the cards, reads them and closes them again, for a look at what would come out (run_python's trial=true makes none);
+    with keep= it says what would be kept and what would be left to you, and no file is written.
+    data= and places=, as merge_fields() takes them, put the fields into a copy alone: a design with no field yet is merged, or tried,
+    and is not changed.
+    keep=True, with to= the document of the merge before (or keep=that document, or its file; an open one as it stands, saved or not): what was
+    changed in it since, by hand or by a script - words, their look, frames moved or resized, pictures - is put into the new cards, also where
+    the list changed other words of the same text. It says what it kept; what it could not is under LEFT TO YOU: changed by hand and in the list both, a record gone from the list, an item
+    added or taken out. And it says which records are new, gone or changed in the list. Only a document merge_records() made can be told from
+    its hand changes. key: the column that tells the records apart, found by itself where one does ('Number').
+    The answer is a list with a card for each record: .record, .who, .page, .values, .items; .document is the merged document. Not inside
+    an undo_step(), a trial or a read: InDesign merges no records there."""
+    return _carried('indesign_merge').merge_records(sys.modules[__name__], document, to, keep, key, trial, data, places)
+
+
+def show(thing):
+    """indesign.show(x) - prints a thing of InDesign's, or a list of them, in few words that say all of it: a document (its pages, the items on
+    them with their boxes, words and pictures, styles, swatches, what is overset or missing), a page, an item, a story, paragraphs, a table, a style, links,
+    layers, settings. run_python does it by itself with its last expression: end on the thing. Boxes are geometricBounds; nothing is changed.
+    indesign.show('C:/work/guide.pdf') - a file: a PDF (sizes, bleed, standard, inks, pictures, fonts, links and form fields, its words page by page; of a tagged one what is
+    read aloud, in its order, with the pictures' descriptions), an .epub, a .docx, an .xlsx, a text."""
+    if isinstance(thing, (str, os.PathLike)):
+        path = os.path.abspath(os.fspath(thing))
+        if os.path.isdir(path) and os.path.isabs(os.fspath(thing)):
+            held = sorted(os.scandir(path), key=lambda one: one.name.lower())
+            print('%s: %s' % (path, ', '.join(one.name + ('\\' if one.is_dir() else ' (%d KB)' % ((one.stat().st_size + 1023) // 1024)) for one in held[:60]) or 'an empty folder')
+                  + (' ... and %d more' % (len(held) - 60) if len(held) > 60 else ''))
+            return
+        if isinstance(thing, str) and not os.path.isfile(path) and not re.fullmatch(r'(?:[a-z]:|~|\.\.?)?[\\/][^\r\n]+|[^\r\n]+\.(?:pdf|docx|xlsx|pptx|txt|csv|md|json|xml)', thing, re.I):
+            print(thing)            # (words: shown as any other value is)
+            return
+        if not os.path.isfile(path):
+            raise FileNotFoundError('indesign.show() takes a thing of InDesign\'s or a file, and there is no file ' + path)
+        said = _carried('indesign_show').file_lines(sys.modules[__name__], path)
+        if said is None:
+            import time
+            facts = os.stat(path)
+            said = ['%s: %d KB, written %s' % (path, (facts.st_size + 1023) // 1024, time.strftime('%Y-%m-%d %H:%M', time.localtime(facts.st_mtime)))]
+        print('\n'.join(said))
+        return
+    said = _shown(thing)
+    print(said if said is not None else repr(thing))
+
+
+def look(thing, rect=None, dpi=None, page=None, alone=False):
+    """indesign.look(x) - a picture of a thing as it stands at this line, in the answer: put one before a change and one after, or in a trial.
+    x: a page, a spread, a parent, an item, any text (a paragraph, words, a story), a table or its cells, several of a kind together ([frame, caption],
+    doc.pages.itemByRange(1, 6)), a document (its pages small, side by side), a file (a PDF: its first four pages, or page='5-8'; a closed .indd, a picture, a folder of them).
+    rect=[top, left, bottom, right], with a page: that part of it, in the numbers geometricBounds has. An item comes with a little round it, as it stands
+    on its page; alone=True: by itself. dpi= draws it larger (600 at most). Nothing is changed; 8 in one call."""
+    _carried('indesign_look').look(sys.modules[__name__], thing, rect, dpi, page, alone)
+
+
+def _shown(thing, called=''):
+    # What the last expression of a tool's run gives (the host's _run); None for what is no thing of InDesign's.
+    if isinstance(thing, (_Object, _Collection, _Collections, _Many)) or isinstance(thing, (list, tuple)) and thing and isinstance(thing[0], _Object):
+        return _carried('indesign_show').shown(sys.modules[__name__], thing, called)
+    return None
+
+
+def pdf_links(file, password=None):
+    """print(indesign.pdf_links('C:/work/guide.pdf')) - what can be pressed in a PDF, a line for each: its links (their words, where they
+    go), its buttons and form fields (what a press does, whether it is on the screen, whether it is printed), its bookmarks; and first what
+    leads nowhere. The same on many pages is one line. The answer is a list: .kind, .page, .words, .leads, .wrong, .shown, .printed, .raw
+    (all that app.kesReadPDF(file, 'tags') and (file, 'fields') say of it: its place, too). Nothing is opened, pressed or changed."""
+    return _carried('indesign_pdf').pdf_links(sys.modules[__name__], file, password)
+
+
+def place_word(target, file, styles=None):
+    """print(indesign.place_word(frame, 'manuscript.docx', {'Normal': 'Text', 'Heading 1': 'Section'})) - a Word file placed as target.place(file) places it, with the settings of
+    app.wordRTFImportPreferences, and with its formulas, which InDesign's own import leaves out without a word: each stands in its
+    line as a formula that InDesign can edit (made from MathML), in the size and colour of the text there; one that stood on a line
+    of its own has its paragraph to itself, centred as in Word, with room around it, its number at the right. In cells, notes and text
+    boxes, too. With formulas in the file the text goes on on the pages it needs, as by indesign.flow(). target: a text frame, a
+    story, an insertion point, a stretch of text. Each different formula takes two to four seconds. One step of undo.
+    styles: Word's name of a style (as place() brings it) and the document's own that is put for it; Word's goes, and so do the colours and the
+    styles that came with the file and that no text uses. Bold, italic and what else was set by hand in Word stays.
+    The answer is a list, one for each formula: number, page, own, item (its frame), text, state ('formula', 'text', 'left out'), why.
+    print() says what to look at: formulas that are there as text, that touch another line, text that does not fit."""
+    return _carried('indesign_word').place_word(sys.modules[__name__], target, file, styles)
+
+
+def take_word_changes(target, file, style=None, notes=False, track=False):
+    """print(indesign.take_word_changes(doc, 'edited.docx')) - what an editor changed in Word, with Track Changes on, written into the text that was
+    set from that file: words put in, taken out, replaced, moved; spaces; whole paragraphs; in the text, its tables and its notes.
+    Each is found by the words around it, whatever the layout did with pages and styles, and looks as the words it stands among. All are
+    found before one is written, and it is one step of undo. target: a document, a story, a text frame. style: a character style
+    for the new words, to see them by. notes=True: a note at each, with what was there and who changed it. track=True: written with
+    InDesign's own Track Changes on, each under the name of who changed it in Word, for a person to accept or reject.
+    print() says how many were written and where, and names those to look at: NOT FOUND, MORE THAN ONCE (nothing is guessed), LEFT (an anchored
+    object or a footnote stands in the words). One that is in the text already is not made twice. The answer is a list: state,
+    page, was, now, around, author, why. Bold, italic and other looks that were changed in Word are named, not taken over."""
+    return _carried('indesign_changes').take_word_changes(sys.modules[__name__], target, file, style, notes, track)
+
+
+def draw_formulas(document, color=None):
+    """indesign.draw_formulas(document) - every formula of the document drawn as plain shapes, at its place and in its size, in the
+    colour of the text it stands in (Black where in none) or in color, a swatch: InDesign itself draws a formula in RGB, which is
+    black in four inks in print. NO FORMULA CAN BE EDITED AFTERWARDS: do it in a copy of the document. The MathML stays with each as
+    its label: item.extractLabel('mathml'). Answers the frames of those it left as they are, [] when all are drawn: with Japanese
+    letters, which InDesign has not for a formula; in text that does not fit; turned, reshaped, in a group, or anchored beside the text."""
+    return _carried('indesign_word').draw_formulas(sys.modules[__name__], document, color)
 
 
 def new_test_document(pages=1, facing=False, width=None, height=None, units='pt', window=True):
@@ -2013,6 +2474,7 @@ def _carried(name):
     module = sys.modules.get(name)
     if module is None:
         module = types.ModuleType(name)
+        getattr(_host, '_quiet', set()).add('<%s>' % name)
         exec(compile(_value(_host._module_text(_wire(name))), '<%s>' % name, 'exec'), module.__dict__)
         sys.modules[name] = module
     return module
@@ -2059,6 +2521,157 @@ def _say_nothing_was_checked(element):
     import warnings
     warnings.warn("validate() answered [] but NOTHING WAS CHECKED: %r has no DTD (document.importDtd(file) brings one in; importXML "
                   "with xmlImportPreferences.removeUnmatchedExisting = True takes it out)" % str(document.name), stacklevel=3)
+
+
+def _is_utf8(file):
+    # Whether a text file holds letters past ASCII, and all of it reads as UTF-8 - which text in another encoding does not.
+    try:
+        with open(file, 'rb') as opened:
+            data = opened.read()
+        return not data.isascii() and bool(data.decode('utf-8'))
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+@contextlib.contextmanager
+def _text_file_read_right(file):
+    # (2026-12-30, a book made by a guide) InDesign reads a text file in the encoding its import preferences name, ANSI on an English PC
+    # unless somebody chose another, and set a UTF-8 manuscript in the wrong letters without a word: UTF-8 for this one call.
+    encodings = __getattr__('TextImportCharacterSet')
+    preferences = _application().textImportPreferences
+    asked = preferences.characterSet
+    if asked == encodings.UTF8 or not _is_utf8(file):
+        yield
+        return
+    import warnings
+    warnings.warn('place(): this text file is UTF-8 and app.textImportPreferences.characterSet says %s - it was read as UTF-8, and the '
+                  'preference is as it was' % getattr(asked, 'name', asked), stacklevel=4)
+    preferences.characterSet = encodings.UTF8
+    try:
+        yield
+    finally:
+        preferences.characterSet = asked
+
+
+def _see_formulas(file):
+    # InDesign's own import leaves the formulas of a Word file out, and does not say so.
+    import warnings
+    import zipfile
+    try:
+        with zipfile.ZipFile(file) as package:
+            if not any(b'<m:oMath' in package.read(part) for part in package.namelist() if part in ('word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml')):
+                return
+    except (OSError, zipfile.BadZipFile):
+        return
+    warnings.warn("place() left the formulas of this Word file out, as InDesign does: undo it, and indesign.place_word(target, file) "
+                  "places the file with them", stacklevel=3)
+
+
+_merge_said = set()     # the pictures and the lines a data merge was told of in this run
+_list_taken = {}        # {the id of a document: (its list, when that was last written as the document took it in)}, kept from run to run
+_MERGE_CALLS = ('selectDataSource', 'updateDataSource', 'mergeRecords', 'exportFile')
+
+
+def _see_list(source, pictures):
+    # What the list itself does to a merge, said as it is chosen (2026-12-30, a benchmark: the person was asked about each of these only after a
+    # comparison written by hand): a column of pictures without its @ is text, a record listed twice is made twice, a picture that is not
+    # there leaves its frame empty (pictures: whether to look for them - InDesign's own report names those of the fields already placed alone).
+    import warnings
+    listed = _carried('indesign_merge').read_list(source)
+    if listed is None:
+        return
+    heads, rows = listed
+    folder, gone = os.path.dirname(source), []
+    for k, head in enumerate(heads):
+        cells = [row[k].strip() for row in rows if len(row) > k and row[k].strip()]
+        if not cells or head.startswith('#'):
+            continue
+        if head.startswith('@'):
+            bare = [n for n, row in enumerate(rows, 1) if len(row) <= k or not row[k].strip()]
+            if bare and ('bare', head, len(bare)) not in _merge_said:
+                _merge_said.add(('bare', head, len(bare)))
+                warnings.warn('NO PICTURE IS NAMED in the column "%s" for %d of %d record(s), whose frames InDesign leaves empty: %s%s' % (
+                    head, len(bare), len(rows), '; '.join('record %d (%s)' % (n, ', '.join(cell for cell in rows[n - 1][:3] if cell)) for n in bare[:5]),
+                    ' and %d more' % (len(bare) - 5) if len(bare) > 5 else ''), stacklevel=4)
+            for one in cells if pictures else ():
+                name = one.rsplit('/', 1)[-1]
+                found = name if os.path.isabs(name) else os.path.join(folder, os.path.basename(name))
+                if not os.path.isfile(found) and one not in gone:
+                    gone.append(one)
+        elif all(re.search(r'\.(jpe?g|png|tiff?|psd|psb|ai|eps|pdf|svg|gif|bmp|webp|indd)$', one, re.I) for one in cells) and ('column', head) not in _merge_said:
+            _merge_said.add(('column', head))
+            warnings.warn('THE COLUMN "%s" IS TEXT TO THE MERGE, though it holds picture files (%s): headed "@%s" in the list, it is one of pictures.%s' % (
+                head, cells[0], head, _HOW_PICTURES if any('/' in one or not os.path.isabs(one) and '\\' in one for one in cells) else ''), stacklevel=4)
+    first, again = {}, []
+    for n, row in enumerate(rows, 1):
+        if first.setdefault(tuple(row), n) != n:
+            again.append((n, first[tuple(row)], row))
+    if again and ('again', len(again)) not in _merge_said:
+        _merge_said.add(('again', len(again)))
+        warnings.warn('RECORDS LISTED TWICE, word for word - %d of %d, each merged again: %s%s' % (len(again), len(rows), '; '.join(
+            'record %d is record %d (%s)' % (n, was, ', '.join(cell for cell in row[:3] if cell)) for n, was, row in again[:4]),
+            '' if len(again) <= 4 else ' and %d more' % (len(again) - 4)), stacklevel=4)
+    if gone:
+        _say_gone(gone, any('/' in one for one in gone), '' if any(os.path.isabs(one.rsplit('/', 1)[-1]) for one in gone) else folder, False, 5)
+
+
+_HOW_PICTURES = (r" InDesign finds a picture by its whole path written with \ (C:\pictures\a.jpg), or by its name alone when it stands beside the "
+                 "data file: a path with / is cut to the name, and a relative one is not read from the data file's folder.")
+
+
+def _say_gone(gone, cut, one, done, level):
+    import warnings
+    names = tuple(sorted(re.split(r'[/\\]', name)[-1] for name in gone))
+    if names in _merge_said:
+        return
+    _merge_said.add(names)
+    how = _HOW_PICTURES if cut or not all(map(os.path.isabs, gone)) else ''
+    warnings.warn("PICTURES THE DATA MERGE DOES NOT FIND - %d file(s), which InDesign %s without a word, their frames empty: %s%s%s.%s" % (
+        len(gone), 'left out' if done else 'will leave out', ', '.join(os.path.basename(name) if one else name for name in gone[:5]),
+        ' and %d more' % (len(gone) - 5) if len(gone) > 5 else '', ', looked for in ' + one if one else '', how), stacklevel=level)
+
+
+def _see_merge(merge, call, had=None):
+    # A data merge says nothing of the pictures it did not find, and keeps the line of an empty field. Which pictures: InDesign's own report,
+    # of the records and the fields the merge takes. (Measured 2026-12-30, 21.6: 'photos/a.jpg', and 'C:/pictures/a.jpg' too, is looked for as
+    # a.jpg beside the data file; a relative path with a backslash is read from InDesign's current folder, then the same; a whole path with
+    # backslashes, and a name alone, as they stand.) had: the documents before mergeRecords().
+    import warnings
+    done = call if call in ('mergeRecords', 'exportFile') else None
+    try:
+        source, gone = _carried('indesign_merge').source_and_gone(sys.modules[__name__], merge)
+        if call in ('selectDataSource', 'updateDataSource') and source:
+            _list_taken[merge.parent.id] = os.path.normcase(source), os.path.getmtime(source)
+            _see_list(source, not gone)
+        if gone:
+            beside, cut = os.path.dirname(source).lower(), False
+            if source and any(os.path.dirname(one).lower() == beside for one in gone):
+                with open(source, 'rb') as file:
+                    data = file.read()
+                cut = any(('/' + os.path.basename(one)).encode(code) in data for one in gone for code in ('utf-8', 'utf-16-le', 'utf-16-be'))
+            folders = set(map(os.path.dirname, gone))
+            _say_gone(gone, cut, folders.pop() if len(folders) == 1 else '', done, 4)
+    except (Error, AttributeError, OSError, UnicodeError):
+        pass
+    if done != 'mergeRecords':
+        return
+    try:
+        source = merge.parent
+        made = next((one for one in source.parent.documents if one.id not in had), None)
+        if made is None:
+            warnings.warn('mergeRecords() MADE NO DOCUMENT, and InDesign raised no error: its merge makes none inside a trial, a read or an indesign.undo_step(). '
+                          "exportFile(File('...pdf')) does run in one. In a plain run_python mergeRecords() makes its document: one that was a try is "
+                          'closed unsaved.', stacklevel=3)
+            return
+        texts = made.stories.everyItem().contents if len(made.stories) else []
+        empty = sum('\ufeff' in line and not line.strip('\ufeff \t\u3000') for text in texts if type(text) is str for line in text.split('\r'))
+        if empty and (source.id, empty) not in _merge_said:
+            _merge_said.add((source.id, empty))
+            warnings.warn('LINES THE DATA MERGE LEFT EMPTY - %d in "%s", where a field had nothing: %s' % (empty, made.name,
+                'a space beside the field keeps its line' if source.dataMergeOptions.removeBlankLines else
+                "the document's dataMergeOptions.removeBlankLines = True before the merge takes such a line away"), stacklevel=3)
+    except (Error, AttributeError):
+        pass
 
 
 _CURLED = {0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'}
@@ -2132,6 +2745,8 @@ def _kept_said(target, kind, name):
     every = 'all' + kept[:1].upper() + kept[1:]
     those = getattr(document, every) if every in _table(document._kind) else getattr(document, kept)
     names = [str(one.name) for one in those]
+    if kind == 'MasterSpread' and name in ('None', '[None]', ''):
+        return ' - no parent page at all is None (NothingEnum.NOTHING)'
     near = difflib.get_close_matches(name, names, 3)
     listed = _some_listed([repr(one) for one in near + [one for one in names if one not in near]], 12)
     return ' - there is no %s %r%s: %s' % (kind, name, ' in %r' % str(document.name) if document._kind == 'Document' else '', listed or 'there is none')
@@ -2201,12 +2816,217 @@ def _meant(target, error, value):
     return None
 
 
-def _see_set(target, name, value):
-    if type(value) is not str:
-        return
+def _has_no_set(target, name):
     now = getattr(target, name)
     now = now[0] if isinstance(now, list) and now else now
-    if not isinstance(now, _Enumerator) or now.name != 'NOTHING':
+    return isinstance(now, _Enumerator) and now.name == 'NOTHING'
+
+
+# What a tool's run set, read again when it ends: {(the thing, the property): (the thing, the property, the value)}, the last value of each.
+_was_set = {}
+_set_read = {'good': 0, 'bad': {}, 'unread': 0, 'time': 0.0}
+_SETS_KEPT = 400        # properties a run's end reads again at most
+# What changes the meaning of the numbers set before it: those are read while they still mean the same.
+_MEASURES = {'measurementUnit', 'horizontalMeasurementUnits', 'verticalMeasurementUnits', 'rulerOrigin', 'zeroPoint', 'textSizeMeasurementUnits', 'typographicMeasurementUnits', 'strokeMeasurementUnits'}
+_NOT_READ_AGAIN = {'properties', 'contents', 'activeDocument', 'activePage', 'activeSpread', 'activeLayer', 'activeWindow', 'activeStory', 'selection', 'parentStory', 'label', 'pageString'}
+
+
+_BOXES = {'geometricBounds', 'visibleBounds'}
+# ... and what lies where the item lies, so that it goes along with it.
+_LIE = {'entirePath', 'anchor', 'leftDirection', 'rightDirection', 'gradientFillStart', 'gradientStrokeStart', 'gradientFillAngle', 'gradientStrokeAngle'}
+# What moves an item's box by being set: a box set before it is no longer what it is to read.
+_TURNS = {'rotationAngle', 'shearAngle', 'horizontalScale', 'verticalScale', 'absoluteRotationAngle', 'absoluteShearAngle', 'absoluteHorizontalScale', 'absoluteVerticalScale', 'flip', 'absoluteFlip',
+          'strokeWeight', 'strokeAlignment'}
+
+
+def _set_of(target):
+    # (a text goes along with its characters - what is set of it is read of it: by the host's number of it, each its own)
+    return target._held.number if isinstance(target, _Object) and target._held is not None else id(target) if isinstance(target, _Many) else target._spec
+
+
+def _note_set(target, name, value):
+    if name in _NOT_READ_AGAIN:
+        return
+    try:
+        key = (_set_of(target), name)
+        if name in _TURNS or name in _BOXES:
+            _forget_boxes(target, name)
+        _was_set.pop(key, None)
+        _set_read['bad'].pop(key, None)
+        if len(_was_set) < _SETS_KEPT:
+            _was_set[key] = (target, name, value)
+        else:
+            _set_read['unread'] += 1
+    except Exception:
+        pass
+
+
+def _forget_boxes(target, name):
+    # Its own box where it is turned (its stroke: the visible one alone); of a group, what stands in it goes along.
+    mine, several = _set_of(target), isinstance(target, _Many) or target._kind not in _ONE_BOX
+    boxes = {'visibleBounds'} if name.startswith('stroke') else _BOXES | _LIE
+    for key in [key for key in _was_set if key[1] in boxes and (several or key[0] == mine or isinstance(mine, str) and isinstance(key[0], str) and key[0].startswith(mine))]:
+        del _was_set[key]
+
+
+_ONE_BOX = {'Rectangle', 'Oval', 'Polygon', 'GraphicLine', 'TextFrame', 'Image', 'PDF', 'EPS', 'Graphic'}
+
+
+def _forget_set(target):
+    # A method called on it may mean to change what was set before: frame.fit() after its geometricBounds.
+    try:
+        if not isinstance(target, _Many) and target._kind not in _ONE_BOX:
+            _forget_boxes(target, 'move')       # (a group, a page, a spread: the boxes of what it holds)
+        mine = _set_of(target)
+        for key in [key for key in _was_set if key[0] == mine or isinstance(target, _Many)]:
+            del _was_set[key]
+    except Exception:
+        _was_set.clear()
+
+
+def _agree(asked, now, name=''):
+    # Whether what is read is what was set: True, False, or None where the two cannot be told apart from here ('12 mm' and 34.016).
+    if isinstance(now, (list, tuple)) and isinstance(asked, (int, float)) and len(now) == 4:
+        asked = [asked] * 4             # (one for all four sides)
+    if isinstance(now, (list, tuple)) and isinstance(asked, (list, tuple)):
+        if len(asked) != len(now):
+            return None if len(now) == 1 or len(asked) == 1 else False
+        each = [_agree(one, other) for one, other in zip(asked, now)]
+        return False if False in each else None if None in each else True
+    if isinstance(now, bool) or isinstance(asked, bool):
+        return asked == now if isinstance(now, bool) and isinstance(asked, bool) else None
+    if isinstance(asked, (int, float)) and isinstance(now, (int, float)):
+        # (a tint of 100 reads -1; an item's scale reads 100 again once it has the size; an angle goes round)
+        if asked == 100 and now == -1 and name.endswith('Tint') or now == 100 and name.lower().endswith('scale') or name.endswith('Angle') and abs((asked - now + 180) % 360 - 180) < 0.01:
+            return True
+        return abs(asked - now) <= max(0.01, abs(asked) * 0.001)
+    if isinstance(asked, _Enumerator) and isinstance(now, _Enumerator):
+        return asked.name == now.name
+    if isinstance(asked, _Object) and isinstance(now, _Object):
+        return asked == now or (str(asked.name) == str(now.name) if asked._kind == now._kind and 'name' in _table(asked._kind) else None)
+    if isinstance(asked, str) and isinstance(now, _Object):
+        return asked == str(now.name) or None
+    if isinstance(asked, str) and isinstance(now, str):
+        return asked == now or None
+    return None
+
+
+def _box_said(target, asked, now):
+    # Of a box that reads otherwise: None where it was given a size alone (its corner at 0, 0) and its anchor places it; else why it stands
+    # where it does, where that is known.
+    if not all(isinstance(box, (list, tuple)) and len(box) == 4 and all(isinstance(one, (int, float)) for one in box) for box in (asked, now)):
+        return ''
+    if not _agree([asked[2] - asked[0], asked[3] - asked[1]], [now[2] - now[0], now[3] - now[1]]):
+        return ''
+    if target.parent._kind in ('Character', 'InsertionPoint'):
+        return None if not any(asked[:2]) else ' - it is anchored: anchoredObjectSettings (anchorPoint, anchorXoffset, anchorYoffset) place it, a box only sizes it'
+    document = _document_of(target)
+    if document is not None and document.viewPreferences.rulerOrigin.name == 'PAGE_ORIGIN':
+        return ' - the numbers count from the corner of the page it stands on, where page.bounds counts from the spread\'s'
+    return ''
+
+
+# A style set after it takes off what was set by hand.
+_TAKE_OFF = {'appliedParagraphStyle', 'appliedCharacterStyle', 'appliedObjectStyle'}
+
+
+def _reach(target):
+    # Where it stands, as [(of what, from, to), ...]: a text in its story, its cell or its note; any other thing by itself.
+    several = isinstance(target, _Many)
+    each = lambda value: value if several else [value]
+    if target._kind in _TEXT_KINDS and target._kind not in ('Story', 'XmlStory'):
+        return [(of._spec, at, at + length) for of, at, length in zip(each(target.parent), each(target.index), each(target.length))]
+    return [(one._spec, 0, max(one.length, 1) if one._kind in _TEXT_KINDS else 1) for one in (target._items if several else [target])]
+
+
+def _set_after(target, wrong, name, later, until):
+    """Why it reads otherwise, where the script says so itself: '' - the same was set afterwards of what stands in it, or it in that: all the text in
+    one style, then its headings in theirs; the name of a style's property set afterwards; None where nothing of the script's does. wrong: which of several."""
+    import bisect
+    import time
+    mine, style = _reach(target), None
+    mine = [mine[n] for n in wrong] if wrong is not None else mine
+    for other, what, _asked in later:
+        if what != name and what not in _TAKE_OFF or (other._kind in _TEXT_KINDS) != (target._kind in _TEXT_KINDS):
+            continue
+        if time.perf_counter() > until:
+            raise TimeoutError
+        there = {}
+        try:
+            for of, begin, end in _reach(other):
+                there.setdefault(of, []).append((begin, end))
+        except Error:
+            continue                # (gone since)
+        for spans in there.values():
+            spans.sort()
+
+        def over(one):
+            spans = there.get(one[0], ())
+            at = bisect.bisect_left(spans, (one[2],))
+            return at > 0 and spans[at - 1][1] > one[1]
+        left = [one for one in mine if not over(one)]
+        if what == name:
+            mine = left
+            if not mine:
+                return ''
+        elif len(left) < len(mine):
+            style = what
+    return style
+
+
+def _read_sets():
+    """What was set since the last such reading, read again and counted in _set_read."""
+    import time
+    begun, sets = time.perf_counter(), list(_was_set.items())
+    for place, (key, (target, name, asked)) in enumerate(sets):
+        if _set_read['time'] + time.perf_counter() - begun > 0.4:
+            _set_read['unread'] += 1
+            continue
+        try:
+            now, wrong = getattr(target, name), None
+            if isinstance(target, _Many):
+                each = [_agree(asked, one, name) for one in now]
+                answer = False if False in each else None if None in each or not each else True
+                wrong = [n for n, so in enumerate(each) if so is False]
+                now = next((one for one, so in zip(now, each) if so is False), None)
+            else:
+                answer = _agree(asked, now, name)
+            why = _box_said(target, asked, now) if answer is False and name in _BOXES and isinstance(target, _Object) else ''
+            if why is None:
+                continue
+            if answer is False and not why:
+                after = _set_after(target, wrong, name, [one for _, one in sets[place + 1:]], begun + 0.4 - _set_read['time'])
+                if after == '':
+                    continue
+                why = ' - %s was set after it' % after if after else ''
+        except TimeoutError:
+            _set_read['unread'] += 1
+            continue
+        except Exception:
+            continue            # (gone since, or a thing that is set and not read)
+        if answer:
+            _set_read['good'] += 1
+        elif answer is False:
+            number = target.id if isinstance(target, _Object) and 'id' in _table(target._kind) else None
+            show = _carried('indesign_show')
+            seen = show._Seen(sys.modules[__name__])
+            _set_read['bad'][key] = '%s.%s = %s - reads %s at the end%s' % (target._kind, name, show.value_words(seen, asked), show.value_words(seen, now),
+                                                                         (' (one of %d)' % len(target) if isinstance(target, _Many) else ' (%s)' % number if number is not None else '') + why)
+    _was_set.clear()
+    _set_read['time'] += time.perf_counter() - begun
+
+
+def _ended():
+    """The end of a tool's run that raised nothing (the host's _run): which of the values it set read otherwise - and that the others stand."""
+    _read_sets()
+    good, bad, unread = _set_read['good'], list(_set_read['bad'].values()), _set_read['unread']
+    for one in bad:
+        _ask(('s', 'untaken'), ('s', one), ('b', True))         # (the answer's own list of them, KESDomRequest::TakeNotTaken)
+    return '[i] READ BACK at the end: %s%d value(s) set read as they were set%s.\n' % ('the other ' if bad else '', good, '; %d more not read again' % unread if unread else '') if good else ''
+
+
+def _see_set(target, name, value):
+    if type(value) is not str or not _has_no_set(target, name):
         return
     enumeration, kept = _SETS[name]
     error = Error(30477, 'There is no set of rules called %r, and InDesign took it for none: %s is NOTHING now' % (value, name), target, name)
@@ -2392,6 +3212,12 @@ def _made_with_hint(method, named, error):
         for group, held in given.items() if unknown else ():
             if isinstance(held, dict) and unknown.group(1) in held:
                 settings = getattr(target, group, None)
+                for one in getattr(target, method._collection)[0:3] if method._collection and not isinstance(settings, _Object) else ():
+                    try:                                    # (add() is the collection's: the group is its objects' own)
+                        settings = getattr(one, group)
+                        break
+                    except Error:
+                        pass
                 kind = settings._kind if isinstance(settings, _Object) else group[:1].upper() + group[1:]
                 return " - in %s=, a %s%s" % (group, kind, _hint(kind, unknown.group(1), _table(kind)) if isinstance(settings, _Object) else '')
     except Exception:
@@ -2417,8 +3243,15 @@ def _error_hint(raised):
         return ("[hint] This PC has not the memory to spare: a script runs inside InDesign, and a large piece that would leave too "
                 "little for InDesign is refused. Work in smaller parts - a file read by lines, results written as they come - or "
                 "close documents that are not needed.")
+    if isinstance(raised, NameError) and getattr(raised, 'name', None) == 'args':
+        return '[hint] What a call hands a script as args it reads as arguments, as in ExtendScript: arguments[0], arguments[1] ...'
     if isinstance(raised, NameError) and getattr(raised, 'name', None) and raised.name[:1].isupper():
         name = raised.name
+        try:                                # (isinstance(item, TextFrame), as ExtendScript's instanceof)
+            _table(name)
+            return "[hint] %s is a class of InDesign's DOM, and the module's own name: isinstance(item, indesign.%s)." % (name, name)
+        except Error:
+            pass
         words = re.findall(r'[A-Z][a-z]+|[A-Z]+(?![a-z])', name)
         scored = sorted(((sum(1 for word in words if word in one), one) for one in _enumeration_names()), reverse=True)
         near = [one for score, one in scored if score > 0][:6]
@@ -2483,6 +3316,33 @@ class _PathText(str):
     was refused "Cannot create the link resource from the given URI" while it went across as text (2026-12-16)."""
 
     __slots__ = ()
+
+    # What a line moved from ExtendScript reads of a File: its full path, its name, its folder, whether it is there, its bytes.
+    @property
+    def fsName(self):
+        return os.path.abspath(str(self))
+
+    @property
+    def name(self):
+        return os.path.basename(str(self).rstrip('/\\'))
+
+    @property
+    def parent(self):
+        return _PathText(os.path.dirname(str(self).rstrip('/\\')))
+
+    @property
+    def exists(self):
+        return os.path.exists(str(self))
+
+    @property
+    def length(self):
+        return os.path.getsize(str(self))
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+        raise _no("File(path).%s is not here: File(path) is its path as text, with .exists, .length, .name, .parent and .fsName - "
+                  "the rest is Python's: open(path), os.remove(path), os.listdir(folder), pathlib.Path(path)" % name)
 
 
 File = _PathName('File')
